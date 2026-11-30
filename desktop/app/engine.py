@@ -420,6 +420,9 @@ def claude_prompt_full(notes):
         "Tag format: ENERGY / VIBES / ELEMENTS / ROLE, letters joined by '-'. Vibes in order W-D-I-F-U-S-C-G-Q-@-T-Y. "
         "Elements $-X-V. Roles O-B-R-E. Leave out empty segments.",
         *RULES,
+        "Lines starting with [TAPPED] were entered by tapping on the phone: copy their title, artist, rating, tags and "
+        "genre exactly. Their 'Misc' text is my free description: add a letter from it only if it clearly says so, and "
+        "mention that in note.",
         "Return ONLY a CSV code block with header: title,artist,rating,comment,genre,times,note",
         "times = the timestamps of every line you used for that track, space-separated. note = short, only if something is unclear.",
         "",

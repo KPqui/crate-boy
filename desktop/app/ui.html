@@ -717,9 +717,9 @@ function renderInbox(){
     if(i.day!==day){day=i.day;h+=`<div class="mono" style="font-size:8px;margin:8px 0 2px">${day===today()?"TODAY":day.split("-").reverse().join(".")}</div>`}
     h+=`<div class="item" style="align-items:flex-start;padding:4px 6px;${i.used?"opacity:.55":""}">
       <input type="checkbox" ${ibSel.has(i.id)?"checked":""} onchange="ibToggle('${i.id}',this.checked)" style="width:20px;height:20px;margin-top:2px">
-      <span class="mono" style="font-size:7px;padding-top:6px">${esc(i.t.slice(0,5))}${i.src==="phone"?"<br>PHONE":""}${i.used?"<br>SORTED":""}</span>
+      <span class="mono" style="font-size:7px;padding-top:6px">${esc(i.t.slice(0,5))}${i.src==="phone"?"<br>PHONE":i.src==="tap"?"<br>TAP":""}${i.used?"<br>SORTED":""}</span>
       <span class="nm" style="white-space:normal;cursor:text" title="Click to edit" onclick="inEdit('${i.id}')">${esc(i.text)}</span>
-      <button class="btn sm" title="Listen to the clip" onclick="inPlay('${esc(i.wav)}','${i.src||""}')">▶</button></div>`}
+      ${i.wav?`<button class="btn sm" title="Listen to the clip" onclick="inPlay('${esc(i.wav)}','${i.src||""}')">▶</button>`:""}</div>`}
   $("inbox").innerHTML=h}
 function ibToggle(id,on){on?ibSel.add(id):ibSel.delete(id)}
 function inSel(m){ibSel=new Set(IB.filter(i=>m==="today"?i.day===today():m==="unused"?!i.used:false).map(i=>i.id));renderInbox();beep(SFX.tick)}

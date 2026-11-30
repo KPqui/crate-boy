@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -186,6 +186,51 @@ async function checkInterrupted(){
   }
 }
 
+/* ------------------------------------------------------------ TAP: tag by tapping, no voice */
+const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {} };
+function tpFormat(){
+  const L = S.legend; if (!L) return "";
+  const parts = [];
+  if (TP.energy.length){
+    const en = TP.join === "&" ? [...TP.energy].sort((a, b) => L.order.energy.indexOf(a[0]) - L.order.energy.indexOf(b[0])) : TP.energy;
+    parts.push(en.map(([c, m]) => c + m).join(TP.join));
+  }
+  for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]]){
+    const seg = [...o].filter(c => c in TP[g]).map(c => c + TP[g][c]);
+    if (seg.length) parts.push(seg.join("-"));
+  }
+  return parts.join(" / ");
+}
+function tpChip(c, cls, on){ const L = S.legend; return `<div class="chip ${cls}" onclick="${on}">${esc(c)}<small>${esc((L.short && L.short[c]) || "")}</small></div>`; }
+function renderTap(){
+  const L = S.legend;
+  if (!L){ $("#tp-vibe").innerHTML = '<p class="muted">Connect in SETUP to load your legend.</p>'; return; }
+  $("#tp-stars").innerHTML = [1, 2, 3, 4, 5].map(n => `<button class="${(TP.rating || 0) >= n ? "on" : ""}" onclick="tpStar(${n})">${n}★</button>`).join("");
+  $("#tp-eadd").innerHTML = [...L.order.energy].map(c => tpChip(c, TP.energy.some(e => e[0] === c) ? "on" : "", `tpE('${c}')`)).join("");
+  $("#tp-eseq").innerHTML = TP.energy.map(([c, m], i) => `<div class="chip on" onclick="tpEcyc(${i})">${esc(c + m)}</div>`).join("") || '<span class="muted">tap energy letters in the order they happen</span>';
+  $("#tp-arc").classList.toggle("on", TP.join === "-"); $("#tp-both").classList.toggle("on", TP.join === "&");
+  for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]])
+    $("#tp-" + g).innerHTML = [...o].map(c => tpChip(c, !(c in TP[g]) ? "" : TP[g][c] === "!" ? "strong" : "on", `tpCyc('${g}','${c}')`)).join("");
+  $("#tp-line").textContent = tpFormat() || "(no tags yet)";
+}
+function tpStar(n){ TP.rating = TP.rating === n ? null : n; buzz(10); renderTap(); }
+function tpE(c){ const i = TP.energy.findIndex(e => e[0] === c); if (i < 0) TP.energy.push([c, ""]); else TP.energy.splice(i, 1); buzz(10); renderTap(); }
+function tpEcyc(i){ const e = TP.energy[i]; const n = { "": "+", "+": "?", "?": null }[e[1]]; if (n === null) TP.energy.splice(i, 1); else e[1] = n; buzz(10); renderTap(); }
+function tpCyc(g, c){ const d = TP[g]; if (!(c in d)) d[c] = ""; else if (d[c] === "") d[c] = "!"; else delete d[c]; buzz(10); renderTap(); }
+function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {} });
+  ["#tp-title", "#tp-artist", "#tp-genre", "#tp-misc"].forEach(k => $(k).value = ""); renderTap(); }
+async function tpSend(){
+  const title = $("#tp-title").value.trim(), artist = $("#tp-artist").value.trim();
+  if (!title){ toast("Add at least the title."); buzz([20, 40, 20]); return; }
+  const comment = tpFormat(), misc = $("#tp-misc").value.trim(), genre = $("#tp-genre").value.trim();
+  if (!comment && !TP.rating && !misc && !genre){ toast("Nothing tapped yet."); return; }
+  const id = uid();
+  await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
+    tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc } });
+  try { const arts = load("cb-artists") || []; if (artist && !arts.includes(artist)){ arts.unshift(artist); save("cb-artists", arts.slice(0, 200)); } } catch(e){}
+  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll();
+}
+
 /* ------------------------------------------------------------ GitHub (private repo) */
 function gh(path, init = {}, accept){
   const c = S.cfg;
@@ -234,6 +279,10 @@ async function sendAll(){
         await putFile(`${base}.json`, utf8b64(JSON.stringify({ kind: "note", id: it.id, recordedAt: it.recordedAt, durMs: it.dur, app: APP_VERSION })), "note meta");
         it.status = "sent"; it.sentAt = new Date().toISOString(); await putItem(it); render();
       }
+      if (it.kind === "tap" && it.status !== "sent"){
+        await putFile(`inbox/tap_${it.id}.json`, utf8b64(JSON.stringify({ kind: "tap", id: it.id, recordedAt: it.recordedAt, app: APP_VERSION, ...it.tap })), "tap");
+        it.status = "sent"; it.sentAt = new Date().toISOString(); await putItem(it); render();
+      }
       if (it.kind === "set"){
         let changed = false;
         for (const p of it.parts){
@@ -260,14 +309,15 @@ async function sendAll(){
 async function clearSent(){
   if (!confirm("Delete sent recordings from the phone? They're safe on the PC once Crate Boy pulled them.")) return;
   for (const it of await allItems()){
-    const done = it.kind === "note" ? it.status === "sent" : (it.state === "done" && it.parts.every(p => p.sent));
+    const done = it.kind !== "set" ? it.status === "sent" : (it.state === "done" && it.parts.every(p => p.sent));
     if (done){ await delChunks(it.id + ":"); await delItem(it.id); }
   }
   render();
 }
 async function share(id){
   const it = await getItem(id); const files = [];
-  if (it.kind === "note") files.push(new File(await chunksOf(id + ":"), `note_${id}.${it.ext}`, { type: it.mime }));
+  if (it.kind === "tap") files.push(new File([JSON.stringify({ kind: "tap", id, recordedAt: it.recordedAt, ...it.tap })], `tap_${id}.json`, { type: "application/json" }));
+  else if (it.kind === "note") files.push(new File(await chunksOf(id + ":"), `note_${id}.${it.ext}`, { type: it.mime }));
   else for (const p of it.parts){ const b = await chunksOf(`${id}:${String(p.no).padStart(4, "0")}:`); if (b.length) files.push(new File(b, `set_${id}_p${String(p.no).padStart(3, "0")}.${it.ext}`, { type: it.mime })); }
   if (navigator.canShare && navigator.canShare({ files })) navigator.share({ files }).catch(() => {});
   else toast("Sharing files isn't supported in this browser.");
@@ -277,8 +327,8 @@ async function share(id){
 function show(v){ S.view = v; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v)); render(); }
 async function render(){
   const items = (await allItems()).sort((a, b) => (b.recordedAt || b.setStarted).localeCompare(a.recordedAt || a.setStarted));
-  const notes = items.filter(i => i.kind === "note"), sets = items.filter(i => i.kind === "set");
-  const unsent = notes.filter(n => n.status !== "sent").length + sets.reduce((a, s) => a + s.parts.filter(p => !p.sent).length, 0);
+  const notes = items.filter(i => i.kind === "note"), sets = items.filter(i => i.kind === "set"), taps = items.filter(i => i.kind === "tap");
+  const unsent = notes.filter(n => n.status !== "sent").length + taps.filter(n => n.status !== "sent").length + sets.reduce((a, s) => a + s.parts.filter(p => !p.sent).length, 0);
   $("#qn").textContent = unsent ? "(" + unsent + ")" : "";
   const when = iso => { const d = new Date(iso); return d.toLocaleDateString([], { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
   const today = new Date().toDateString(), nToday = notes.filter(n => new Date(n.recordedAt).toDateString() === today);
@@ -288,9 +338,10 @@ async function render(){
     const act = s.state === "interrupted" ? `<button class="btn sm dark" onclick="setStart('${s.id}')">RESUME</button>` : "";
     return `<div class="it"><span class="k">SET</span><span class="m">${esc(s.name || "set")} · ${when(s.setStarted)}<br><span class="muted">${s.parts.length} part(s) · ${sent} sent · ${s.state}</span></span>${act}<button class="btn sm" onclick="share('${s.id}')">SHARE</button></div>`;
   }).join("") || '<p class="muted">No sets yet.</p>';
+  $("#tp-recent").innerHTML = taps.slice(0, 8).map(t => `<div class="it"><span class="k">TAP</span><span class="m">${esc(t.tap.title)}${t.tap.artist ? " · " + esc(t.tap.artist) : ""}<br><span class="muted">${t.tap.rating ? t.tap.rating + "★ " : ""}${esc(t.tap.comment || "")}</span></span><span class="s">${t.status === "sent" ? "SENT ✓" : "WAITING"}</span></div>`).join("");
   $("#queue").innerHTML = items.map(i => {
-    const ok = i.kind === "note" ? i.status === "sent" : i.parts.every(p => p.sent) && i.state === "done";
-    return `<div class="it"><span class="k">${i.kind.toUpperCase()}</span><span class="m">${when(i.recordedAt || i.setStarted)}${i.kind === "set" ? " · " + i.parts.length + " parts" : ""}</span><span class="s">${ok ? "SENT ✓" : "WAITING"}</span><button class="btn sm" onclick="share('${i.id}')">SHARE</button></div>`;
+    const ok = i.kind !== "set" ? i.status === "sent" : i.parts.every(p => p.sent) && i.state === "done";
+    return `<div class="it"><span class="k">${i.kind.toUpperCase()}</span><span class="m">${i.kind === "tap" ? esc(i.tap.title) + " · " : ""}${when(i.recordedAt || i.setStarted)}${i.kind === "set" ? " · " + i.parts.length + " parts" : ""}</span><span class="s">${ok ? "SENT ✓" : "WAITING"}</span><button class="btn sm" onclick="share('${i.id}')">SHARE</button></div>`;
   }).join("") || '<p class="muted">Nothing recorded yet.</p>';
   const intr = sets.find(s => s.state === "interrupted");
   $("#resume").innerHTML = intr && !rec ? `<div class="banner">A set was interrupted. <button class="btn sm" onclick="setStart('${intr.id}')">RESUME IT</button></div>` : "";
@@ -298,6 +349,8 @@ async function render(){
 }
 function renderLegend(){
   const L = S.legend;
+  renderTap();
+  if (L){ $("#tp-genres").innerHTML = [...new Set((L.genre_clusters || []).flatMap(g => g.split(",").map(x => x.trim())))].map(g => `<option value="+${esc(g)}">`).join(""); }
   if (!L){ $("#legend").innerHTML = "<h2>LEGEND</h2><p>Connect in SETUP to load your legend from the private repo.</p>"; $("#b-legend").innerHTML = "";
     $("#t-legend").innerHTML = '<p class="muted" style="font-size:14px">Your legend shows up here once you\'re connected (SETUP).</p>'; return; }
   const groups = [["ENERGY", L.order.energy], ["VIBE", L.order.vibe], ["ELEMENTS", L.order.elem], ["ROLE", L.order.role]];
@@ -333,6 +386,9 @@ $("#b-pause").onclick = setPause; $("#b-stop").onclick = setStop;
 $("#send-now").onclick = () => { sendAll(); toast("Sending…"); };
 $("#clear-sent").onclick = clearSent;
 $("#s-save").onclick = saveSetup;
+$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = tpClear;
+$("#tp-arc").onclick = () => { TP.join = "-"; renderTap(); }; $("#tp-both").onclick = () => { TP.join = "&"; renderTap(); };
+$("#tp-artists").innerHTML = (load("cb-artists") || []).map(a => `<option value="${esc(a)}">`).join("");
 /* The grow app (tank-log) runs on the same site, so its saved key can be reused without copying it. */
 const growKey = (load("tanklog-cfg") || {}).token;
 if (growKey){ $("#s-grow").style.display = "block";

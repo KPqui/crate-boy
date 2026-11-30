@@ -117,7 +117,16 @@ def pull_inbox(link, phone_dir, on_item, log=print):
         base = f["path"][:-5]
         audio = next((by_path[p] for p in by_path if p.startswith(base + ".") and not p.endswith(".json")), None)
         if audio is None:
-            continue                                        # audio still uploading
+            if Path(base).name.startswith("tap_"):           # tapped tags: no audio, the json is everything
+                meta_path = phone_dir / Path(f["path"]).name
+                link.download_blob(f["sha"], meta_path)
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                except ValueError:
+                    meta = {}
+                on_item(meta_path, meta)
+                done.append(f["path"])
+            continue                                        # otherwise: audio still uploading
         meta_path = phone_dir / Path(f["path"]).name
         audio_path = phone_dir / Path(audio["path"]).name
         if not audio_path.exists():
@@ -129,10 +138,11 @@ def pull_inbox(link, phone_dir, on_item, log=print):
             meta = {}
         on_item(audio_path, meta)
         done += [f["path"], audio["path"]]
+    n = sum(1 for d in done if d.endswith(".json"))
     if done:
         for _ in range(3):
             if link.drop_from_inbox(done):
                 break
             time.sleep(2)
-        log(f"phone: pulled {len(done) // 2} item(s)")
-    return len(done) // 2
+        log(f"phone: pulled {n} item(s)")
+    return n
