@@ -530,7 +530,29 @@ def _local(iso):
         return dt.datetime.now()
 
 
+def tap_text(m):
+    """Readable line for a tapped entry (shown on the card and sent to Claude, marked [TAPPED])."""
+    bits = [f"[TAPPED] Next: {m.get('title', '')}" + (f" by {m['artist']}" if m.get("artist") else "") + "."]
+    if m.get("rating"):
+        bits.append(f"{m['rating']} stars.")
+    if m.get("comment"):
+        bits.append(f"Tags: {m['comment']}.")
+    if m.get("genre_spec"):
+        bits.append(f"Genre: {m['genre_spec']}.")
+    if m.get("misc"):
+        bits.append(f"Misc: {m['misc']}")
+    return " ".join(bits)
+
+
 def phone_process(audio_path, meta):
+    if meta.get("kind") == "tap":
+        when = _local(meta.get("recordedAt") or "")
+        tags = E.parse_tags(meta.get("comment", ""))[0]
+        add_inbox({"id": uuid.uuid4().hex[:8], "day": when.strftime("%Y-%m-%d"), "t": when.strftime("%H:%M:%S"),
+                   "text": tap_text(meta), "wav": "", "src": "tap", "used": False,
+                   "tap": {"title": meta.get("title", ""), "artist": meta.get("artist", ""), "rating": meta.get("rating"),
+                           "tags": tags, "genre_spec": meta.get("genre_spec", ""), "misc": meta.get("misc", "")}})
+        return
     st = settings()
     lang = st.get("language", "en")
     if os.environ.get("CRATEBOY_FAKE_DESK"):
@@ -847,8 +869,16 @@ class H(BaseHTTPRequestHandler):
                     pick.sort(key=lambda i: (i["day"], i["t"]))
                     notes = [[f"{i['day'][8:10]}.{i['day'][5:7]} {i['t']}", i["text"]] for i in pick]
                     cards = []
-                    for t, txt in notes:
-                        cards += cards_from_text(txt, t)
+                    for i, (t, txt) in zip(pick, notes):
+                        if i.get("tap"):                    # tapped: take it exactly as entered
+                            tp = i["tap"]
+                            c = {"id": uuid.uuid4().hex[:6], "t": t, "text": txt, "status": "new", "exported": False,
+                                 "source": "tap", "title": tp["title"], "artist": tp["artist"], "rating": tp["rating"],
+                                 "tags": tp["tags"], "genre_spec": tp["genre_spec"], "match": None, "cands": []}
+                            rematch(c)
+                            cards.append(c)
+                        else:
+                            cards += cards_from_text(txt, t)
                     days = sorted({i["day"] for i in pick})
                     name = d.get("name") or ("Desk " + (days[0][8:10] + "." + days[0][5:7] if len(days) == 1
                                                         else days[0][8:10] + "." + days[0][5:7] + "-" + days[-1][8:10] + "." + days[-1][5:7]))
@@ -976,7 +1006,7 @@ class H(BaseHTTPRequestHandler):
 class ExclusiveServer(ThreadingHTTPServer):
     """Windows lets a second program bind the same port when SO_REUSEADDR is on (Python's default for
     HTTP servers). Then an old Crate Boy keeps answering the window. Claim the port exclusively instead."""
-    allow_reuse_address = False
+    allow_reuse_address = os.name != "nt"          # on Windows the exclusive flag below is used instead
 
     def server_bind(self):
         import socket

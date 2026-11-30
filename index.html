@@ -76,6 +76,23 @@ label{font:7px var(--px)}
 @keyframes pulse{50%{box-shadow:0 0 0 16px rgba(224,32,74,.12),inset -6px -8px 0 #8f1f4f}}
 .grill{display:flex;gap:6px;transform:rotate(-30deg)}
 .grill i{width:5px;height:34px;border-radius:3px;background:#9b968e;box-shadow:inset 2px 2px 0 #7d7972}
+/* TAP */
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 10px}
+.chip{font:10px var(--px);min-width:52px;padding:6px 3px 3px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);text-align:center;user-select:none}
+.chip small{display:block;font:14px var(--vt);margin-top:2px}
+.chip.on{background:var(--g0);color:var(--g3)}
+.chip.strong{background:var(--berry);color:#fff}
+.chip.strong::after{content:"!"}
+.seq{display:flex;flex-wrap:wrap;gap:5px;min-height:40px;padding:4px;border:3px dashed var(--g1);margin-bottom:10px;align-items:center}
+.seq .chip{min-width:40px}
+.seg{display:inline-flex;border:3px solid var(--g0)}
+.seg button{font:7px var(--px);padding:6px 7px;border:none;background:var(--g3);color:var(--g0)}
+.seg button.on{background:var(--g0);color:var(--g3)}
+.stars{display:flex;gap:6px;margin:4px 0}
+.stars button{flex:1;font:16px var(--px);padding:10px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g1)}
+.stars button.on{background:var(--g0);color:var(--g3)}
+textarea{font:19px var(--vt);width:100%;padding:6px 8px;border:3px solid var(--g0);background:#a8c816;color:var(--g0);margin:4px 0 4px;outline:none;resize:vertical}
+.tagline{font:11px var(--px);padding:12px;background:var(--g0);color:var(--g3);min-height:40px;word-break:break-word;line-height:1.5}
 /* booth screen: dark, low light, legend always visible */
 #booth{position:fixed;inset:0;background:#000;color:#5a7a16;display:none;flex-direction:column;padding:16px;padding-top:max(16px,env(safe-area-inset-top));z-index:9;font-family:var(--vt)}
 #booth.on{display:flex}
@@ -96,6 +113,7 @@ label{font:7px var(--px)}
 <div class="bezel"><div class="lcd">
 <nav id="tabs">
   <button data-v="talk" class="on">TALK</button>
+  <button data-v="tap">TAP</button>
   <button data-v="set">SET</button>
   <button data-v="legend">LEGEND</button>
   <button data-v="queue">SENT <span id="qn"></span></button>
@@ -110,6 +128,33 @@ label{font:7px var(--px)}
       <div class="row" style="justify-content:space-between;margin-bottom:6px"><span id="hold-t">&nbsp;</span><span id="last-note" class="muted"></span></div>
       <div class="meter"><i id="lvl"></i></div>
     </div>
+  </section>
+
+  <section class="view" id="v-tap">
+    <div class="box">
+      <label>TITLE</label><input id="tp-title" autocomplete="off" placeholder="track title">
+      <label>ARTIST</label><input id="tp-artist" autocomplete="off" placeholder="artist" list="tp-artists">
+      <datalist id="tp-artists"></datalist>
+      <label>STARS</label><div class="stars" id="tp-stars"></div>
+    </div>
+    <div class="box">
+      <div class="row" style="justify-content:space-between"><label>ENERGY</label>
+        <span class="seg"><button id="tp-arc" class="on">ARC -</button><button id="tp-both">BOTH &amp;</button></span></div>
+      <div class="chips" id="tp-eadd"></div>
+      <div class="seq" id="tp-eseq"></div>
+      <label>VIBE <span class="muted">tap: on → strong! → off</span></label><div class="chips" id="tp-vibe"></div>
+      <label>ELEMENTS</label><div class="chips" id="tp-elem"></div>
+      <label>ROLE</label><div class="chips" id="tp-role"></div>
+    </div>
+    <div class="box">
+      <label>GENRE <span class="muted">+Dub; -Bass · or a full list</span></label><input id="tp-genre" autocomplete="off" list="tp-genres">
+      <datalist id="tp-genres"></datalist>
+      <label>MISC <span class="muted">anything the legend can't say</span></label>
+      <textarea id="tp-misc" rows="3"></textarea>
+    </div>
+    <div class="tagline" id="tp-line"></div>
+    <div class="row" style="margin:10px 0 4px"><button class="btn" id="tp-clear">CLEAR</button><button class="btn dark" id="tp-send" style="flex:1">SEND ▶</button></div>
+    <div class="list" id="tp-recent" style="margin-top:10px"></div>
   </section>
 
   <section class="view" id="v-set">
@@ -162,6 +207,6 @@ label{font:7px var(--px)}
   <div class="bb"><button id="b-pause">PAUSE</button><button class="stop" id="b-stop">■ STOP SET</button></div>
 </div>
 <div id="toast"></div>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
