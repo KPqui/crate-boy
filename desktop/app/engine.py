@@ -163,6 +163,16 @@ TEST_NOTE = re.compile(r"(?i)^\W*(?:test(?:ing)?|one,? two|check(?:ing)?|hello|h
 MID_START = re.compile(r"(?i)(?<=[.!?,])\s+(?=(?:next\b|now (?:i'?m )?(?:listening to|playing)\b))")
 
 
+# remarks meant for Claude / the app itself, not for a track
+WISH_RE = re.compile(r"(?i)\b(?:(?:note|message|wish|idea|request) (?:to|for) claude|hey,? claude|claude,|"
+                     r"crate ?boy (?:wish|idea|feature|should|could|needs?)|wish for (?:the|crate) ?(?:app|boy)|"
+                     r"feature (?:request|idea|wish)|for the app\b|app (?:wish|idea|should|could))")
+
+
+def is_wish(t):
+    return bool(WISH_RE.search(t or ""))
+
+
 def is_junk_note(t):
     t = (t or "").strip()
     if not t or is_hallucination(t) or t.startswith("("):
@@ -188,6 +198,8 @@ def segment_notes(notes):
             continue
         pieces = [p.strip() for p in MID_START.split(txt) if p.strip()]
         for piece in pieces:
+            if is_wish(piece):              # meant for Claude, collected separately (server.record_wishes)
+                continue
             for sub in split_notes(piece) or [piece]:
                 if starts_track(sub) or not tracks:
                     tracks.append({"t": t, "said": [[t, sub]], "orphan": not starts_track(sub)})

@@ -349,6 +349,8 @@ def transcribe_job(fname, model_key, language):
                         notes.append([fmt_t(s.start), txt])
                     last_end = s.end
                 job_set(progress=int(100 * s.end / dur), msg=f"{len(notes)} notes found")
+        for t, txt in notes:
+            record_wishes(txt, "set " + Path(fname).stem)
         cards = cards_from_notes(notes)
         s = make_session(Path(fname).stem, cards, "voice", notes)
         (OUT / f"{Path(fname).stem}_notes.txt").write_text(
@@ -406,7 +408,41 @@ class _Quiet(Exception):
     pass
 
 
+WISHES = DATA / "wishes.json"
+
+
+def record_wishes(text, source, when=None):
+    """Remarks for Claude/the app ("note to Claude…", "Crate Boy should…") go to a wish list instead of a track.
+    They are also sent to wishes.md in the private repo, where Claude can read them."""
+    if not E.is_wish(text):
+        return
+    when = when or dt.datetime.now()
+    with SESS_LOCK:
+        w = E.load_json(WISHES, [])
+        if any(x["text"] == text for x in w):
+            return
+        w.append({"when": when.strftime("%Y-%m-%d %H:%M"), "source": source, "text": text.strip(), "sent": False})
+        E.save_json(WISHES, w)
+    log("wish noted", text[:60])
+
+
+def send_wishes(link):
+    w = E.load_json(WISHES, [])
+    new = [x for x in w if not x.get("sent")]
+    if not new:
+        return
+    link.append_file("wishes.md", "".join(f"- {x['when']} ({x['source']}): {x['text']}\n" for x in new),
+                     "wishes from Crate Boy")
+    for x in w:
+        x["sent"] = True
+    E.save_json(WISHES, w)
+
+
 def add_inbox(item):
+    if item.get("text") and item.get("src") != "tap":
+        record_wishes(item["text"], "phone" if item.get("src") == "phone" else "desk")
+    if item.get("tap") and item["tap"].get("misc"):
+        record_wishes(item["tap"]["misc"], "tap")
     with SESS_LOCK:
         items = inbox()
         items.append(item)
@@ -607,6 +643,7 @@ def phone_process(audio_path, meta):
                      "created": started.isoformat(timespec="minutes"), "source": "phone", "cards": [], "notes": []}
             for a, b, txt in notes:
                 s["notes"].append([fmt_t(a), txt])
+                record_wishes(txt, "phone set")
             s["notes"].sort(key=lambda n: [int(x) for x in n[0].split(":")])
             touched = [c for c in s["cards"] if c.get("exported") or c.get("status") != "new" or c.get("source") == "claude"]
             if not touched:                      # nothing sorted yet: rebuild all drafts so add-ons land right
@@ -633,6 +670,7 @@ def link_round():
             LINK["legend_sha"] = sha
             E.load_private(LEGEND_FILE)
         n = G.pull_inbox(link, PHONE, phone_item, log)
+        send_wishes(link)
         LINK.update(state="ok", msg=("legend: " + how) if not sha else "connected",
                     last=time.strftime("%H:%M:%S"), pulled=LINK["pulled"] + n)
     except G.GitHubError as ex:
@@ -746,6 +784,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(f.read_bytes(), ctype="image/png" if f.suffix == ".png" else "image/x-icon")
             if u.path in ("/", "/index.html"):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
+            if u.path == "/api/wishes":
+                return self.send(E.load_json(WISHES, [])[-30:])
             if u.path == "/api/version":
                 return self.send({"version": VERSION})
             if u.path == "/api/state":

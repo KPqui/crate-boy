@@ -66,6 +66,15 @@ class Link:
         Path(dest).write_text(content, encoding="utf-8")
         return meta["sha"], "updated"
 
+    def append_file(self, path, text, message):
+        """Append text to a file on the main branch (creates it if missing)."""
+        meta = self.call("GET", f"/contents/{path}", ok404=True)
+        old = base64.b64decode(meta["content"]).decode("utf-8") if meta else ""
+        body = {"message": message, "content": base64.b64encode((old + text).encode("utf-8")).decode()}
+        if meta:
+            body["sha"] = meta["sha"]
+        self.call("PUT", f"/contents/{path}", body)
+
     # ---------------------------------------------------------------- inbox
     def inbox_files(self):
         tree = self.call("GET", "/git/trees/inbox?recursive=1", ok404=True)
