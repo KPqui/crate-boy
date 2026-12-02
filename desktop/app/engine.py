@@ -166,7 +166,7 @@ MID_START = re.compile(r"(?i)(?<=[.!?,])\s+(?=(?:next\b|now (?:i'?m )?(?:listeni
 
 
 # remarks meant for Claude / the app itself, not for a track
-WISH_RE = re.compile(r"(?i)\b(?:(?:note|message|wish|idea|request) (?:to|for) claude|hey,? claude|claude,|"
+WISH_RE = re.compile(r"(?i)\b(?:(?:note|message|wish|idea|request) (?:to|for) claud(?:e|ia)|hey,? claud(?:e|ia)|claud(?:e|ia),|"
                      r"crate ?boy (?:wish|idea|feature|should|could|needs?)|wish for (?:the|crate) ?(?:app|boy)|"
                      r"feature (?:request|idea|wish)|for the app\b|app (?:wish|idea|should|could))")
 
