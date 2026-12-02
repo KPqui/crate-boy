@@ -770,7 +770,14 @@ class H(BaseHTTPRequestHandler):
                 STATE["ping"] = time.time()
                 return self.send(desk_state())
             if u.path == "/api/inbox":
-                return self.send(inbox()[-1000:])
+                items = inbox()[-1000:]
+                for i in items:                       # short label: just the track, details stay folded
+                    if i.get("tap"):
+                        i["label"] = i["tap"].get("title", "") + (" · " + i["tap"]["artist"] if i["tap"].get("artist") else "")
+                    else:
+                        d0 = E.draft_from_note(i.get("text", ""))
+                        i["label"] = (d0["title"] + (" · " + d0["artist"] if d0["artist"] else "")) if d0["title"] else ""
+                return self.send(items)
             if u.path == "/api/link":
                 c = link_cfg()
                 return self.send({**{k: v for k, v in LINK.items() if k != "now"}, "owner": c.get("owner", ""),
