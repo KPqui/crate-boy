@@ -104,7 +104,7 @@ body.dragging .screen{outline:6px dashed var(--g2);outline-offset:-10px}
 .seq{display:flex;gap:4px;min-height:38px;align-items:center;padding:3px 6px;border:3px dashed var(--g1);flex-wrap:wrap}
 .seq .chip{min-width:34px}
 .tagline{font-family:var(--px);font-size:14px;padding:12px;background:var(--g0);color:var(--g3);letter-spacing:1px;min-height:44px;word-break:break-word}
-.said{font-size:18px;max-height:84px;overflow:auto;border-left:4px solid var(--g1);padding:2px 8px;background:#a6c51a}
+.said{font-size:19px;max-height:330px;min-height:120px;overflow:auto;border-left:4px solid var(--g1);padding:2px 8px;background:#a6c51a}
 .cand{display:flex;gap:6px;align-items:center;padding:4px 6px;border:2px solid var(--g0);cursor:pointer;font-size:18px;background:var(--g3)}
 .cand:hover{background:var(--g2)}
 .cand .sc{font-family:var(--px);font-size:7px}
@@ -148,6 +148,13 @@ th{font-family:var(--px);font-size:7px}
 .mono{font-family:var(--px);font-size:9px}
 a{color:var(--g0)}
 input[type=checkbox],input[type=range]{accent-color:var(--g0)}
+mark.hl{background:var(--g0);color:var(--g3);padding:0 2px;cursor:pointer}
+mark.hl sup{font-family:var(--px);font-size:7px;margin-left:2px}
+mark.hl.miss{background:none;color:var(--berry);outline:2px dashed var(--berry)}
+mark.hl.st{background:var(--g1);color:var(--g3)}
+.sleeve .cover b{font-size:6px}.sleeve .cover div{font-size:12px!important}
+.flag{font-family:var(--px);font-size:8px;padding:5px 7px;border:3px solid var(--g0);cursor:pointer;background:var(--g3)}
+.flag.on{background:var(--berry);color:#fff}
 .dsw{display:none}.dsw.open{display:block}
 .dl{columns:2;column-gap:22px}
 .dl h4{font-family:var(--px);font-size:9px;margin:9px 0 4px;column-span:none;break-after:avoid}
@@ -294,13 +301,17 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
           <div id="draft-banner" class="muted" style="font-size:16px;margin-top:4px"></div>
           <div class="dots" id="dots"></div>
           <div class="row">
-            <div style="flex:0 0 210px">
-              <div class="sleeve" id="sleeve"><div class="rec"></div><div class="cover" id="cover"></div></div>
-              <div id="matchbox" style="margin-top:10px"></div>
+            <div style="flex:1.05;min-width:0">
+              <h3 style="margin-top:0">YOU SAID <span class="muted" style="font-family:var(--vt);font-size:15px">highlighted = became a tag · click a word to add/remove it</span></h3>
+              <div class="said" id="said"></div>
+              <div class="row" style="gap:8px;align-items:flex-start;margin-top:8px">
+                <div class="sleeve" id="sleeve" style="flex:0 0 92px;max-width:92px"><div class="rec"></div><div class="cover" id="cover"></div></div>
+                <div id="matchbox" class="col"></div>
+              </div>
             </div>
             <div class="col">
-              <div class="said" id="said"></div>
-              <h3>RATING</h3>
+              <div id="flags" class="row" style="gap:6px;margin-bottom:2px"></div>
+              <h3 style="margin-top:4px">RATING</h3>
               <div class="stars" id="stars"></div>
               <h3>ENERGY ARC <span class="muted" style="font-family:var(--vt);font-size:16px">click to add in order · click a placed one: + → ? → remove</span></h3>
               <div class="row" style="gap:8px;align-items:center"><div class="chips" id="energy-add"></div><div class="seq col" id="energy-seq"></div>
@@ -324,7 +335,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
                 <button class="btn" onclick="setStatus('pending')" title="Not in your crate yet: keep the tags for when you buy it">PENDING</button>
                 <button class="btn dark" onclick="setStatus('keep')" title="Enter">A · KEEP ▶</button>
               </div>
-              <div class="keys">Keys: 0–5 stars · letters toggle tags (Shift = strong, Shift+P = P+) · Enter keep · Delete skip · ←/→ move</div>
+              <div class="keys">Dashed red word = you said it but the card doesn't have that letter (click to add). Keys: 0–5 stars · letters toggle tags (Shift = strong, Shift+P = P+) · Enter keep · Delete skip · ←/→ move</div>
             </div>
           </div>
         </div>
@@ -408,7 +419,7 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
 <script>
 /* ======================================================= data */
 const ENERGY="ALMHP", VIBE="WDIFUSCGQ@TY", ELEM="$XV", ROLE="OBRE";
-let SHORT={};   // from your private legend.json
+let SHORT={}, SYN={};   // from your private legend.json
 const RARITY=["UNRATED","BIN IT","B-SIDE","CLUB SAFE","WEAPON","HOLY GRAIL"];
 let S={}, LEG={}, sess=null, cur=0, view="crate", checkKind="format", checkData=null, lastLevel=null, sound=true, saveT=null;
 
@@ -443,7 +454,7 @@ const ORDER=["crate","dig","desk","sort","save","check"];
 /* ======================================================= polling */
 async function poll(){
   try{S=await api("/api/state");}catch(e){$("led").classList.remove("on");return}
-  $("led").classList.add("on"); LEG=S.legend||{}; SHORT=S.short||{};
+  $("led").classList.add("on"); LEG=S.legend||{}; SHORT=S.short||{}; SYN=S.syn||{};
   $("ver").textContent="v"+(S.version||"?");
   if(lastLevel===null){lastLevel=S.xp.level;sound=S.settings.sound!==false;$("snd-l").textContent=sound?"SOUND ON":"SOUND OFF"}
   if(S.xp.level>lastLevel){lastLevel=S.xp.level;levelUp()}
@@ -588,7 +599,8 @@ function renderSort(){
     <div class="list" id="cands" style="margin-top:6px;gap:4px">${(c.cands||[]).map((k,i)=>candHtml(k,i)).join("")||'<span class="muted" style="font-size:17px">No match yet. Search, or mark PENDING if you don\'t own it yet.</span>'}</div>`}
   $("matchbox").innerHTML=mb;
   if(!m){const f=$("find");let tt=null;f.oninput=()=>{c.title=f.value;clearTimeout(tt);tt=setTimeout(()=>search(f.value),250);dirty()};}
-  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">${c.source==="claude"?"CLAUDE":"NOTE"}: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${esc(x)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")} YOU SAID</span><br>${esc(c.text)}`);
+  $("flags").innerHTML=`<span class="flag ${(c.flags||[]).includes("grid")?"on":""}" onclick="toggleFlag('grid')" title="You mentioned fixing the beat grid: the track goes into a 'fix grid' playlist on import">GRID FIX</span>`;
+  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">${c.source==="claude"?"CLAUDE":"NOTE"}: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${hilite(x,c)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")}</span> ${hilite(c.text,c)}`);
   // stars
   let sh="";for(let i=1;i<=5;i++)sh+=`<button class="star" onclick="setStars(${i})">${starSvg((c.rating||0)>=i)}</button>`;
   sh+=`<span class="rar">${c.rating==null?"(unchanged)":RARITY[c.rating]}</span><button class="btn sm" style="margin-left:10px" onclick="setStars(null)">KEEP OLD</button>`;
@@ -603,6 +615,25 @@ function renderSort(){
   $("genre").value=c.genre_spec||"";
   genrePrev();
 }
+/* highlight the words that turn into letters / stars, and show whether the card has them */
+let SYNRE=null,SYNKEY="";
+function synRe(){const keys=Object.keys(SYN||{}).filter(k=>SYN[k]);const key=keys.length+"";if(key!==SYNKEY){SYNKEY=key;
+  SYNRE=keys.length?new RegExp("\\b("+keys.sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")\\b","gi"):null}return SYNRE}
+function hasLetter(c,L){if(ENERGY.includes(L))return c.tags.energy.some(e=>e[0]===L);const g=VIBE.includes(L)?"vibe":ELEM.includes(L)?"elem":"role";return L in c.tags[g]}
+function hilite(text,c){
+  const re=synRe(); let out="",last=0; const t=String(text||"");
+  const marks=[];
+  if(re){re.lastIndex=0;let m;while((m=re.exec(t))){const L=SYN[m[1].toLowerCase()];if(L)marks.push([m.index,m.index+m[0].length,L])}}
+  const sr=/\b(zero|one|two|three|four|five|[0-5])[\s-]*stars?\b/gi;let m2;while((m2=sr.exec(t)))marks.push([m2.index,m2.index+m2[0].length,"★"]);
+  marks.sort((a,b)=>a[0]-b[0]);
+  for(const [a,b,L] of marks){if(a<last)continue;out+=esc(t.slice(last,a));
+    const cls=L==="★"?"st":(hasLetter(c,L)?"":"miss");
+    out+=`<mark class="hl ${cls}" ${L!=="★"?`onclick="hlToggle('${L}')"`:""} title="${L==="★"?"rating":esc(LEG[L]||"")}">${esc(t.slice(a,b))}<sup>${esc(L)}</sup></mark>`;last=b}
+  return out+esc(t.slice(last))}
+function hlToggle(L){const c=card();if(ENERGY.includes(L)){const i=c.tags.energy.findIndex(e=>e[0]===L);if(i<0)c.tags.energy.push([L,""]);else c.tags.energy.splice(i,1)}
+  else{const g=VIBE.includes(L)?"vibe":ELEM.includes(L)?"elem":"role";if(L in c.tags[g])delete c.tags[g][L];else c.tags[g][L]=""}
+  beep(SFX.tick);dirty();renderSort()}
+function toggleFlag(f){const c=card();c.flags=c.flags||[];const i=c.flags.indexOf(f);if(i<0)c.flags.push(f);else c.flags.splice(i,1);beep(SFX.tick);dirty();renderSort()}
 function chip(l,cls,on){return `<div class="chip ${cls}" onclick="${on}" title="${esc(LEG[l]||"")}">${esc(l)}<small>${esc(SHORT[l]||"")}</small></div>`}
 function candHtml(k,i){return `<div class="cand" onclick="pick(${i})"><span class="sc">${Math.round(k.score*100)}</span><span class="nm" style="flex:1">${esc(k.artist)} – ${esc(k.name)}<br><span class="muted" style="font-size:15px">${esc(k.album)} · ★${k.rating||"–"}</span></span></div>`}
 async function search(q){const c=card();c.cands=await api("/api/search?q="+encodeURIComponent(q));

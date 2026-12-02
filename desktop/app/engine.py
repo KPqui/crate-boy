@@ -26,6 +26,7 @@ SHORT = {}
 RULES = []
 VOCAB = ""
 GENRES = []
+GENRE_ALIASES = {}
 PRIVATE = {"loaded": False, "source": ""}
 
 RATING_TO_XML = {0: 0, 1: 51, 2: 102, 3: 153, 4: 204, 5: 255}
@@ -130,11 +131,12 @@ def load_private(path):
     SYN.clear(); SYN.update(d.get("syn", {}))
     RULES[:] = d.get("prompt_rules", [])
     GENRES[:] = d.get("genre_clusters", [])
+    GENRE_ALIASES.clear(); GENRE_ALIASES.update({k.lower(): v for k, v in d.get("genre_aliases", {}).items()})
     globals()["VOCAB"] = d.get("vocab", "")
     _build_syn_re()
     PRIVATE.update(loaded=True, source=str(path))
     return True
-INTENS = {"very", "really", "super", "extremely", "mega", "hella", "insanely", "massively"}   # '!' is rare for KP
+INTENS = {"extremely", "insanely", "massively"}   # KP: 'very' is NOT '!' (he says it too often); 'extremely' / 'exclamation mark' is
 NEGS = {"not", "no", "isn't", "isnt", "without", "never", "zero", "non"}
 RISING = re.compile(r"\b(rising|rises|builds?|building|goes up|going up|climbing|climbs|increasing|ramps? up)\b", re.I)
 FALLING = re.compile(r"\b(falling|falls|goes down|going down|dropping|decreasing|winds? down|cools? down|cooling)\b", re.I)
@@ -193,9 +195,11 @@ def segment_notes(notes):
     "it's X by Y", "X by Y"). Everything else (afterthoughts, corrections, rambling) is added to the
     track before it. Tests and made-up phrases are dropped."""
     tracks = []
+    seen = set()
     for t, txt in notes:
-        if is_junk_note(txt):
+        if is_junk_note(txt) or (t, txt) in seen:
             continue
+        seen.add((t, txt))
         pieces = [p.strip() for p in MID_START.split(txt) if p.strip()]
         for piece in pieces:
             if is_wish(piece):              # meant for Claude, collected separately (server.record_wishes)
@@ -277,6 +281,14 @@ def draft_from_note(text):
         else:
             cur = tags[g].get(letter)
             tags[g][letter] = "!" if (strong or cur == "!") else ""
+    if SYN_RE:                                          # "... cerebral, exclamation mark" -> C!
+        for em in re.finditer(r"(?i)exclamation mark", t):
+            prev = [m for m in SYN_RE.finditer(t[:em.start()]) if SYN.get(m.group(1).lower())]
+            if prev:
+                L = SYN[prev[-1].group(1).lower()]
+                g = GROUP_OF[L]
+                if g != "energy" and L in tags[g]:
+                    tags[g][L] = "!"
     if re.search(r"(?i)\b(at the same time|not in between|both|mix between|combination)\b", t) and len(tags["energy"]) > 1:
         tags["ejoin"] = "&"
         tags["energy"].sort(key=lambda x: ENERGY.index(x[0]))
@@ -287,7 +299,8 @@ def draft_from_note(text):
     return {"title": title, "artist": artist, "rating": rating, "tags": tags, "genre_spec": genre_spec}
 
 
-HALLUCINATIONS = ("subtitles by the amara", "thank you for watching", "thanks for watching",
+HALLUCINATIONS = ("subtitles by the amara", "thank you for watching", "thanks for watching", "for watching",
+                  "end of transcript",
                   "please subscribe", "transcription by", "subtitles by", "untertitel")
 
 
@@ -298,6 +311,8 @@ def is_hallucination(t):
 
 
 def genre_spec_from_speech(s):
+    for k, v in GENRE_ALIASES.items():
+        s = re.sub(rf"(?i)\b{re.escape(k)}\b", v, s)
     items = [i.strip(" ,.") for i in re.split(r",|\band\b|\bplus\b(?!\s*$)", s, flags=re.I) if i.strip(" ,.")]
     out, changes = [], False
     for it in items:
@@ -431,8 +446,9 @@ def find_library(in_dir):
     return best
 
 
-def build_import_xml(lib, updates, out_path, playlist_name):
-    """updates: list of {trackid, rating|None, comment|None, genre|None}"""
+def build_import_xml(lib, updates, out_path, playlist_name, extra_playlists=None):
+    """updates: list of {trackid, rating|None, comment|None, genre|None}
+    extra_playlists: {name: [trackid, ...]} - e.g. tracks whose beat grid KP wants to fix in Rekordbox"""
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="rekordbox", Version="6.0.0", Company="AlphaTheta")
     coll = ET.SubElement(root, "COLLECTION", Entries="0")
@@ -455,6 +471,13 @@ def build_import_xml(lib, updates, out_path, playlist_name):
         coll.append(new)
         ET.SubElement(pl, "TRACK", Key=u["trackid"])
         n += 1
+    for name, ids in (extra_playlists or {}).items():
+        ids = [i for i in dict.fromkeys(ids) if i in seen]
+        if ids:
+            xp = ET.SubElement(rootnode, "NODE", Name=name, Type="1", KeyType="0", Entries=str(len(ids)))
+            for i in ids:
+                ET.SubElement(xp, "TRACK", Key=i)
+            rootnode.set("Count", str(len(list(rootnode))))
     coll.set("Entries", str(n))
     pl.set("Entries", str(n))
     ET.indent(root)

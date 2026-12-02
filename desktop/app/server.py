@@ -155,6 +155,8 @@ def cards_from_notes(notes):
         text = " ".join(x for _, x in tr["said"])
         c = new_card(text, tr["t"])
         c["said"] = tr["said"]
+        if re.search(r"(?i)\bgrid\b", text):
+            c["flags"] = ["grid"]
         if tr["orphan"]:
             c["note"] = "No track name heard - an add-on to an earlier track, or rambling?"
         elif not (c.get("title") or "").strip():
@@ -197,7 +199,11 @@ def get_session(sid):
 def session_notes(s):
     """The raw transcript lines of a session (older sessions: rebuilt from the cards, deduplicated)."""
     if s.get("notes"):
-        return s["notes"]
+        out, seen = [], set()
+        for n in s["notes"]:
+            if tuple(n) not in seen:
+                seen.add(tuple(n)); out.append(n)
+        return out
     f = OUT / f"{s.get('name', '')}_notes.txt"          # sessions from before v1.1: use the saved transcript
     if f.exists():
         out = []
@@ -695,7 +701,7 @@ def export(fixes):
     lib = library()
     if lib is None:
         raise RuntimeError("No collection loaded. Export your collection from Rekordbox into IN first.")
-    updates, hist, pend_new, descs = [], [], [], []
+    updates, hist, pend_new, descs, grid = [], [], [], [], []
     pending = E.load_json(DATA / "pending.json", [])
     keep_pending = []
     sessions = [E.load_json(p, None) for p in SESS.glob("*.json")]
@@ -720,6 +726,8 @@ def export(fixes):
                 genre = E.apply_genre(t.get("Genre", ""), c.get("genre_spec", "")) if c.get("genre_spec") else None
                 updates.append({"trackid": m["trackid"], "rating": c.get("rating"),
                                 "comment": comment or None, "genre": genre})
+                if "grid" in (c.get("flags") or []):
+                    grid.append(m["trackid"])
                 hist.append([E.today(), m["trackid"], t.get("Artist", ""), t.get("Name", ""),
                              c.get("rating") if c.get("rating") is not None else "", comment])
                 said = " / ".join(x for _, x in (c.get("said") or [[c.get("t", ""), c.get("text", "")]]))
@@ -740,7 +748,8 @@ def export(fixes):
     if updates:
         stamp = time.strftime("%Y%m%d-%H%M")
         path = OUT / f"crateboy_import_{stamp}.xml"
-        n = E.build_import_xml(lib, updates, path, f"Crate Boy {stamp}")
+        n = E.build_import_xml(lib, updates, path, f"Crate Boy {stamp}",
+                               {f"Crate Boy - fix grid {stamp}": grid})
     E.save_json(DATA / "pending.json", keep_pending + pend_new)
     if hist:
         with open(DATA / "history.csv", "a", encoding="utf-8", newline="") as f:
@@ -805,7 +814,7 @@ class H(BaseHTTPRequestHandler):
                                 "stats": h[0] if h else None, "error": STATE["lib_error"]},
                     "files": files, "sessions": list_sessions(), "job": STATE["job"], "xp": xp(),
                     "settings": {k: v for k, v in settings().items() if k != "github"}, "legend": E.LEGEND,
-                    "short": E.SHORT, "version": VERSION, "legend_loaded": E.PRIVATE["loaded"]})
+                    "short": E.SHORT, "syn": E.SYN, "version": VERSION, "legend_loaded": E.PRIVATE["loaded"]})
             if u.path == "/api/desk":
                 STATE["ping"] = time.time()
                 return self.send(desk_state())
