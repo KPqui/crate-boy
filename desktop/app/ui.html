@@ -148,6 +148,12 @@ th{font-family:var(--px);font-size:7px}
 .mono{font-family:var(--px);font-size:9px}
 a{color:var(--g0)}
 input[type=checkbox],input[type=range]{accent-color:var(--g0)}
+.dsw{display:none}.dsw.open{display:block}
+.dl{columns:2;column-gap:16px}
+.dl h4{font-family:var(--px);font-size:8px;margin:8px 0 3px;column-span:none;break-after:avoid}
+.dl .l{display:flex;gap:8px;align-items:center;break-inside:avoid;padding:1px 0;border-bottom:2px solid var(--g2);font-size:17px;line-height:.95}
+.dl .l b{min-width:24px;text-align:center;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:10px;padding:4px 0 3px}
+.dl p{font-size:15px;margin:8px 0 0;column-span:all}
 </style>
 </head>
 <body>
@@ -237,28 +243,22 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
 
       <!-- ===================== DESK ===================== -->
       <div class="view" id="v-desk">
-        <div class="row">
-          <div class="col" style="flex:0 0 380px">
-            <h2>DESK MIC</h2>
-            <div class="box" id="desk-setup"></div>
-            <h3>CHECKLIST</h3>
-            <div class="box" style="font-size:18px;line-height:1.1">
-              · Scarlett: mic in input 1, <b>48V</b> on if it's a condenser mic<br>
-              · Gain: talking normally should fill about half the meter<br>
-              · Crate Boy can stay in the background: the key works in any app<br>
-              · Talk freely. Corrections later are fine: "the one before was more like a four"<br>
-              · Notes land in the INBOX. Tick what belongs together (TODAY), then SORT SELECTED
-            </div>
+        <div class="box inv" id="desk-big" style="display:flex;align-items:center;gap:14px;padding:8px 12px">
+          <div id="desk-lamp" style="font-family:var(--px);font-size:16px;min-width:110px">OFF</div>
+          <div style="flex:1">
+            <div id="desk-hint" style="font-size:19px"></div>
+            <div class="bar" style="margin:6px 0 2px;border-color:var(--g3);background:var(--g0)"><i id="desk-meter" style="width:0%;background:repeating-linear-gradient(90deg,var(--g3) 0 8px,var(--g2) 8px 10px)"></i></div>
+            <div style="display:flex;justify-content:space-between"><span id="desk-db" class="mono" style="font-size:7px"></span><span id="desk-warn" class="mono" style="font-size:7px"></span></div>
+          </div>
+          <button class="btn sm" onclick="$('desk-setup-wrap').classList.toggle('open')">MIC SETUP</button>
+        </div>
+        <div id="desk-setup-wrap" class="dsw"><div class="box" id="desk-setup" style="margin-top:8px"></div></div>
+        <div class="row" style="margin-top:10px;align-items:stretch">
+          <div class="col" style="flex:1.25">
+            <div class="box" id="desk-legend" style="padding:8px 10px"></div>
           </div>
           <div class="col">
-            <div class="box inv" id="desk-big" style="text-align:center;padding:18px">
-              <div id="desk-lamp" style="font-family:var(--px);font-size:22px;margin-bottom:10px">OFF</div>
-              <div id="desk-hint" style="font-size:20px"></div>
-              <div class="bar" style="margin:14px 0 4px;border-color:var(--g3);background:var(--g0)"><i id="desk-meter" style="width:0%;background:repeating-linear-gradient(90deg,var(--g3) 0 8px,var(--g2) 8px 10px)"></i></div>
-              <div id="desk-db" class="mono" style="font-size:8px;min-height:12px;margin-bottom:4px"></div>
-              <div id="desk-warn" class="mono" style="font-size:8px;min-height:12px"></div>
-            </div>
-            <h3>NOTES INBOX <span class="muted" style="font-family:var(--vt);font-size:16px" id="desk-busy"></span></h3>
+            <h3 style="margin-top:0">NOTES INBOX <span class="muted" style="font-family:var(--vt);font-size:16px" id="desk-busy"></span></h3>
             <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
               <button class="btn sm" onclick="inSel('today')">TODAY</button>
               <button class="btn sm" onclick="inSel('unused')">ALL NEW</button>
@@ -282,7 +282,9 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
             <span class="sp" style="flex:1"></span>
             <button class="btn sm" onclick="copyClaude()" title="Copies the whole transcript plus your legend. Paste it into the Claude chat.">COPY FOR CLAUDE</button>
             <button class="btn sm dark" onclick="openModal('m-claude')">PASTE FROM CLAUDE</button>
+            <button class="btn sm" onclick="redraft()" title="Rebuild the rough cards from what you said, with the newest rules">RE-DRAFT</button>
           </div>
+          <div id="draft-banner" class="muted" style="font-size:16px;margin-top:4px"></div>
           <div class="dots" id="dots"></div>
           <div class="row">
             <div style="flex:0 0 210px">
@@ -557,6 +559,8 @@ function renderSort(){
   if(!sess){$("sort-empty").style.display="block";$("sort-main").style.display="none";return}
   $("sort-empty").style.display="none";$("sort-main").style.display="block";renderSessPick();
   const c=card(); if(!c){$("sort-main").innerHTML+="";return}
+  const drafts=sess.cards.filter(x=>x.source==="draft").length;
+  $("draft-banner").textContent=drafts?`${drafts} rough draft card(s) made by the app. For the real reading: COPY FOR CLAUDE → paste in the chat → PASTE FROM CLAUDE.`:"";
   $("card-pos").textContent=`CARD ${cur+1}/${sess.cards.length}${c.exported?" · BURNED":""}${c.source==="claude"?" · BY CLAUDE":c.source==="draft"?" · DRAFT":""}`;
   $("dots").innerHTML=sess.cards.map((x,i)=>`<div class="dot ${x.status} ${x.exported?"exp":""} ${i===cur?"cur":""}" title="${esc(x.title||x.text.slice(0,40))}" onclick="go(${i})"></div>`).join("");
   // sleeve
@@ -572,7 +576,7 @@ function renderSort(){
     <div class="list" id="cands" style="margin-top:6px;gap:4px">${(c.cands||[]).map((k,i)=>candHtml(k,i)).join("")||'<span class="muted" style="font-size:17px">No match yet. Search, or mark PENDING if you don\'t own it yet.</span>'}</div>`}
   $("matchbox").innerHTML=mb;
   if(!m){const f=$("find");let tt=null;f.oninput=()=>{c.title=f.value;clearTimeout(tt);tt=setTimeout(()=>search(f.value),250);dirty()};}
-  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">CLAUDE: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${esc(x)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")} YOU SAID</span><br>${esc(c.text)}`);
+  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">${c.source==="claude"?"CLAUDE":"NOTE"}: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${esc(x)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")} YOU SAID</span><br>${esc(c.text)}`);
   // stars
   let sh="";for(let i=1;i<=5;i++)sh+=`<button class="star" onclick="setStars(${i})">${starSvg((c.rating||0)>=i)}</button>`;
   sh+=`<span class="rar">${c.rating==null?"(unchanged)":RARITY[c.rating]}</span><button class="btn sm" style="margin-left:10px" onclick="setStars(null)">KEEP OLD</button>`;
@@ -620,6 +624,8 @@ async function copyClaude(){const j=await api("/api/prompt?id="+encodeURICompone
   catch(e){$("claude-in").value=j.text;openModal("m-claude");toast("Copy the text from the box manually.")}}
 async function pasteClaude(){const r=await api("/api/session/claude",{id:sess.id,text:$("claude-in").value});
   sess=r.session;cur=0;closeModal("m-claude");$("claude-in").value="";toast(r.rebuilt?`${r.updated} tracks from Claude`:`${r.updated} cards updated by Claude`);beep(SFX.keep);renderSort()}
+async function redraft(){if(!confirm("Rebuild the rough draft cards from what you said? Cards you edited or got from Claude in this session are replaced (burned and tapped ones stay)."))return;
+  sess=await api("/api/session/redraft",{id:sess.id});cur=0;beep(SFX.keep);toast(sess.cards.length+" cards");renderSort()}
 function openModal(id){$(id).classList.add("on")}function closeModal(id){$(id).classList.remove("on")}
 
 /* ======================================================= save */
@@ -686,10 +692,16 @@ function renderDesk(){
     }
     $("desk-setup").innerHTML=h;
   }
+  if($("desk-legend").dataset.n!==String(Object.keys(LEG).length)){
+    $("desk-legend").dataset.n=String(Object.keys(LEG).length);
+    $("desk-legend").innerHTML=Object.keys(LEG).length?`<div class="dl">${[["ENERGY",ENERGY],["VIBE",VIBE],["ELEMENTS",ELEM],["ROLE",ROLE]].map(([g,o])=>
+      `<h4>${g}</h4>`+[...o].map(c=>`<div class="l"><b>${esc(c)}</b><span>${esc(LEG[c]||"")}</span></div>`).join("")).join("")}
+      <p>- from … to … · &amp; both at once · + stronger · ! very (rare)</p></div>`:'<span class="muted">Your legend shows up here once the phone link is connected (DIG).</span>';}
+  if(!DK.on&&!window._dkOpened){window._dkOpened=true;$("desk-setup-wrap").classList.add("open")}
   const key2=(DK.cfg.key||"ctrl_r").toUpperCase().replace("_R"," RIGHT").replace("_L"," LEFT");
   $("desk-lamp").textContent=!DK.on?"OFF":DK.rec?"● REC":"READY";
   $("desk-big").style.background=DK.rec?"var(--berry)":"";
-  $("desk-hint").innerHTML=!DK.available?"Install the desk parts first.":!DK.on?"Switch the mic on.":DK.capture?"Press the key you want to use…":`HOLD <b>${esc(key2)}</b> AND TALK<br><span style="font-size:16px">let go when you're done</span>`;
+  $("desk-hint").innerHTML=!DK.available?"Install the desk parts first.":!DK.on?"Switch the mic on.":DK.capture?"Press the key you want to use…":`HOLD <b>${esc(key2)}</b> AND TALK · let go when done`;
   const db=DK.level>0?20*Math.log10(DK.level):-90;$("desk-meter").style.width=Math.max(0,Math.min(100,(db+60)/60*100))+"%";
   $("desk-db").textContent=DK.on?`LEVEL ${DK.rms_db>-100?DK.rms_db:"–∞"} dB · PEAK ${DK.peak_db>-100?DK.peak_db:"–∞"} dB`:"";
   $("desk-warn").textContent=!DK.on?"":DK.peak>0.97?"CLIPPING: TURN BOOST OR GAIN DOWN":db<-58?"NO SIGNAL? CHECK INPUT 1, 48V, GAIN":(DK.rec&&DK.peak_db<-30)?"QUIET: TURN UP BOOST (CLIPS GET LEVELLED BEFORE TRANSCRIBING ANYWAY)":"";

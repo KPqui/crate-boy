@@ -145,7 +145,22 @@ def rematch(c, force=False):
 
 
 def cards_from_text(text, t=""):
-    return [new_card(n, t) for n in E.split_notes(text)]
+    return cards_from_notes([[t, text]])
+
+
+def cards_from_notes(notes):
+    """Notes -> one draft card per track. Afterthoughts/rambling join the track before; tests are dropped."""
+    cards = []
+    for tr in E.segment_notes(notes):
+        text = " ".join(x for _, x in tr["said"])
+        c = new_card(text, tr["t"])
+        c["said"] = tr["said"]
+        if tr["orphan"]:
+            c["note"] = "No track name heard - an add-on to an earlier track, or rambling?"
+        elif not (c.get("title") or "").strip():
+            c["note"] = "Couldn't pick out the title"
+        cards.append(c)
+    return cards
 
 
 def make_session(name, cards, source, notes=None):
@@ -325,9 +340,7 @@ def transcribe_job(fname, model_key, language):
                         notes.append([fmt_t(s.start), txt])
                     last_end = s.end
                 job_set(progress=int(100 * s.end / dur), msg=f"{len(notes)} notes found")
-        cards = []
-        for t, txt in notes:
-            cards += cards_from_text(txt, t)
+        cards = cards_from_notes(notes)
         s = make_session(Path(fname).stem, cards, "voice", notes)
         (OUT / f"{Path(fname).stem}_notes.txt").write_text(
             "\n".join(f"[{t}] {x}" for t, x in notes), encoding="utf-8")
@@ -584,10 +597,13 @@ def phone_process(audio_path, meta):
                 s = {"id": sid, "name": (meta.get("name") or "Phone set") + started.strftime(" %d.%m %H:%M"),
                      "created": started.isoformat(timespec="minutes"), "source": "phone", "cards": [], "notes": []}
             for a, b, txt in notes:
-                t = fmt_t(a)
-                s["notes"].append([t, txt])
-                s["cards"] += cards_from_text(txt, t)
+                s["notes"].append([fmt_t(a), txt])
             s["notes"].sort(key=lambda n: [int(x) for x in n[0].split(":")])
+            touched = [c for c in s["cards"] if c.get("exported") or c.get("status") != "new" or c.get("source") == "claude"]
+            if not touched:                      # nothing sorted yet: rebuild all drafts so add-ons land right
+                s["cards"] = cards_from_notes(s["notes"])
+            else:
+                s["cards"] += cards_from_notes([[fmt_t(a), txt] for a, b, txt in notes])
             s.setdefault("parts", []).append(meta.get("part"))
             save_session(s)
         log("phone set part", sid, meta.get("part"), len(notes))
@@ -869,6 +885,7 @@ class H(BaseHTTPRequestHandler):
                     pick.sort(key=lambda i: (i["day"], i["t"]))
                     notes = [[f"{i['day'][8:10]}.{i['day'][5:7]} {i['t']}", i["text"]] for i in pick]
                     cards = []
+                    spoken = [[t, txt] for i, (t, txt) in zip(pick, notes) if not i.get("tap")]
                     for i, (t, txt) in zip(pick, notes):
                         if i.get("tap"):                    # tapped: take it exactly as entered
                             tp = i["tap"]
@@ -877,8 +894,7 @@ class H(BaseHTTPRequestHandler):
                                  "tags": tp["tags"], "genre_spec": tp["genre_spec"], "match": None, "cands": []}
                             rematch(c)
                             cards.append(c)
-                        else:
-                            cards += cards_from_text(txt, t)
+                    cards += cards_from_notes(spoken)
                     days = sorted({i["day"] for i in pick})
                     name = d.get("name") or ("Desk " + (days[0][8:10] + "." + days[0][5:7] if len(days) == 1
                                                         else days[0][8:10] + "." + days[0][5:7] + "-" + days[-1][8:10] + "." + days[-1][5:7]))
@@ -910,7 +926,7 @@ class H(BaseHTTPRequestHandler):
                 st = settings(); st.update(d); E.save_json(DATA / "settings.json", st)
                 return self.send(st)
             if u.path == "/api/session/from_text":
-                cards = cards_from_text(d.get("text", ""))
+                cards = cards_from_notes([["", ln] for ln in d.get("text", "").splitlines() if ln.strip()])
                 if not cards:
                     return self.send({"error": "No notes found in that text."}, 400)
                 s = make_session(d.get("name") or "Typed notes " + time.strftime("%d.%m %H:%M"), cards, "text")
@@ -925,7 +941,7 @@ class H(BaseHTTPRequestHandler):
                     m = re.match(r"\s*\[(.*?)\]\s*(.*)", line)
                     t, body = (m.group(1), m.group(2)) if m else ("", line.strip())
                     notes.append([t, body])
-                    cards += cards_from_text(body, t)
+                cards = cards_from_notes(notes)
                 s = make_session(p.stem, cards, "text", notes)
                 return self.send(s)
             if u.path == "/api/session/from_tracks":
@@ -957,6 +973,15 @@ class H(BaseHTTPRequestHandler):
                         c["comment"] = E.format_tags(c["tags"])
                     save_session(s)
                 return self.send({"ok": True, "n": len(s["cards"])})
+            if u.path == "/api/session/redraft":
+                with SESS_LOCK:
+                    s = get_session(d["id"])
+                    keep = [c for c in s["cards"] if c.get("exported") or c.get("source") == "tap"]
+                    notes = [n for n in session_notes(s) if not n[1].startswith("[TAPPED]")]
+                    s["notes"] = session_notes(s)
+                    s["cards"] = keep + cards_from_notes(notes)
+                    save_session(s)
+                return self.send(get_session(d["id"]))
             if u.path == "/api/session/delete":
                 if d["id"] == "pending":
                     E.save_json(DATA / "pending.json", [])
