@@ -15,7 +15,7 @@ from pathlib import Path
 # ---------------------------------------------------------------- legend
 ENERGY = "ALMHP"                 # written in arc order, not sorted
 VIBE = "WDIFUSCGQ@TY"            # always in this order
-ELEM = "$XV"                     # $ (sample) is grouped with the elements
+ELEM = "$XV§"                    # $ (sample) is grouped with the elements
 ROLE = "OBRE"
 ALL = set(ENERGY + VIBE + ELEM + ROLE)
 GROUP_OF = {**{c: "energy" for c in ENERGY}, **{c: "vibe" for c in VIBE},
@@ -46,7 +46,7 @@ def empty_tags():
 
 
 # ---------------------------------------------------------------- tag string <-> structure
-TOKEN = re.compile(r"([A-Z$@])((?:!|\?|\+(?![A-Z$@]))*)")
+TOKEN = re.compile(r"([A-Z$@§])((?:!|\?|\+(?![A-Z$@§]))*)")
 
 
 def is_tag_like(s):
