@@ -197,6 +197,8 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
             </div>
             <h3>NEXT QUESTS</h3>
             <div class="list" id="quests"></div>
+            <h3>WISHES FOR CLAUDE</h3>
+            <div class="box" id="wishes" style="font-size:16px;line-height:1"></div>
           </div>
           <div class="col">
             <div class="box" id="crate-box"></div>
@@ -433,6 +435,7 @@ function toggleSound(){sound=!sound;$("snd-l").textContent=sound?"SOUND ON":"SOU
 function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
   document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
   if(v==="dig")pollLink();
+  if(v==="crate")loadWishes();
   if(v==="check")loadCheck(); if(v==="save")renderSave(); if(v==="sort")renderSort(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
 const ORDER=["crate","dig","desk","sort","save","check"];
@@ -487,6 +490,10 @@ function renderCrate(){
   if(!q.length)q.push(["DIG","Play a set, talk to your phone, drop the memo in","dig"]);
   $("quests").innerHTML=q.map(([k,t,go])=>`<div class="item" style="cursor:pointer" onclick="quest('${go}')"><span class="pill">${k}</span><span class="nm" style="white-space:normal">${esc(t)}</span><span>▶</span></div>`).join("");
 }
+async function loadWishes(){try{const w=await api("/api/wishes");
+  $("wishes").innerHTML=(w.length?w.slice().reverse().slice(0,6).map(x=>`<div style="margin-bottom:5px">${x.sent?"✓":"…"} <span class="muted">${esc(x.when.slice(5))}</span> ${esc(x.text)}</div>`).join(""):'<span class="muted">Say "note to Claude: …" or "Crate Boy should …" in any voice note.</span>')+
+  '<div class="muted" style="font-size:14px;margin-top:4px">✓ = in your private repo (wishes.md). Ask Claude to "check my Crate Boy wishes".</div>'}catch(e){}}
+setInterval(()=>{if(view==="crate")loadWishes()},10000);
 function quest(go){beep(SFX.tick);if(go.startsWith("sort:")){openSession(go.slice(5));}else show(go)}
 
 /* ======================================================= dig */
@@ -788,7 +795,7 @@ addEventListener("keydown",e=>{
 
 /* ======================================================= boot */
 setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})},1000);
-poll();setInterval(poll,2500);
+poll();setInterval(poll,2500);loadWishes();
 addEventListener("pagehide",()=>{try{navigator.sendBeacon("/api/bye","{}")}catch(e){}});
 </script>
 </body>
