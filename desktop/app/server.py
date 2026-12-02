@@ -159,6 +159,15 @@ def cards_from_notes(notes):
             c["note"] = "No track name heard - an add-on to an earlier track, or rambling?"
         elif not (c.get("title") or "").strip():
             c["note"] = "Couldn't pick out the title"
+        prev = next((x for x in reversed(cards) if (x.get("title") or "").strip()), None)
+        if prev and c.get("title") and E.norm(prev["title"]) == E.norm(c["title"]):
+            # same track named again (e.g. said twice): merge into the earlier card instead of a duplicate
+            prev["said"] += c["said"]
+            merged = E.draft_from_note(" ".join(x for _, x in prev["said"]))
+            for k in ("rating", "tags", "genre_spec"):
+                prev[k] = merged[k]
+            prev["text"] = " ".join(x for _, x in prev["said"])
+            continue
         cards.append(c)
     return cards
 
