@@ -134,8 +134,7 @@ def load_private(path):
     _build_syn_re()
     PRIVATE.update(loaded=True, source=str(path))
     return True
-INTENS = {"very", "really", "super", "so", "extremely", "mega", "hella", "strong", "strongly",
-          "heavily", "totally", "massively", "insanely", "crazy", "proper", "full", "fully"}
+INTENS = {"very", "really", "super", "extremely", "mega", "hella", "insanely", "massively"}   # '!' is rare for KP
 NEGS = {"not", "no", "isn't", "isnt", "without", "never", "zero", "non"}
 RISING = re.compile(r"\b(rising|rises|builds?|building|goes up|going up|climbing|climbs|increasing|ramps? up)\b", re.I)
 FALLING = re.compile(r"\b(falling|falls|goes down|going down|dropping|decreasing|winds? down|cools? down|cooling)\b", re.I)
@@ -148,6 +147,55 @@ def split_notes(text):
     return [c.strip() for c in chunks if c and c.strip(" .,\n")]
 
 
+# ---------------------------------------------------------------- turning a stream of notes into tracks
+TRACK_START = re.compile(
+    r"(?i)^\W*(?:"
+    r"next\b|now (?:i'?m )?(?:listening to|playing|on)\b|"
+    r"(?:the )?(?:first|this|current|new|other) (?:track|one|tune|song) (?:is|was|here)\b|"
+    r"track(?: number| no\.?)?\s*\d*\s*(?:is\b|:)|title\b|"
+    r"(?:it'?s|this is|that'?s|here'?s)\s+.{2,70}?\s+by\s+\S"
+    r")")
+BY_TITLE = re.compile(r"^\W*([^.,;!?]{2,70}?)\s+by\s+[^.,;!?]{2,50}")
+AFTERTHOUGHT = re.compile(
+    r"(?i)^\W*(?:oh,? and|and also|also\b|forgot|i forgot|actually|correction|wait\b|"
+    r"(?:the|that) (?:last|previous|one before|track before)|one more thing|plus\b|add\b|and\b)")
+TEST_NOTE = re.compile(r"(?i)^\W*(?:test(?:ing)?|one,? two|check(?:ing)?|hello|hallo|mic check)\b")
+MID_START = re.compile(r"(?i)(?<=[.!?,])\s+(?=(?:next\b|now (?:i'?m )?(?:listening to|playing)\b))")
+
+
+def is_junk_note(t):
+    t = (t or "").strip()
+    if not t or is_hallucination(t) or t.startswith("("):
+        return True
+    words = len(t.split())
+    return bool(TEST_NOTE.match(t)) and words <= 8
+
+
+def starts_track(t):
+    if AFTERTHOUGHT.match(t or ""):
+        return False
+    return bool(TRACK_START.match(t or "")) or bool(BY_TITLE.match(t or ""))
+
+
+def segment_notes(notes):
+    """[[t, text], ...] -> [{"t", "said": [[t, piece], ...], "orphan": bool}, ...]
+    A note only opens a new track when it sounds like one ("next ...", "now listening to ...",
+    "it's X by Y", "X by Y"). Everything else (afterthoughts, corrections, rambling) is added to the
+    track before it. Tests and made-up phrases are dropped."""
+    tracks = []
+    for t, txt in notes:
+        if is_junk_note(txt):
+            continue
+        pieces = [p.strip() for p in MID_START.split(txt) if p.strip()]
+        for piece in pieces:
+            for sub in split_notes(piece) or [piece]:
+                if starts_track(sub) or not tracks:
+                    tracks.append({"t": t, "said": [[t, sub]], "orphan": not starts_track(sub)})
+                else:
+                    tracks[-1]["said"].append([t, sub])
+    return tracks
+
+
 def draft_from_note(text):
     """Speech -> draft card fields (title, artist, rating, tags, genre_spec)."""
     t = " " + (text or "").strip() + " "
@@ -155,18 +203,28 @@ def draft_from_note(text):
     rating = None
     genre_spec = ""
 
-    # title: after "next" up to the rating or the first sentence end
-    m = re.search(r"(?i)\b(?:next|track|title)\b[\s:,.\-]*(.*)", t)
-    head = m.group(1) if m else ""
+    # title: "it's X by Y" / "X by Y" first, else after "next / now listening to / track" up to the rating or sentence end
+    mb = re.search(r"(?i)^\W*(?:(?:next(?: one| track| up)?(?: is)?|now (?:i'?m )?(?:listening to|playing)|"
+                   r"(?:the )?(?:first|this|current|new) (?:track|one|tune) is|it'?s|this is|that'?s|here'?s)[\s:,]+)?"
+                   r"([^.,;!?]{2,70}?)\s+by\s+([^.,;!?]{2,50})", t)
+    if mb:
+        title, artist = mb.group(1).strip(" ,.:-"), mb.group(2).strip(" ,.:-")
+        t = t.replace(mb.group(0), " ", 1)
+        head = ""
+    m = None if mb else re.search(r"(?i)\b(?:next(?: one| track| up)?(?: is)?|now (?:i'?m )?(?:listening to|playing)|"
+                                  r"(?:first|this|current|new) (?:track|one|tune) is|track|title)\b[\s:,.\-]*(.*)", t)
+    if not mb:
+        head = m.group(1) if m else ""
     cut = len(head)
     for p in STAR_PATTERNS + [re.compile(r"[.;!?](\s|$)")]:
         mm = p.search(head)
         if mm:
             cut = min(cut, mm.start())
-    title = head[:cut].strip(" ,.:-")
+    if not mb:
+        title = head[:cut].strip(" ,.:-")
     if m:
         t = t.replace(m.group(0)[:len(m.group(0)) - len(head) + cut], " ", 1)
-    if " by " in title.lower():
+    if not mb and " by " in title.lower():
         i = title.lower().rfind(" by ")
         title, artist = title[:i].strip(), title[i + 4:].strip()
 

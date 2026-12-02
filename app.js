@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "1.4";
+const APP_VERSION = "1.5";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -204,14 +204,15 @@ function tpFormat(){
 function tpChip(c, cls, on){ const L = S.legend; return `<div class="chip ${cls}" onclick="${on}">${esc(c)}<small>${esc((L.short && L.short[c]) || "")}</small></div>`; }
 function renderTap(){
   const L = S.legend;
-  if (!L){ $("#tp-vibe").innerHTML = '<p class="muted">Connect in SETUP to load your legend.</p>'; return; }
+  if (!L){ $("#tp-vibe").innerHTML = '<p class="muted" style="grid-column:1/-1">Connect in SETUP to load your legend.</p>'; return; }
   $("#tp-stars").innerHTML = [1, 2, 3, 4, 5].map(n => `<button class="${(TP.rating || 0) >= n ? "on" : ""}" onclick="tpStar(${n})">${n}★</button>`).join("");
+  $("#tp-eadd").classList.add("chips", "ec");
   $("#tp-eadd").innerHTML = [...L.order.energy].map(c => tpChip(c, TP.energy.some(e => e[0] === c) ? "on" : "", `tpE('${c}')`)).join("");
-  $("#tp-eseq").innerHTML = TP.energy.map(([c, m], i) => `<div class="chip on" onclick="tpEcyc(${i})">${esc(c + m)}</div>`).join("") || '<span class="muted">tap energy letters in the order they happen</span>';
+  $("#tp-eseq").innerHTML = TP.energy.map(([c, m], i) => `<div class="chip on" onclick="tpEcyc(${i})">${esc(c + m)}</div>`).join("") || '<span class="muted">energy in the order it happens · tap a placed one: + ? ✕</span>';
   $("#tp-arc").classList.toggle("on", TP.join === "-"); $("#tp-both").classList.toggle("on", TP.join === "&");
   for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]])
     $("#tp-" + g).innerHTML = [...o].map(c => tpChip(c, !(c in TP[g]) ? "" : TP[g][c] === "!" ? "strong" : "on", `tpCyc('${g}','${c}')`)).join("");
-  $("#tp-line").textContent = tpFormat() || "(no tags yet)";
+  $("#tp-line").textContent = (TP.rating ? TP.rating + "★ " : "") + (tpFormat() || "tap your tags");
 }
 function tpStar(n){ TP.rating = TP.rating === n ? null : n; buzz(10); renderTap(); }
 function tpE(c){ const i = TP.energy.findIndex(e => e[0] === c); if (i < 0) TP.energy.push([c, ""]); else TP.energy.splice(i, 1); buzz(10); renderTap(); }
