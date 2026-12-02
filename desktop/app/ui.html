@@ -149,11 +149,17 @@ th{font-family:var(--px);font-size:7px}
 a{color:var(--g0)}
 input[type=checkbox],input[type=range]{accent-color:var(--g0)}
 .dsw{display:none}.dsw.open{display:block}
-.dl{columns:2;column-gap:16px}
-.dl h4{font-family:var(--px);font-size:8px;margin:8px 0 3px;column-span:none;break-after:avoid}
-.dl .l{display:flex;gap:8px;align-items:center;break-inside:avoid;padding:1px 0;border-bottom:2px solid var(--g2);font-size:17px;line-height:.95}
-.dl .l b{min-width:24px;text-align:center;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:10px;padding:4px 0 3px}
-.dl p{font-size:15px;margin:8px 0 0;column-span:all}
+.dl{columns:2;column-gap:22px}
+.dl h4{font-family:var(--px);font-size:9px;margin:9px 0 4px;column-span:none;break-after:avoid}
+.dl .l{display:flex;gap:10px;align-items:center;break-inside:avoid;padding:1px 0;border-bottom:2px solid var(--g2);font-size:21px;line-height:.92}
+.dl .l b{min-width:28px;text-align:center;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:12px;padding:4px 0 3px}
+.dl p{font-size:18px;margin:8px 0 0;column-span:all}
+.ibx .item{padding:3px 5px;font-size:16px;align-items:flex-start}
+.ibx .ni{flex:1;min-width:0;cursor:pointer}
+.ibx .ni .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.ibx .ni .tx{display:none;font-size:15px;line-height:1;margin-top:3px;color:var(--g1);white-space:normal}
+.ibx .open .tx{display:block}
+.ibx .day{font-family:var(--px);font-size:7px;margin:6px 0 1px}
 </style>
 </head>
 <body>
@@ -243,31 +249,30 @@ input[type=checkbox],input[type=range]{accent-color:var(--g0)}
 
       <!-- ===================== DESK ===================== -->
       <div class="view" id="v-desk">
-        <div class="box inv" id="desk-big" style="display:flex;align-items:center;gap:14px;padding:8px 12px">
-          <div id="desk-lamp" style="font-family:var(--px);font-size:16px;min-width:110px">OFF</div>
+        <div class="box inv" id="desk-big" style="display:flex;align-items:center;gap:14px;padding:5px 12px">
+          <div id="desk-lamp" style="font-family:var(--px);font-size:13px;min-width:96px">OFF</div>
           <div style="flex:1">
-            <div id="desk-hint" style="font-size:19px"></div>
+            <div id="desk-hint" style="font-size:17px"></div>
             <div class="bar" style="margin:6px 0 2px;border-color:var(--g3);background:var(--g0)"><i id="desk-meter" style="width:0%;background:repeating-linear-gradient(90deg,var(--g3) 0 8px,var(--g2) 8px 10px)"></i></div>
             <div style="display:flex;justify-content:space-between"><span id="desk-db" class="mono" style="font-size:7px"></span><span id="desk-warn" class="mono" style="font-size:7px"></span></div>
           </div>
           <button class="btn sm" onclick="$('desk-setup-wrap').classList.toggle('open')">MIC SETUP</button>
         </div>
         <div id="desk-setup-wrap" class="dsw"><div class="box" id="desk-setup" style="margin-top:8px"></div></div>
-        <div class="row" style="margin-top:10px;align-items:stretch">
-          <div class="col" style="flex:1.25">
-            <div class="box" id="desk-legend" style="padding:8px 10px"></div>
+        <div class="row" style="margin-top:7px;align-items:stretch;gap:12px">
+          <div style="flex:3;min-width:0">
+            <div class="box" id="desk-legend" style="padding:8px 12px"></div>
           </div>
-          <div class="col">
-            <h3 style="margin-top:0">NOTES INBOX <span class="muted" style="font-family:var(--vt);font-size:16px" id="desk-busy"></span></h3>
-            <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <div style="flex:1;min-width:0">
+            <h3 style="margin-top:0">NOTES <span class="muted" style="font-family:var(--vt);font-size:15px" id="desk-busy"></span></h3>
+            <div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:6px">
               <button class="btn sm" onclick="inSel('today')">TODAY</button>
-              <button class="btn sm" onclick="inSel('unused')">ALL NEW</button>
+              <button class="btn sm" onclick="inSel('unused')">NEW</button>
               <button class="btn sm" onclick="inSel('none')">NONE</button>
-              <span style="flex:1"></span>
-              <button class="btn sm" onclick="inDelete()">DELETE</button>
-              <button class="btn sm dark" onclick="inSession()">SORT SELECTED ▶</button>
+              <button class="btn sm" onclick="inDelete()" title="Delete the ticked notes">DEL</button>
             </div>
-            <div id="inbox" class="list" style="gap:4px"></div>
+            <button class="btn sm dark" style="width:100%;margin-bottom:6px" onclick="inSession()">SORT SELECTED ▶</button>
+            <div id="inbox" class="list ibx" style="gap:3px"></div>
           </div>
         </div>
       </div>
@@ -723,16 +728,20 @@ function deskGain(v){$("desk-gain-v").textContent="+"+v+" dB";DK.cfg.gain_db=+v;
 async function loadInbox(){IB=await api("/api/inbox");renderInbox()}
 function today(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function renderInbox(){
-  if(!IB.length){$("inbox").innerHTML='<span class="muted">No notes yet. Hold the key and talk.</span>';return}
+  if(!IB.length){$("inbox").innerHTML='<span class="muted" style="font-size:16px">No notes yet.</span>';return}
   let h="",day="";
   for(const i of IB.slice().reverse()){
-    if(i.day!==day){day=i.day;h+=`<div class="mono" style="font-size:8px;margin:8px 0 2px">${day===today()?"TODAY":day.split("-").reverse().join(".")}</div>`}
-    h+=`<div class="item" style="align-items:flex-start;padding:4px 6px;${i.used?"opacity:.55":""}">
-      <input type="checkbox" ${ibSel.has(i.id)?"checked":""} onchange="ibToggle('${i.id}',this.checked)" style="width:20px;height:20px;margin-top:2px">
-      <span class="mono" style="font-size:7px;padding-top:6px">${esc(i.t.slice(0,5))}${i.src==="phone"?"<br>PHONE":i.src==="tap"?"<br>TAP":""}${i.used?"<br>SORTED":""}</span>
-      <span class="nm" style="white-space:normal;cursor:text" title="Click to edit" onclick="inEdit('${i.id}')">${esc(i.text)}</span>
-      ${i.wav?`<button class="btn sm" title="Listen to the clip" onclick="inPlay('${esc(i.wav)}','${i.src||""}')">▶</button>`:""}</div>`}
+    if(i.day!==day){day=i.day;h+=`<div class="day">${day===today()?"TODAY":day.split("-").reverse().join(".")}</div>`}
+    const tag=i.src==="phone"?"📱":i.src==="tap"?"✎":"";
+    const lb=i.label||(i.text||"").split(" ").slice(0,6).join(" ")+"…";
+    h+=`<div class="item ${ibOpen.has(i.id)?"open":""}" style="${i.used?"opacity:.5":""}">
+      <input type="checkbox" ${ibSel.has(i.id)?"checked":""} onchange="ibToggle('${i.id}',this.checked)" style="width:16px;height:16px;margin-top:1px">
+      <span class="ni" onclick="ibUnfold('${i.id}')" title="Click to see what you said"><span class="lb">${tag} ${esc(lb)}</span>
+        <span class="tx"><span class="mono" style="font-size:6px">${esc(i.t.slice(0,5))}${i.used?" · SORTED":""}</span> ${esc(i.text)}
+        <br><a href="#" onclick="event.stopPropagation();inEdit('${i.id}');return false">edit</a>${i.wav?` · <a href="#" onclick="event.stopPropagation();inPlay('${esc(i.wav)}','${i.src||""}');return false">play</a>`:""}</span></span></div>`}
   $("inbox").innerHTML=h}
+let ibOpen=new Set();
+function ibUnfold(id){ibOpen.has(id)?ibOpen.delete(id):ibOpen.add(id);renderInbox()}
 function ibToggle(id,on){on?ibSel.add(id):ibSel.delete(id)}
 function inSel(m){ibSel=new Set(IB.filter(i=>m==="today"?i.day===today():m==="unused"?!i.used:false).map(i=>i.id));renderInbox();beep(SFX.tick)}
 let ibAudio=null;function inPlay(w,src){if(ibAudio)ibAudio.pause();ibAudio=new Audio("/api/clip?name="+encodeURIComponent(w)+(src?"&src="+src:""));ibAudio.play().catch(()=>toast("Can't play this clip."))}
