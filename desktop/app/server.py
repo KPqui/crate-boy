@@ -498,12 +498,17 @@ def desk_start(cfg):
     ok, why = D.parts_available()
     if not ok:
         raise RuntimeError("Desk parts are not installed yet.")
+    refresh = bool(cfg.pop("refresh", False))
+    picked = "device" in cfg
     cfg = {**desk_cfg(), **cfg}
+    if picked:                                   # chosen in the dropdown: forget the old name
+        cfg.pop("device_name", None); cfg.pop("device_api", None)
     if cfg.get("device") is None:
         cfg["device"] = D.Desk.default_device(D.Desk.devices())
     cfg.setdefault("channel", 1)
     cfg.setdefault("key", "ctrl_r")
-    DESK.start(cfg)
+    DESK.start(cfg, refresh=refresh)
+    cfg = {k: v for k, v in DESK.cfg.items()}
     st = settings(); st["desk"] = cfg; st["desk_auto"] = True; E.save_json(DATA / "settings.json", st)
     threading.Thread(target=get_model, args=(st.get("model", "accurate"),), daemon=True).start()  # warm up
 

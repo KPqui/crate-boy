@@ -730,7 +730,10 @@ function renderDesk(){
       <div style="margin:10px 0">BOOST&nbsp; <input type="range" id="desk-gain" min="0" max="40" step="1" value="${DK.cfg.gain_db||0}" style="width:150px;vertical-align:middle;border:none;padding:0" oninput="deskGain(this.value)"> <b id="desk-gain-v">+${DK.cfg.gain_db||0} dB</b></div>
       <div style="margin:10px 0">TALK KEY&nbsp; <span class="pill" style="font-size:10px">${esc((DK.cfg.key||"ctrl_r").toUpperCase())}</span>
         <button class="btn sm" onclick="deskKey()" ${DK.on?"":"disabled"}>${DK.capture?"PRESS A KEY…":"CHANGE"}</button></div>
+      ${DK.on?`<p class="muted" style="margin:4px 0">To pick another input: SWITCH OFF first.</p>`:""}
       <button class="btn ${DK.on?"":"dark"}" onclick="deskPower()">${DK.on?"SWITCH OFF":"SWITCH ON"}</button>
+      <button class="btn sm" onclick="deskRestart()" title="Re-scan audio devices and reconnect (after sleep, USB re-plug, interface restart)">RESTART MIC</button>
+      ${DK.err?`<p style="color:var(--berry)">${esc(DK.err)}</p>`:""}
       ${DK.why?`<p class="muted">${esc(DK.why)}</p>`:""}`;
     }
     $("desk-setup").innerHTML=h;
@@ -747,11 +750,14 @@ function renderDesk(){
   $("desk-hint").innerHTML=!DK.available?"Install the desk parts first.":!DK.on?"Switch the mic on.":DK.capture?"Press the key you want to use…":`HOLD <b>${esc(key2)}</b> AND TALK · let go when done`;
   const db=DK.level>0?20*Math.log10(DK.level):-90;$("desk-meter").style.width=Math.max(0,Math.min(100,(db+60)/60*100))+"%";
   $("desk-db").textContent=DK.on?`LEVEL ${DK.rms_db>-100?DK.rms_db:"–∞"} dB · PEAK ${DK.peak_db>-100?DK.peak_db:"–∞"} dB`:"";
-  $("desk-warn").textContent=!DK.on?"":DK.peak>0.97?"CLIPPING: TURN BOOST OR GAIN DOWN":db<-58?"NO SIGNAL? CHECK INPUT 1, 48V, GAIN":(DK.rec&&DK.peak_db<-30)?"QUIET: TURN UP BOOST (CLIPS GET LEVELLED BEFORE TRANSCRIBING ANYWAY)":"";
+  $("desk-warn").textContent=!DK.on?"":DK.peak>0.97?"CLIPPING: TURN BOOST OR GAIN DOWN":db<-58?"NO SIGNAL? PRESS RESTART MIC (MIC SETUP) · CHECK INPUT 1, 48V, GAIN":(DK.rec&&DK.peak_db<-30)?"QUIET: TURN UP BOOST (CLIPS GET LEVELLED BEFORE TRANSCRIBING ANYWAY)":"";
   $("desk-busy").textContent=DK.busy?`· writing down ${DK.busy} note${DK.busy>1?"s":""}…`:"";
   if(DK.inbox_n!==dkInboxN){dkInboxN=DK.inbox_n;loadInbox()}
   if(dkCapture&&!DK.capture){dkCapture=false;toast("Talk key set: "+key2);beep(SFX.keep)}
 }
+async function deskRestart(){beep(SFX.tick);toast("Reconnecting the mic…");
+  try{DK=await api("/api/desk/start",{refresh:true});toast("Mic reconnected")}catch(e){toast("Mic: "+e.message,6000)}
+  dkSetupKey="";renderDesk()}
 async function deskInstall(){await api("/api/desk/install",{});toast("Installing… keep the window open.");pollDesk()}
 async function deskPower(){beep(SFX.tick);
   if(DK.on){DK=await api("/api/desk/stop",{});}
