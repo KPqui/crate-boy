@@ -77,6 +77,9 @@ class Desk:
         self._stream = None
         self._listener = None
         self._buf = []
+        self._last_cb = 0.0
+        self._zero_since = None
+        self._guard = None
         self._pre = collections.deque()
         self._pre_len = 0
         self._t0 = 0.0
@@ -110,11 +113,49 @@ class Desk:
         return max(devs, key=score)["index"] if devs else None
 
     # ---------------------------------------------------------------- start / stop
-    def start(self, cfg):
+    @staticmethod
+    def refresh():
+        """Re-scan audio devices (PortAudio only sees USB re-plugs / driver resets after a re-init)."""
+        import sounddevice as sd
+        try:
+            sd._terminate()
+        except Exception:
+            pass
+        sd._initialize()
+
+    @staticmethod
+    def resolve(cfg):
+        """Device indexes shift when Windows re-lists devices: find the saved device by name + api."""
+        devs = Desk.devices()
+        name, api = cfg.get("device_name"), cfg.get("device_api")
+        if name:
+            for d in devs:
+                if d["name"] == name and (not api or d["api"] == api):
+                    return d
+        for d in devs:
+            if d["index"] == cfg.get("device") and (not name or d["name"] == name):
+                return d
+        return None
+
+    def start(self, cfg, refresh=False):
         import sounddevice as sd
         from pynput import keyboard
         self.stop()
         self.cfg = dict(cfg)
+        if refresh:
+            self.refresh()
+        found = self.resolve(self.cfg)
+        if found is None and not refresh:
+            self.refresh()
+            found = self.resolve(self.cfg)
+        if found is None:
+            devs = self.devices()
+            idx = self.default_device(devs)
+            if idx is None:
+                raise RuntimeError("No audio input found. Is the Focusrite plugged in and switched on?")
+            found = next(d for d in devs if d["index"] == idx)
+            self.log("desk: saved input not found, using", found["name"])
+        self.cfg.update(device=found["index"], device_name=found["name"], device_api=found["api"])
         dev = sd.query_devices(self.cfg["device"])
         self.sr = int(dev["default_samplerate"])
         ch = int(self.cfg.get("channel", 1))
@@ -128,7 +169,36 @@ class Desk:
         self._listener.daemon = True
         self._listener.start()
         self.on, self.err = True, ""
+        self._last_cb = time.time()
+        self._zero_since = None
         self.log("desk on", dev["name"], "ch", nch, "key", self.cfg.get("key"))
+        if not getattr(self, "_guard", None):
+            self._guard = threading.Thread(target=self._watch, daemon=True)
+            self._guard.start()
+
+    def _watch(self):
+        """Restart the input when it dies (PC sleep, USB reconnect, driver reset): no audio callbacks,
+        or pure digital silence (a real mic input always has some noise)."""
+        last_fix = 0.0
+        while True:
+            time.sleep(2)
+            if not self.on or self.rec:
+                continue
+            now = time.time()
+            dead = (now - getattr(self, "_last_cb", now)) > 4
+            try:
+                dead = dead or (self._stream is not None and not self._stream.active)
+            except Exception:
+                dead = True
+            flat = self._zero_since is not None and now - self._zero_since > 8
+            if (dead or flat) and now - last_fix > 30:
+                last_fix = now
+                self.log("desk input looks dead (" + ("no audio" if dead else "digital silence") + "), restarting it")
+                try:
+                    self.start(self.cfg, refresh=True)
+                except Exception as ex:
+                    self.on, self.err = False, f"Mic input lost: {ex}"
+                    self.log("desk restart failed", ex)
 
     def stop(self):
         self.on = False
@@ -144,7 +214,14 @@ class Desk:
 
     # ---------------------------------------------------------------- callbacks
     def _audio(self, data, frames, t, status):
-        x = data[:, self._ch] * (10 ** (float(self.cfg.get("gain_db", 0)) / 20))
+        self._last_cb = time.time()
+        raw = data[:, self._ch]
+        if len(raw) and not raw.any():
+            if self._zero_since is None:
+                self._zero_since = self._last_cb
+        else:
+            self._zero_since = None
+        x = raw * (10 ** (float(self.cfg.get("gain_db", 0)) / 20))
         rms = float(np.sqrt(np.mean(x * x))) if len(x) else 0.0
         self.level = 0.8 * self.level + 0.2 * rms
         self.peak = max(self.peak * 0.97, float(np.max(np.abs(x))) if len(x) else 0.0)
