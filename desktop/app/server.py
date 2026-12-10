@@ -1178,6 +1178,19 @@ class H(BaseHTTPRequestHandler):
                         c["comment"] = E.format_tags(c["tags"])
                     save_session(s)
                 return self.send({"ok": True, "n": len(s["cards"])})
+            if u.path == "/api/pickfolder":
+                # the normal Windows "choose folder" window, opened in a helper process so the server never blocks
+                code = ("import tkinter as t,tkinter.filedialog as f,sys;r=t.Tk();r.withdraw();r.attributes('-topmost',1);"
+                        "p=f.askdirectory(title=sys.argv[1],initialdir=sys.argv[2] or None,mustexist=True);"
+                        "sys.stdout.write(p or '')")
+                start = d.get("start") or ""
+                if start and not Path(start).is_dir():
+                    start = ""
+                r = subprocess.run([sys.executable, "-c", code, d.get("title") or "Choose a folder", start],
+                                   capture_output=True, text=True, timeout=600,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                p = (r.stdout or "").strip()
+                return self.send({"path": str(Path(p)) if p else ""})
             if u.path == "/api/intake/paths":
                 st = settings()
                 st["intake"] = {k: (d.get(k) or "").strip().strip('"') for k in ("drop", "flac", "mp3")}
