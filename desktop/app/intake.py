@@ -26,6 +26,7 @@ LOSSLESS = {".flac", ".wav", ".aif", ".aiff"}
 AUDIO = LOSSLESS | {".mp3"}
 COVER_NAMES = ("cover", "folder", "front", "artwork")
 BAD = re.compile(r'[<>:"/\\|?*]')
+DISC = re.compile(r"(?i)^(cd|disc|disk|side)\s*[\dA-D]+\b")
 
 
 def _norm(s):
@@ -57,24 +58,56 @@ def read_tags(p):
     return out
 
 
+_SCAN_CACHE = {}
+
+
+def album_dirs(drop):
+    """Every folder that directly holds audio files is one album, however deep it sits
+    (e.g. Backlog/2019/Artist - Album). Folders starting with _ or . are skipped (_done)."""
+    drop = Path(drop)
+    out = []
+    for d in [drop] + sorted(p for p in drop.rglob("*") if p.is_dir()):
+        if DISC.match(d.name):                 # CD1 / Disc 2: part of the album folder above it
+            if d.parent != drop and d.parent not in out:
+                out.append(d.parent)
+            continue
+        rel = d.relative_to(drop).parts
+        if any(x.startswith(("_", ".")) for x in rel) or d == drop:
+            continue
+        try:
+            if d not in out and any(f.is_file() and f.suffix.lower() in AUDIO for f in d.iterdir()):
+                out.append(d)
+        except OSError:
+            continue
+    return out
+
+
 def scan(drop):
-    """Album folders waiting in the drop folder."""
+    """Album folders waiting in the drop folder. Tags are read once per folder and cached."""
     drop = Path(drop)
     albums = []
     if not drop.is_dir():
         return albums
-    for d in sorted(p for p in drop.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))):
-        files = sorted(f for f in d.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO)
-        if not files:
+    for d in album_dirs(drop):
+        try:
+            sig = (str(d), d.stat().st_mtime)
+        except OSError:
             continue
-        tags = [read_tags(f) for f in files[:40]]
+        if sig in _SCAN_CACHE:
+            albums.append(_SCAN_CACHE[sig])
+            continue
+        files = sorted(f for f in d.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO
+                       and all(DISC.match(p.name) for p in f.relative_to(d).parents if str(p) != "."))
+        tags = [read_tags(f) for f in files[:12]]
         first = lambda k: collections.Counter(t[k] for t in tags if t.get(k)).most_common(1)[0][0] \
             if any(t.get(k) for t in tags) else ""
-        albums.append({"folder": d.name, "path": str(d), "files": len(files),
-                       "kinds": sorted({f.suffix.lower().lstrip(".") for f in files}),
-                       "artist": first("albumartist") or first("artist") or d.name.split(" - ")[0],
-                       "album": first("album") or d.name, "file_genre": first("genre"),
-                       "size_mb": round(sum(f.stat().st_size for f in files) / 1e6)})
+        a = {"folder": d.name, "rel": str(d.relative_to(drop)), "path": str(d), "files": len(files),
+             "kinds": sorted({f.suffix.lower().lstrip(".") for f in files}),
+             "artist": first("albumartist") or first("artist") or d.name.split(" - ")[0],
+             "album": first("album") or d.name, "file_genre": first("genre"),
+             "size_mb": round(sum(f.stat().st_size for f in files) / 1e6)}
+        _SCAN_CACHE[sig] = a
+        albums.append(a)
     return albums
 
 
@@ -268,7 +301,8 @@ def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, pr
     for d in (fdst, mdst):
         if d.exists():
             return {"ok": False, "error": f"Already exists, nothing done: {d}"}
-    files = sorted(f for f in src.rglob("*") if f.is_file())
+    subalbums = {d for d in album_dirs(src) if d != src}           # a folder inside that is an album of its own stays out
+    files = sorted(f for f in src.rglob("*") if f.is_file() and not any(p in subalbums for p in f.parents))
     audio = [f for f in files if f.suffix.lower() in AUDIO]
     cover = find_cover(src, audio)
     made = []
@@ -334,5 +368,6 @@ def undo(entry):
         if Path(d).exists():
             shutil.rmtree(d)
     if Path(entry["done"]).exists() and not Path(entry["src"]).exists():
+        Path(entry["src"]).parent.mkdir(parents=True, exist_ok=True)
         shutil.move(entry["done"], entry["src"])
     return True
