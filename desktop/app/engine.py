@@ -51,7 +51,14 @@ TOKEN = re.compile(r"([A-Z$@§])((?:!|\?|\+(?![A-Z$@§]))*)")
 
 def is_tag_like(s):
     s = (s or "").strip()
-    return bool(s) and bool(re.fullmatch(r"[A-Z$@!+?&\-/ ]+", s)) and bool(re.search(r"[A-Z$@]", s))
+    if not (s and re.fullmatch(r"[A-Z$@!+?&\-/ ]+", s) and re.search(r"[A-Z$@]", s)):
+        return False
+    # words in capitals ("ZONA REMEMBER", "PMEDIA") are rip junk, not legend letters.
+    # Only run-together role letters (OBE, OBRE) are allowed as a block.
+    for run in re.findall(r"[A-Z]{3,}", s):
+        if len(run) >= 4 and not set(run) <= set("OBRE") or (len(run) == 3 and not set(run) <= set("OBRE")):
+            return False
+    return True
 
 
 OWN_NOTE = re.compile(r"(?i)\b(delete\w*|deletable|remove|keep|fix|grid|cue|check|redo|replace|buy)\b")

@@ -462,7 +462,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b>
           <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
           <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button>
-          <span class="seg" id="i-flt"><button data-v="all" class="on" onclick="iSetF('all')">ALL</button><button data-v="pocket" onclick="iSetF('pocket')">POCKET IDs</button><button data-v="later" onclick="iSetF('later')">LATER</button><button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span>
+          <span class="seg" id="i-flt"><button data-v="all" class="on" onclick="iSetF('all')">TO DO</button><button data-v="pocket" onclick="iSetF('pocket')">POCKET IDs</button><button data-v="later" onclick="iSetF('later')">LATER</button><button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span>
           <button class="btn sm" onclick="iWebAll()" title="Looks up the albums on this page on Discogs / MusicBrainz (only artist + album name are sent)">WEB GENRES (PAGE)</button>
           <label style="font-size:17px"><input type="checkbox" id="i-tidy" checked onchange="localStorage.cbTidy=this.checked?1:0"> tidy names + tags</label></div>
         <div id="i-paste" class="box" style="display:none;margin:8px 0"><textarea id="i-paste-t" rows="5" style="width:100%;font-family:var(--vt);font-size:18px" placeholder="1. Dub, Soft Breaks"></textarea>
@@ -1033,11 +1033,12 @@ function renderIntake(){
   const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;$("i-dt-s").textContent=IT.has_discogs?"saved ✓":"none yet";
   $("i-chips").innerHTML=(IT.words||[]).map(w=>`<button onclick="iChip(this.textContent)">${esc(w)}</button>`).join("");
   const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
-  const list=IT.albums.filter(a=>iF==="all"?true:iF==="pocket"?a.pocket&&!a.mark:a.mark===iF);
+  const list=IT.albums.filter(a=>iF==="all"?!a.mark:iF==="pocket"?a.pocket&&!a.mark:a.mark===iF);
   const nm=m=>IT.albums.filter(a=>a.mark===m).length;
+  $("i-flt").querySelector('[data-v="all"]').textContent=`TO DO (${IT.albums.filter(a=>!a.mark).length})`;
   $("i-flt").querySelector('[data-v="later"]').textContent=`LATER (${nm("later")})`;$("i-flt").querySelector('[data-v="discard"]').textContent=`DISCARD? (${nm("discard")})`;
   if(localStorage.cbTidy==="0")$("i-tidy").checked=false;
-  $("i-flt").querySelector('[data-v="pocket"]').textContent=`POCKET IDs (${IT.pocket_total||0})`;
+  $("i-flt").querySelector('[data-v="pocket"]').textContent=`POCKET IDs (${IT.albums.filter(a=>a.pocket&&!a.mark).length})`;
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
     (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${a.pocket&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":a.sug.genre&&a.sug.folder?"checked":""}>
@@ -1052,7 +1053,7 @@ function renderIntake(){
   IT._shown=list.slice(0,iLimit);
   IT._shown.forEach((a,i)=>{const k=iKeep[a.path];if(k&&!a.queued&&$("i-g"+i)){$("i-g"+i).value=k.g;$("i-f"+i).value=k.f;$("i-c"+i).checked=k.c}});
   $("i-more").style.display=IT.albums.length>iLimit?"":"none";
-  $("i-count").textContent=ready?`${IT.albums.length} album(s) waiting`:"";
+  $("i-count").textContent=ready?`${IT.albums.filter(a=>!a.mark).length} album(s) to do`:"";
   const J=IT.job||{};
   $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
   $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
@@ -1111,7 +1112,7 @@ function iAutoFolder(i){const f=iFolderFor($("i-g"+i).value);if(f)$("i-f"+i).val
 function iItems(){const tidy=$("i-tidy").checked;return (IT._shown||[]).map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value,tidy}))}
 async function iMark(i,m){const a=IT._shown[i];iRemember();
   IT=await api("/api/intake/mark",{paths:[a.path],mark:a.mark===m?"":m});beep(SFX.tick);
-  toast(a.mark===m?"Back in the list":m==="later"?"Pushed back":"Marked: maybe discard (nothing deleted)");renderIntake()}
+  toast(a.mark===m?"Back in TO DO":m==="later"?"Pushed back: now under LATER":"Moved to DISCARD? (only a mark, nothing deleted)");renderIntake()}
 async function iSaveDiscogs(){const r=await api("/api/intake/discogs",{token:$("i-dt").value});$("i-dt").value="";
   $("i-dt-s").textContent=r.has_token?"saved ✓":"removed";toast(r.has_token?"Discogs token saved (stays on this PC)":"Discogs token removed")}
 async function iSavePaths(){iRemember();IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
