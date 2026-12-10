@@ -586,6 +586,97 @@ class Library:
         return st, issues
 
 
+# ---------------------------------------------------------------- want list (digging list)
+def _base_title(t):
+    return norm(re.sub(r"[(\[].*?[)\]]|\s-\s.*$", " ", t or ""))
+
+
+def _artists(a):
+    return [norm(x) for x in re.split(r"\s*(?:,|&| x | vs\.? | feat\.? | ft\.? | and | b2b )\s*", a or "", flags=re.I) if norm(x)]
+
+
+def _sim(a, b):
+    return difflib.SequenceMatcher(None, a.replace(" ", ""), b.replace(" ", "")).ratio()
+
+
+def find_exact(lib, artist, title):
+    """A track named by its real metadata (TIDAL, Shazam) in the collection: (track, same_version) or (None, False)."""
+    if getattr(lib, "_tidx", None) is None:
+        lib._tidx, lib._aidx = {}, {}
+        for t in lib.tracks:
+            for w in set(_base_title(t.get("Name")).split()):
+                lib._tidx.setdefault(w, []).append(t)
+            lib._aidx.setdefault(norm(t.get("Album")), []).append(t)
+    qb, qf, qa = _base_title(title), norm(title), _artists(artist)
+    best = None
+    for t in {id(t): t for w in qb.split() for t in lib._tidx.get(w, [])}.values():
+        tb = _base_title(t.get("Name"))
+        bs = _sim(qb, tb)
+        if bs < 0.85:
+            continue
+        ta = _artists(t.get("Artist")) or [norm(t.get("Artist"))]
+        a_s = max([_sim(x, y) for x in qa for y in ta] + [_sim(" ".join(qa), " ".join(ta))])
+        if a_s < 0.8:
+            continue
+        same = _sim(qf, norm(t.get("Name"))) >= 0.9
+        sc = bs + a_s + (0.5 if same else 0)
+        if best is None or sc > best[0]:
+            best = (sc, t, same)
+    return (best[1], best[2]) if best else (None, False)
+
+
+def build_wants(lib, csv_path, ticks):
+    """TIDAL playlist export (one row per track, with album fields) -> albums to dig for.
+    status: have (in the collection) / part (some of it) / got (ticked by KP: bought, not imported yet) / dig."""
+    rows = list(csv.DictReader(open(csv_path, encoding="utf-8-sig")))
+    albums = {}
+    for r in rows:
+        alb = (r.get("album") or "").strip() or r.get("title", "")
+        aart = (r.get("album_artist") or "").strip() or r.get("artist", "")
+        key = r.get("album_id") or (norm(aart) + "|" + norm(alb))
+        a = albums.get(key)
+        if a is None:
+            va = norm(aart) in ("various artists", "various", "va") or (r.get("album_type") or "").upper() == "COMPILATION"
+            a = albums[key] = {"key": key, "album": alb, "artist": "Various Artists" if va else aart, "va": va,
+                               "type": (r.get("album_type") or "").upper(), "year": r.get("album_year", ""),
+                               "ntracks": r.get("album_tracks", ""), "url": r.get("album_url", ""),
+                               "tracks": [], "first": int(r.get("position") or 0)}
+        t, same = (find_exact(lib, r.get("artist", ""), r.get("title", "")) if lib else (None, False))
+        a["tracks"].append({"artist": r.get("artist", ""), "title": r.get("title", ""),
+                            "own": ("yes" if same else "version") if t is not None else "",
+                            "coll": f'{t.get("Artist")} - {t.get("Name")}' if t is not None else "",
+                            "stars": xml_to_stars(t.get("Rating")) if t is not None else None})
+    out = []
+    for a in albums.values():
+        in_coll = []
+        if lib is not None:
+            na = norm(a["album"])
+            if na:
+                in_coll = [t for t in getattr(lib, "_aidx", {}).get(na, [])
+                           if a["va"] or any(_sim(x, y) >= 0.8 for x in _artists(a["artist"]) for y in _artists(t.get("Artist")) or [""])]
+        owned = sum(1 for t in a["tracks"] if t["own"] == "yes")
+        a["in_coll"] = len(in_coll)
+        a["owned"] = owned
+        try:
+            full = int(a["ntracks"] or 0)
+        except ValueError:
+            full = 0
+        if owned == len(a["tracks"]) or (full and len(in_coll) >= max(1, int(full * 0.8))):
+            a["status"] = "have"
+        elif owned or in_coll:
+            a["status"] = "part"
+        else:
+            a["status"] = "dig"
+        if ticks.get(a["key"]) and a["status"] != "have":
+            a["status"] = "got"
+        a["got_on"] = ticks.get(a["key"], "")
+        q = a["album"] if a["va"] else f'{a["artist"]} {a["album"]}'
+        a["q"] = re.sub(r"\s+", " ", re.sub(r"[(\[].*?[)\]]", " ", q)).strip()
+        out.append(a)
+    out.sort(key=lambda a: a["first"])
+    return out
+
+
 def find_library(in_dir):
     """Newest Rekordbox collection XML in IN."""
     best = None

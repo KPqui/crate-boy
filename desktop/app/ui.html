@@ -167,6 +167,35 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .ibx .ni .tx{display:none;font-size:15px;line-height:1;margin-top:3px;color:var(--g1);white-space:normal}
 .ibx .open .tx{display:block}
 .ibx .day{font-family:var(--px);font-size:7px;margin:6px 0 1px}
+/* ---------- wants (digging list) ---------- */
+.wbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.wbar input{font-family:var(--vt);font-size:20px;padding:4px 8px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);width:220px}
+.wsum{font-family:var(--px);font-size:8px;line-height:1.7}
+.wl{display:flex;flex-direction:column;gap:6px}
+.wa{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;border:3px solid var(--g0);padding:6px 8px;background:var(--g3);box-shadow:3px 3px 0 var(--g1)}
+.wa.have{opacity:.55}
+.wa.got{background:var(--g2)}
+.wa .t{font-size:22px;line-height:1}
+.wa .t b{font-weight:normal}
+.wa .m{font-size:17px;color:var(--g1)}
+.wa .acts{display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:flex-end}
+.wa .acts a{text-decoration:none}
+.wa .st{font-family:var(--px);font-size:7px;padding:3px 5px;border:2px solid var(--g0)}
+.wa .st.dig{background:var(--g0);color:var(--g3)}
+.wa details{grid-column:1/-1;font-size:17px}
+.wa summary{cursor:pointer;color:var(--g1)}
+.wa .tick{width:34px;height:30px;font-size:12px;padding:0}
+.wa.got .tick,.wa.have .tick{background:var(--g0);color:var(--g3)}
+/* ---------- intake ---------- */
+.ia{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr);gap:6px 10px;align-items:center;border:3px solid var(--g0);padding:6px 8px;background:var(--g3);box-shadow:3px 3px 0 var(--g1)}
+.ia.q{opacity:.5}
+.ia input[type=text],.ia select,.ipaths input{font-family:var(--vt);font-size:19px;padding:3px 6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);width:100%}
+.ia input[type=checkbox]{width:22px;height:22px}
+.ia .why{font-size:15px;color:var(--g1)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
+.chips button{font-size:7px;padding:4px 5px;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
+.ipaths{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:19px}
+.ilog{font-size:17px;line-height:1.25}
 </style>
 </head>
 <body>
@@ -183,6 +212,8 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <button class="tab" data-v="sort">SORT<small>RATE</small></button>
         <button class="tab" data-v="save">SAVE<small>EXPORT</small></button>
         <button class="tab" data-v="check">CHECK<small>CLEANUP</small></button>
+        <button class="tab" data-v="intake">INTAKE<small>NEW MUSIC</small></button>
+        <button class="tab" data-v="wants">WANTS<small>DIG LIST</small></button>
         <div class="sp"></div>
         <div class="hud" id="hud">LV 1 · CRATE ROOKIE<br>XP 0</div>
       </div>
@@ -369,6 +400,46 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         </div>
       </div>
 
+      <!-- ===================== INTAKE ===================== -->
+      <div class="view" id="v-intake">
+        <h2>INTAKE · NEW ALBUMS INTO YOUR CRATE</h2>
+        <details class="box" id="i-setup" style="margin-bottom:10px"><summary style="cursor:pointer;font-family:var(--px);font-size:9px">FOLDERS</summary>
+          <div class="ipaths" style="margin-top:8px">
+            <span>NEW MUSIC</span><input id="i-drop" placeholder="folder where new albums land, e.g. D:\New">
+            <span>FLAC MASTER</span><input id="i-flac" placeholder="the folder that holds your FLAC genre folders">
+            <span>MP3 MIRROR</span><input id="i-mp3" placeholder="the folder that holds your MP3 genre folders">
+          </div>
+          <div style="margin-top:8px"><button class="btn sm dark" onclick="iSavePaths()">SAVE FOLDERS</button>
+            <span class="muted" style="font-size:16px"> Everything stays on this PC. Originals are never changed: they move to NEW MUSIC\_done only after every copy passed its check.</span></div>
+        </details>
+        <div id="i-job" class="box inv" style="display:none;margin-bottom:10px"></div>
+        <div class="muted" style="font-size:16px">Tap genres in order (first one = the folder it lives in):</div>
+        <div class="chips" id="i-chips"></div>
+        <div class="wl" id="i-list"></div>
+        <div class="row" style="margin-top:10px;align-items:center">
+          <button class="btn dark" onclick="iPreview()">FILE SELECTED ▶</button>
+          <button class="btn sm" onclick="loadIntake()">RESCAN</button>
+          <span class="muted" style="font-size:16px">Copies FLAC + makes 320 kbps MP3, checks every file, ticks the album off your dig list.</span>
+        </div>
+        <div id="i-prev" class="box" style="display:none;margin-top:10px"></div>
+        <h3>FILED (UNDO PUTS IT BACK EXACTLY)</h3>
+        <div class="ilog" id="i-log"></div>
+      </div>
+
+      <!-- ===================== WANTS ===================== -->
+      <div class="view" id="v-wants">
+        <h2>DIG LIST</h2>
+        <div class="wbar">
+          <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
+          <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="all">ALL</button></span>
+          <span class="seg" id="w-s"><button data-v="list" class="on">PLAYLIST</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
+          <button class="btn sm" onclick="loadWants(true)">REFRESH</button>
+        </div>
+        <div class="wsum" id="w-sum"></div>
+        <div class="wl" id="w-list" style="margin-top:8px"></div>
+        <div style="margin-top:10px"><button class="btn sm" id="w-more" onclick="wLimit+=150;renderWants()">MORE</button></div>
+      </div>
+
       <!-- ===================== CHECK ===================== -->
       <div class="view" id="v-check">
         <h2>CRATE CHECK</h2>
@@ -447,9 +518,9 @@ function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList
   document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
   if(v==="dig")pollLink();
   if(v==="crate")loadWishes();
-  if(v==="check")loadCheck(); if(v==="save")renderSave(); if(v==="sort")renderSort(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
+  if(v==="check")loadCheck(); if(v==="save")renderSave(); if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
-const ORDER=["crate","dig","desk","sort","save","check"];
+const ORDER=["crate","dig","desk","sort","save","check","intake","wants"];
 
 /* ======================================================= polling */
 async function poll(){
@@ -835,6 +906,84 @@ addEventListener("keydown",e=>{
 setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})},1000);
 poll();setInterval(poll,2500);loadWishes();
 addEventListener("pagehide",()=>{try{navigator.sendBeacon("/api/bye","{}")}catch(e){}});
+
+/* ======================================================= wants (digging list) */
+let W=null,wF="dig",wS="list",wLimit=150;
+async function loadWants(force){
+  if(W&&!force){renderWants();return}
+  const r=await fetch("/api/wants");W=await r.json().catch(()=>({albums:[],error:"Could not load the dig list"}));renderWants()}
+function wHeard(a){return a.tracks.length}
+function wLinks(a){const q=encodeURIComponent(a.q);
+  return `<a class="btn sm" target="_blank" href="https://bandcamp.com/search?q=${q}&item_type=a">BANDCAMP</a>`+
+    `<a class="btn sm" target="_blank" href="https://www.discogs.com/search/?q=${q}&type=all">DISCOGS</a>`+
+    (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">TIDAL</a>`:"")}
+function renderWants(){
+  if(!W)return;
+  const L=$("w-list");
+  if(W.error&&!W.albums.length){L.innerHTML=`<div class="box">${esc(W.error)}<br><span class="muted">Ask Claude to export your TIDAL "All Nights" playlist with albums.</span></div>`;$("w-sum").textContent="";$("w-more").style.display="none";return}
+  const A=W.albums,c={dig:0,part:0,got:0,have:0};A.forEach(a=>c[a.status]++);
+  $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`;
+  const q=$("w-q").value.trim().toLowerCase();
+  let rows=A.filter(a=>(wF==="all"||a.status===wF)&&(!q||(a.album+" "+a.artist+" "+a.tracks.map(t=>t.artist+" "+t.title).join(" ")).toLowerCase().includes(q)));
+  if(wS==="heard")rows=rows.slice().sort((x,y)=>wHeard(y)-wHeard(x)||x.first-y.first);
+  if(wS==="az")rows=rows.slice().sort((x,y)=>(x.artist+x.album).localeCompare(y.artist+y.album));
+  const lbl={dig:"TO DIG",part:"PART",got:"GOT",have:"IN CRATE"};
+  L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
+    return `<div class="wa ${a.status}">
+      <div><div class="t"><b>${esc(a.album)}</b></div>
+        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
+      <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
+        <button class="btn sm" onclick="wCopy(${i})">COPY</button>
+        <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
+      <details><summary>tracks you heard</summary>${a.tracks.map(t=>`${t.own==="yes"?"■":t.own?"◩":"□"} ${esc(t.artist)} – ${esc(t.title)}${t.coll?` <span class="muted">(crate: ${esc(t.coll)}${t.stars?" "+"★".repeat(t.stars):""})</span>`:""}`).join("<br>")}</details>
+    </div>`}).join("")||`<div class="box">Nothing here.</div>`;
+  $("w-more").style.display=rows.length>wLimit?"":"none"}
+async function wTick(i){const a=W.albums[i];const got=a.status!=="got";
+  await api("/api/wants/tick",{key:a.key,got});beep(got?SFX.keep:SFX.skip);
+  a.status=got?"got":(a.owned||a.in_coll?"part":"dig");a.got_on=got?new Date().toLocaleDateString("sv"):"";renderWants();
+  toast(got?"Scratched off: "+a.album:"Back on the list: "+a.album)}
+async function wCopy(i){const a=W.albums[i];try{await navigator.clipboard.writeText(a.q);toast("Copied: "+a.q)}catch(e){toast(a.q,5000)}}
+$("w-f").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;wF=b.dataset.v;wLimit=150;[...$("w-f").children].forEach(x=>x.classList.toggle("on",x===b));renderWants()});
+$("w-s").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;wS=b.dataset.v;[...$("w-s").children].forEach(x=>x.classList.toggle("on",x===b));renderWants()});
+
+/* ======================================================= intake */
+let IT=null,iFocus=-1,iTimer=null;
+async function loadIntake(){
+  const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
+function renderIntake(){
+  const P=IT.paths||{};
+  if(!$("i-drop").matches(":focus")){$("i-drop").value=P.drop||"";$("i-flac").value=P.flac||"";$("i-mp3").value=P.mp3||P.mp3_guess||""}
+  const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;
+  $("i-chips").innerHTML=(IT.words||[]).map(w=>`<button onclick="iChip(this.textContent)">${esc(w)}</button>`).join("");
+  const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
+  $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
+    (IT.albums.length?IT.albums.map((a,i)=>`<div class="ia ${a.queued?"q":""}">
+      <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":a.sug.genre&&a.sug.folder?"checked":""}>
+      <div><div style="font-size:20px">${esc(a.album)}</div><div class="why">${esc(a.artist)} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
+      <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i})">
+        <div class="why">${a.sug.why?"suggested "+esc(a.sug.why):a.file_genre?"file says: "+esc(a.file_genre):"no suggestion: tap genres above"}</div></div>
+      <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">No new albums in ${esc(P.drop)}. Drop album folders there and press RESCAN.</div>`);
+  const J=IT.job||{};
+  $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
+  $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
+    (J.done?.length?`✓ filed: ${J.done.map(esc).join(", ")}<br>`:"")+(J.errors?.length?`✗ stopped, original untouched: ${J.errors.map(esc).join("<br>")}`:"");
+  $("i-log").innerHTML=(IT.log||[]).map((e,k)=>`<div>${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")||`<span class="muted">nothing yet</span>`;
+  clearTimeout(iTimer);if(J.busy&&view==="intake")iTimer=setTimeout(loadIntake,1500)}
+function iChip(w){const i=iFocus>=0?iFocus:IT.albums.findIndex((a,k)=>!a.queued);if(i<0)return;const el=$("i-g"+i);
+  const cur=el.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.includes(w))cur.push(w);el.value=cur.join(", ");iAutoFolder(i);$("i-c"+i).checked=true;beep(SFX.tick)}
+function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if(!first)return"";
+  const F=IT.folders||[];return F.find(f=>f.toLowerCase().split(",").map(x=>x.trim()).includes(first))||F.find(f=>f.toLowerCase().includes(first))||""}
+function iAutoFolder(i){const f=iFolderFor($("i-g"+i).value);if(f)$("i-f"+i).value=f}
+function iItems(){return IT.albums.map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value}))}
+async function iSavePaths(){IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
+async function iPreview(){const items=iItems();if(!items.length)return toast("Tick at least one album");
+  if(items.some(x=>!x.genre||!x.folder))return toast("Every ticked album needs a genre and a folder");
+  const pl=await api("/api/intake/plan",{items});
+  $("i-prev").style.display="block";
+  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:6px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}</div>`).join("")+
+    `<button class="btn dark" onclick='iGo()'>GO</button> <button class="btn sm" onclick='$("i-prev").style.display="none"'>CANCEL</button>`}
+async function iGo(){const items=iItems();await api("/api/intake/run",{items});$("i-prev").style.display="none";beep(SFX.burn);toast(`Filing ${items.length} album(s)…`);loadIntake()}
+async function iUndo(k){const e=IT.log[k];IT=await api("/api/intake/undo",{t:e.t,flac:e.flac});toast("Put back");renderIntake()}
 </script>
 </body>
 </html>
