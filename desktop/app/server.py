@@ -856,21 +856,27 @@ def intake_state():
     queued = {q["path"] for q in INTAKE["queue"]} | ({INTAKE["now"]} if INTAKE["now"] else set())
     pocket = pocket_index()
     web = E.load_json(WEB_GENRES, {})
+    marks = E.load_json(INTAKE_MARKS, {})
     albums = []
     for a in I.scan(st["drop"]):
         a = dict(a)
         a["sug"] = I.suggest(a, learned, folders)
         a["queued"] = a["path"] in queued
         a["pocket"] = pocket_match(a, pocket)
+        a["mark"] = marks.get(a["path"], {}).get("m", "")
+        a["mark_t"] = marks.get(a["path"], {}).get("t", "")
         a["web"] = web.get(web_key(a["artist"], a["album"]))
         albums.append(a)
     # Pocket ID albums first (newest night = latest in the playlist first), the rest as they were
-    albums.sort(key=lambda a: (0, -a["pocket"]["pos"]) if a["pocket"] else (1, 0))
+    # pushed back ("later") go below the rest, "discard?" at the very bottom
+    albums.sort(key=lambda a: ({"": 0, "later": 1, "discard": 2}.get(a["mark"], 0),
+                               (0, -a["pocket"]["pos"]) if a["pocket"] else (1, 0), a["mark_t"]))
     out.update(albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), pocket_total=sum(1 for a in albums if a["pocket"]))
     return out
 
 
 WEB_GENRES = DATA / "web_genres.json"
+INTAKE_MARKS = DATA / "intake_marks.json"      # {album path: {"m": "later"|"discard", "t": date}} - only marks, nothing moved
 
 
 def web_key(artist, album):
@@ -1345,6 +1351,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send([dict(I.plan(x["path"], x["folder"], st["flac"], st["mp3"], tidy=x.get("tidy", True)),
                                        genre=x.get("genre", ""))
                                   for x in d.get("items", [])])
+            if u.path == "/api/intake/mark":
+                marks = E.load_json(INTAKE_MARKS, {})
+                for pth in d.get("paths", []):
+                    if d.get("mark") in ("later", "discard"):
+                        marks[pth] = {"m": d["mark"], "t": time.strftime("%Y-%m-%d %H:%M:%S")}
+                    else:
+                        marks.pop(pth, None)
+                E.save_json(INTAKE_MARKS, marks)
+                return self.send(intake_state())
             if u.path == "/api/intake/discogs":
                 st = settings()
                 st["discogs_token"] = (d.get("token") or "").strip()
