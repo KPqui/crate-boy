@@ -1,0 +1,5 @@
+desktop/OUT/
+desktop/IN/
+__pycache__/
+*.pyc
+.venv/
