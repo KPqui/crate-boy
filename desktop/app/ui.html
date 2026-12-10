@@ -33,6 +33,21 @@ button{font-family:var(--px);cursor:pointer}
   box-shadow:inset 0 0 0 3px var(--g1);image-rendering:pixelated;position:relative;overflow:hidden}
 .screen::after{content:"";position:absolute;inset:0;pointer-events:none;
   background:repeating-linear-gradient(0deg,rgba(15,56,15,.05) 0 1px,transparent 1px 3px)}
+/* ---------- sizes: S / M / L / FIT (fills the window) / FULL (screen only) ---------- */
+.sizes{display:inline-flex;gap:2px;margin-left:8px}
+.sizes button{font-size:7px;padding:2px 4px;border:2px solid #b9b3a9;background:transparent;color:#6f6a62}
+.sizes button.on{background:#6f6a62;color:#eee}
+body.sz-s .shell{zoom:.82}
+body.sz-l .shell{zoom:1.2}
+body.sz-fit .shell{width:100%}
+body.sz-fit .screen{height:calc(100vh - 290px);min-height:420px}
+body.sz-full{padding:0}
+body.sz-full .shell{width:100%;border-radius:0;padding:0;box-shadow:none;background:var(--g3)}
+body.sz-full .topline,body.sz-full .controls,body.sz-full .bezel .lbl,body.sz-full .led,body.sz-full .led+span{display:none}
+body.sz-full .bezel{padding:0;border-radius:0}
+body.sz-full .screen{margin:0;height:100vh}
+.fullexit{display:none;position:fixed;right:8px;bottom:8px;z-index:50;font-size:8px;padding:5px 7px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);opacity:.7}
+body.sz-full .fullexit{display:block}
 /* ---------- tabs = crate dividers ---------- */
 .tabs{display:flex;gap:4px;padding:8px 8px 0;background:var(--g2);border-bottom:3px solid var(--g0)}
 .tab{font-family:var(--px);font-size:11px;padding:9px 14px 7px;background:var(--g3);color:var(--g1);border:3px solid var(--g0);
@@ -211,8 +226,9 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 </style>
 </head>
 <body>
+<button class="fullexit" onclick="setSize('m')" title="back to the Game Boy (Esc)">◀ CRATE BOY</button>
 <div class="shell">
-  <div class="topline"><span>◀ OFF · ON ▶</span><b>CRATE BOY · RATE · SORT · PERCEIVE</b><span><span id="ver"></span> · <span id="clock"></span></span></div>
+  <div class="topline"><span>◀ OFF · ON ▶<span class="sizes" id="sizes" title="Crate Boy size (keys: Ctrl + / Ctrl - zoom too)"><button data-s="s">S</button><button data-s="m">M</button><button data-s="l">L</button><button data-s="fit">FIT</button><button data-s="full">FULL</button><button data-s="fs" title="whole monitor (Esc to leave)">MAX</button></span></span><b>CRATE BOY · RATE · SORT · PERCEIVE</b><span><span id="ver"></span> · <span id="clock"></span></span></div>
   <div class="bezel">
     <div class="lbl">LO-FI CRATE DISPLAY <i></i> STEREO SELECTION</div>
     <div class="led on" id="led"></div><span>BATTERY</span>
@@ -532,6 +548,15 @@ const RARITY=["UNRATED","BIN IT","B-SIDE","CLUB SAFE","WEAPON","HOLY GRAIL"];
 let S={}, LEG={}, sess=null, cur=0, view="crate", checkKind="format", checkData=null, lastLevel=null, sound=true, saveT=null;
 
 const $=id=>document.getElementById(id);
+/* ---- size modes, remembered; the window size is remembered too */
+function setSize(z){if(z==="fs"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});return}
+  document.body.classList.remove("sz-s","sz-m","sz-l","sz-fit","sz-full");document.body.classList.add("sz-"+z);localStorage.cbSize=z;
+  document.querySelectorAll("#sizes button").forEach(b=>b.classList.toggle("on",b.dataset.s===z))}
+document.querySelectorAll("#sizes button").forEach(b=>b.onclick=()=>setSize(b.dataset.s));
+setSize(localStorage.cbSize||"m");
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("sz-full")&&!document.fullscreenElement)setSize("m")});
+let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setTimeout(()=>{if(document.fullscreenElement)return;
+  fetch("/api/winsize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({w:window.outerWidth,h:window.outerHeight})}).catch(()=>{})},1200)});
 async function api(url,body){
   const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
   const r=await fetch(url,o); const j=await r.json().catch(()=>({}));

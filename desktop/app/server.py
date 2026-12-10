@@ -1247,6 +1247,11 @@ class H(BaseHTTPRequestHandler):
                 threading.Thread(target=transcribe_job, args=(d["file"], st["model"], st["language"]),
                                  daemon=True).start()
                 return self.send({"ok": True})
+            if u.path == "/api/winsize":
+                w, h = int(d.get("w") or 0), int(d.get("h") or 0)
+                if 600 <= w <= 8000 and 400 <= h <= 5000:
+                    st = settings(); st["window"] = [w, h]; E.save_json(DATA / "settings.json", st)
+                return self.send({"ok": True})
             if u.path == "/api/settings":
                 st = settings(); st.update(d); E.save_json(DATA / "settings.json", st)
                 return self.send(st)
@@ -1453,7 +1458,8 @@ def open_window(url):
             edge = c
     if edge:
         try:
-            subprocess.Popen([edge, f"--app={url}", "--window-size=1180,920",
+            w, h = (settings().get("window") or [1180, 920])[:2]
+            subprocess.Popen([edge, f"--app={url}", f"--window-size={int(w)},{int(h)}",
                               f"--user-data-dir={DATA / 'window'}", "--no-first-run"])
             return
         except OSError:
