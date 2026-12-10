@@ -1041,11 +1041,11 @@ function renderIntake(){
   $("i-flt").querySelector('[data-v="pocket"]').textContent=`POCKET IDs (${IT.albums.filter(a=>a.pocket&&!a.mark).length})`;
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
     (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${a.pocket&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}">
-      <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":a.sug.genre&&a.sug.folder?"checked":""}>
+      <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":""}>
       <div><div style="font-size:20px">${a.mark?`<span class="mkb">${a.mark==="later"?"LATER":"DISCARD?"}</span>`:""}${a.pocket?`<span class="pkb" title="${esc("heard: "+a.pocket.heard.join(" · "))}">POCKET ID · ${a.pocket.n}</span>`:""}${esc(a.album)} <button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button>
         <button class="btn sm" onclick="iMark(${i},'later')" title="push back: goes below the others">${a.mark==="later"?"UN-LATER":"LATER"}</button>
         <button class="btn sm" onclick="iMark(${i},'discard')" title="only a mark: nothing is deleted or moved">${a.mark==="discard"?"KEEP":"DISCARD?"}</button></div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
-      <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i})">
+      <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i});$('i-c${i}').checked=!!this.value.trim()">
         <div class="why">${a.sug.why?(a.sug.genre?"my guess: ":"")+esc(a.sug.why):"no guess: tap genres above or look it up"}</div>
         <div class="webt" id="i-w${i}">${iWebHtml(a,i)}</div></div>
       <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">${iF==="pocket"?"No Pocket ID albums waiting.":"No new albums in "+esc(P.drop)+". Drop album folders there and press RESCAN."}</div>`);
