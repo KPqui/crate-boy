@@ -197,6 +197,12 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .pkb{display:inline-block;font-family:var(--px);font-size:7px;background:var(--berry);color:#fff;padding:3px 4px 2px;margin-right:4px;cursor:help}
 .webt{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center}
 .webt button{font-size:7px;padding:3px 4px;border:2px solid var(--g1);background:var(--g3);color:var(--g0)}
+.iplay{position:sticky;top:0;z-index:5;margin-bottom:10px}
+.iplay .spots{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.iplay .spots button{font-size:8px;padding:6px 8px;border:3px solid var(--g3);background:var(--g0);color:var(--g3)}
+.iplay .spots button.on{background:var(--g3);color:var(--g0)}
+.iplay .bar{height:8px;border:2px solid var(--g3);margin-top:6px;position:relative;cursor:pointer}
+.iplay .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--g3)}
 .webt button.mine{border-color:var(--g0);background:var(--g0);color:var(--g3)}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
 .chips button{font-size:7px;padding:4px 5px;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
@@ -415,15 +421,30 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <span>FLAC MASTER <button class="btn sm" onclick="iPick('flac','FLAC MASTER')">…</button></span><input id="i-flac" placeholder="the folder that holds your FLAC genre folders">
             <span>MP3 MIRROR <button class="btn sm" onclick="iPick('mp3','MP3 MIRROR')">…</button></span><input id="i-mp3" placeholder="the folder that holds your MP3 genre folders">
           </div>
+          <div style="margin-top:8px;font-size:17px">DISCOGS TOKEN (optional, for web genres): <input id="i-dt" type="password" style="width:260px;font-family:var(--vt);font-size:17px" placeholder="paste token">
+            <button class="btn sm" onclick="iSaveDiscogs()">SAVE</button> <span id="i-dt-s" class="muted"></span>
+            <a href="https://www.discogs.com/settings/developers" target="_blank" class="muted">get a free token</a></div>
           <div style="margin-top:8px"><button class="btn sm dark" onclick="iSavePaths()">SAVE FOLDERS</button>
             <span class="muted" style="font-size:16px"> Everything stays on this PC. Originals are never changed: they move to NEW MUSIC\_done only after every copy passed its check.</span></div>
         </details>
         <div id="i-job" class="box inv" style="display:none;margin-bottom:10px"></div>
+        <div id="i-play" class="box inv iplay" style="display:none">
+          <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">
+            <b id="ip-alb" style="font-family:var(--px);font-size:9px"></b><span id="ip-trk" style="font-size:19px"></span><span class="sp" style="flex:1"></span>
+            <button class="btn sm" onclick="ipTrack(-1)" title="previous track (P)">◀◀</button>
+            <button class="btn sm" id="ip-pp" onclick="ipToggle()" title="play / pause (space)">❚❚</button>
+            <button class="btn sm" onclick="ipTrack(1)" title="next track (N)">▶▶</button>
+            <button class="btn sm" id="ip-tour" onclick="ipTourToggle()" title="plays 12 s at 3 spots of every track, then the next track">TOUR</button>
+            <button class="btn sm" onclick="ipClose()">✕</button></div>
+          <div class="spots" id="ip-spots"></div>
+          <div class="bar" id="ip-bar" onclick="ipSeekBar(event)"><i id="ip-pos"></i></div>
+          <div style="font-size:15px;margin-top:4px">Keys: 1–6 jump to a spot · N next track · P previous · space pause. Genre buttons go to this album's row.</div>
+          <audio id="ip-audio" preload="auto"></audio></div>
         <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b>
           <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
           <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button>
           <span class="seg" id="i-flt"><button data-v="all" class="on" onclick="iSetF('all')">ALL</button><button data-v="pocket" onclick="iSetF('pocket')">POCKET IDs</button></span>
-          <button class="btn sm" onclick="iWebAll()" title="Looks up the albums on this page on Bandcamp (only artist + album name are sent)">WEB GENRES (PAGE)</button>
+          <button class="btn sm" onclick="iWebAll()" title="Looks up the albums on this page on Discogs / MusicBrainz (only artist + album name are sent)">WEB GENRES (PAGE)</button>
           <label style="font-size:17px"><input type="checkbox" id="i-tidy" checked onchange="localStorage.cbTidy=this.checked?1:0"> tidy names + tags</label></div>
         <div id="i-paste" class="box" style="display:none;margin:8px 0"><textarea id="i-paste-t" rows="5" style="width:100%;font-family:var(--vt);font-size:18px" placeholder="1. Dub, Soft Breaks"></textarea>
           <button class="btn sm dark" onclick="iPaste()">APPLY</button> <span class="muted" style="font-size:15px">Lines like "12. Dub, Soft Breaks". Nothing is filed until you press FILE SELECTED and GO.</span></div>
@@ -981,7 +1002,7 @@ function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iK
 function renderIntake(){
   const P=IT.paths||{};
   if(!$("i-drop").matches(":focus")){$("i-drop").value=P.drop||"";$("i-flac").value=P.flac||"";$("i-mp3").value=P.mp3||P.mp3_guess||""}
-  const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;
+  const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;$("i-dt-s").textContent=IT.has_discogs?"saved ✓":"none yet";
   $("i-chips").innerHTML=(IT.words||[]).map(w=>`<button onclick="iChip(this.textContent)">${esc(w)}</button>`).join("");
   const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
   const list=IT.albums.filter(a=>iF!=="pocket"||a.pocket);
@@ -990,7 +1011,7 @@ function renderIntake(){
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
     (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${a.pocket?"pk":""}">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":a.sug.genre&&a.sug.folder?"checked":""}>
-      <div><div style="font-size:20px">${a.pocket?`<span class="pkb" title="${esc("heard: "+a.pocket.heard.join(" · "))}">POCKET ID · ${a.pocket.n}</span>`:""}${esc(a.album)}</div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
+      <div><div style="font-size:20px">${a.pocket?`<span class="pkb" title="${esc("heard: "+a.pocket.heard.join(" · "))}">POCKET ID · ${a.pocket.n}</span>`:""}${esc(a.album)} <button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button></div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
       <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i})">
         <div class="why">${a.sug.why?(a.sug.genre?"my guess: ":"")+esc(a.sug.why):"no guess: tap genres above or look it up"}</div>
         <div class="webt" id="i-w${i}">${iWebHtml(a,i)}</div></div>
@@ -1006,16 +1027,45 @@ function renderIntake(){
     (J.done?.length?`✓ filed: ${J.done.map(esc).join(", ")}<br>`:"")+(J.errors?.length?`✗ stopped, original untouched: ${J.errors.map(esc).join("<br>")}`:"");
   $("i-log").innerHTML=(IT.log||[]).map((e,k)=>`<div>${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")||`<span class="muted">nothing yet</span>`;
   clearTimeout(iTimer);if(J.busy&&view==="intake")iTimer=setTimeout(loadIntake,1500)}
+/* ---- listen: jump through spots of every track (like clicking around in Rekordbox / VLC) */
+const SPOTS=[0.08,0.25,0.4,0.55,0.7,0.85];let IP={tracks:[],t:0,i:-1,tour:false,tt:null,spot:-1};
+const ipA=()=>$("ip-audio");
+async function ipOpen(i){const a=IT._shown[i];iFocus=i;
+  const tr=await api("/api/intake/tracks?path="+encodeURIComponent(a.path));if(!tr.length)return toast("No tracks found");
+  IP={...IP,tracks:tr,t:0,i,album:a.album};$("i-play").style.display="block";$("ip-alb").textContent=a.album;ipLoad(0,0);
+  $("i-g"+i)?.scrollIntoView({block:"center",behavior:"smooth"})}
+function ipLoad(t,spot){const tr=IP.tracks[t];if(!tr)return;IP.t=t;IP.spot=spot;
+  if(/^aiff?$/.test(tr.kind)){$("ip-trk").textContent=`${t+1}/${IP.tracks.length} · ${tr.name} · AIFF can't play here`;return}
+  const A=ipA();A.src="/api/intake/audio?path="+encodeURIComponent(tr.path);
+  A.onloadedmetadata=()=>{if(spot>=0)A.currentTime=A.duration*SPOTS[spot];A.play().catch(()=>{})};
+  $("ip-trk").textContent=`${t+1}/${IP.tracks.length} · ${tr.name}`;ipSpots()}
+function ipSpots(){$("ip-spots").innerHTML=SPOTS.map((p,k)=>`<button class="${k===IP.spot?"on":""}" onclick="ipSpot(${k})">${k+1} · ${Math.round(p*100)}%</button>`).join("")}
+function ipSpot(k){const A=ipA();if(!A.duration)return;IP.spot=k;A.currentTime=A.duration*SPOTS[k];A.play().catch(()=>{});ipSpots()}
+function ipTrack(d){const t=Math.max(0,Math.min(IP.tracks.length-1,IP.t+d));ipLoad(t,1)}
+function ipToggle(){const A=ipA();A.paused?A.play():A.pause()}
+function ipClose(){ipA().pause();ipA().removeAttribute("src");IP.tour=false;clearTimeout(IP.tt);$("i-play").style.display="none";$("ip-tour").classList.remove("dark")}
+function ipSeekBar(e){const A=ipA(),r=$("ip-bar").getBoundingClientRect();if(A.duration)A.currentTime=A.duration*(e.clientX-r.left)/r.width}
+function ipTourToggle(){IP.tour=!IP.tour;$("ip-tour").classList.toggle("dark",IP.tour);clearTimeout(IP.tt);if(IP.tour)ipTourStep(true)}
+function ipTourStep(first){if(!IP.tour)return;const order=[1,3,5];
+  let k=order.indexOf(IP.spot);
+  if(first&&k<0){ipSpot(1)}else if(k<order.length-1){ipSpot(order[k+1])}else if(IP.t<IP.tracks.length-1){ipLoad(IP.t+1,1)}else{IP.tour=false;$("ip-tour").classList.remove("dark");return}
+  IP.tt=setTimeout(()=>ipTourStep(false),12000)}
+setInterval(()=>{const A=$("ip-audio");if(!A||!A.duration)return;$("ip-pos").style.width=(100*A.currentTime/A.duration)+"%";$("ip-pp").textContent=A.paused?"▶":"❚❚"},300);
+document.addEventListener("keydown",e=>{if(view!=="intake"||$("i-play").style.display==="none")return;
+  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||""))return;
+  if(e.key>="1"&&e.key<="6"){ipSpot(+e.key-1);e.preventDefault()}else if(e.key==="n"||e.key==="N")ipTrack(1);else if(e.key==="p"||e.key==="P")ipTrack(-1);
+  else if(e.key===" "){ipToggle();e.preventDefault()}});
+$("ip-audio").addEventListener("ended",()=>{if(IP.t<IP.tracks.length-1)ipLoad(IP.t+1,-1)});
 function iWebHtml(a,i){const w=a.web;
-  if(!w)return `<button onclick="iWeb(${i})" title="Bandcamp search with artist + album name only">WEB?</button>`;
-  if(!w.tags?.length)return `<span class="why">web: ${esc(w.error||"nothing found")}</span>`;
+  if(!w)return `<button onclick="iWeb(${i})" title="Discogs / MusicBrainz lookup with artist + album name only">WEB?</button>`;
+  if(!w.tags?.length)return `<span class="why">web: ${esc(w.note||w.error||"nothing found")}</span>`;
   const mine=new Set((w.mine||[]).map(x=>x.toLowerCase()));
   return `<span class="why">${esc(w.source)}:</span>`+w.tags.map(t=>`<button class="${mine.has(t.toLowerCase())?"mine":""}" onclick="iAdd(${i},this.textContent)">${esc(t)}</button>`).join("")+
     (w.url?` <a class="why" href="${esc(w.url)}" target="_blank">open</a>`:"")}
 function iAdd(i,w){const own=(IT.words||[]).concat(IT.all_words||[]).find(x=>x.toLowerCase()===w.toLowerCase());
   iFocus=i;iChip(own||w.replace(/\b\w/g,c=>c.toUpperCase()))}
 async function iWeb(i){const a=IT._shown[i];$("i-w"+i).innerHTML='<span class="why">looking…</span>';
-  const r=await api("/api/intake/web",{artist:a.artist,album:a.album}).catch(()=>({error:"no connection"}));
+  const r=await api("/api/intake/web",{artist:a.artist,album:a.album}).catch(()=>({note:"no connection"}));
   a.web=r;$("i-w"+i).innerHTML=iWebHtml(a,i);
   const g=$("i-g"+i);if(g&&!g.value.trim()&&r.mine?.length){g.value=r.mine.slice(0,3).join(", ");iAutoFolder(i)}}
 async function iWebAll(){const n=(IT._shown||[]).length;toast(`Looking up ${n} album(s)…`);
@@ -1027,6 +1077,8 @@ function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if
   const F=IT.folders||[];return F.find(f=>f.toLowerCase().split(",").map(x=>x.trim()).includes(first))||F.find(f=>f.toLowerCase().includes(first))||""}
 function iAutoFolder(i){const f=iFolderFor($("i-g"+i).value);if(f)$("i-f"+i).value=f}
 function iItems(){const tidy=$("i-tidy").checked;return (IT._shown||[]).map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value,tidy}))}
+async function iSaveDiscogs(){const r=await api("/api/intake/discogs",{token:$("i-dt").value});$("i-dt").value="";
+  $("i-dt-s").textContent=r.has_token?"saved ✓":"removed";toast(r.has_token?"Discogs token saved (stays on this PC)":"Discogs token removed")}
 async function iSavePaths(){iRemember();IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
 async function iPreview(){const items=iItems();if(!items.length)return toast("Tick at least one album");
   if(items.some(x=>!x.genre||!x.folder))return toast("Every ticked album needs a genre and a folder");

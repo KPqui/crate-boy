@@ -847,7 +847,7 @@ def intake_log():
 
 def intake_state():
     st = intake_paths()
-    out = {"paths": st, "job": {k: INTAKE[k] for k in ("busy", "now", "step", "done", "errors")},
+    out = {"has_discogs": bool(settings().get("discogs_token")), "paths": st, "job": {k: INTAKE[k] for k in ("busy", "now", "step", "done", "errors")},
            "queue": len(INTAKE["queue"]), "log": intake_log()[-25:][::-1], "albums": [], "folders": [], "words": []}
     if not (st.get("drop") and st.get("flac") and st.get("mp3")):
         return out
@@ -926,6 +926,19 @@ def pocket_match(a, idx):
     return None
 
 
+def in_drop(p):
+    """A path, only if it lies inside the NEW MUSIC folder (the player may read nothing else)."""
+    drop = intake_paths().get("drop")
+    if not drop or not p:
+        return None
+    try:
+        f, d = Path(p).resolve(), Path(drop).resolve()
+        f.relative_to(d)
+        return f
+    except (ValueError, OSError):
+        return None
+
+
 def tick_wants_for(entry):
     """A filed album that is on the dig list gets scratched off automatically."""
     try:
@@ -979,6 +992,42 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_audio(self, f):
+        """Stream an audio file from the NEW MUSIC folder, with Range support so the player can jump."""
+        if f is None or not f.is_file() or f.suffix.lower() not in I.AUDIO:
+            return self.send({"error": "not found"}, 404)
+        size = f.stat().st_size
+        ctype = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+                 ".aif": "audio/aiff", ".aiff": "audio/aiff"}.get(f.suffix.lower(), "application/octet-stream")
+        start, end = 0, size - 1
+        m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        if m:
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else end
+            elif m.group(2):
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+        self.send_response(206 if m else 200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if m:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    b = fh.read(min(1 << 16, left))
+                    if not b:
+                        break
+                    self.wfile.write(b)
+                    left -= len(b)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass
+
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if n else b""
@@ -994,6 +1043,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/api/intake":
                 return self.send(intake_state())
+            if u.path == "/api/intake/tracks":
+                d = in_drop(q.get("path", ""))
+                if d is None or not d.is_dir():
+                    return self.send({"error": "Album not in the NEW MUSIC folder"}, 400)
+                _, audio = I.album_files(d)
+                return self.send([{"path": str(f), "name": f.stem, "kind": f.suffix.lower().lstrip(".")} for f in audio])
+            if u.path == "/api/intake/audio":
+                return self.send_audio(in_drop(q.get("path", "")))
             if u.path == "/api/wants":
                 return self.send(wants())
             if u.path == "/api/wishes":
@@ -1283,15 +1340,21 @@ class H(BaseHTTPRequestHandler):
                 return self.send([dict(I.plan(x["path"], x["folder"], st["flac"], st["mp3"], tidy=x.get("tidy", True)),
                                        genre=x.get("genre", ""))
                                   for x in d.get("items", [])])
+            if u.path == "/api/intake/discogs":
+                st = settings()
+                st["discogs_token"] = (d.get("token") or "").strip()
+                E.save_json(DATA / "settings.json", st)
+                return self.send({"ok": True, "has_token": bool(st["discogs_token"])})
             if u.path == "/api/intake/web":
                 st = intake_paths()
                 learned = I.learn(library(), st.get("mp3"))
-                r = I.web_genres(d.get("artist", ""), d.get("album", ""), learned.get("all_words", []))
+                r = I.web_genres(d.get("artist", ""), d.get("album", ""), learned.get("all_words", []),
+                                 settings().get("discogs_token", ""))
                 if r["tags"]:
                     web = E.load_json(WEB_GENRES, {})
                     web[web_key(d.get("artist", ""), d.get("album", ""))] = r
                     E.save_json(WEB_GENRES, web)
-                log("intake web lookup", r.get("source") or r.get("error"))
+                log("intake web lookup", r.get("source") or r.get("note"))
                 return self.send(r)
             if u.path == "/api/intake/undo":
                 if INTAKE["busy"]:

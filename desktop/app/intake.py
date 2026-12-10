@@ -103,7 +103,10 @@ def scan(drop):
             if any(t.get(k) for t in tags) else ""
         a = {"folder": d.name, "rel": str(d.relative_to(drop)), "path": str(d), "files": len(files),
              "kinds": sorted({f.suffix.lower().lstrip(".") for f in files}),
-             "artist": first("albumartist") or first("artist") or d.name.split(" - ")[0],
+             "artist": first("albumartist") or (
+                 "Various Artists" if len({_norm(t.get("artist")) for t in tags if t.get("artist")}) > 2
+                 or re.match(r"(?i)^\W*(va|v\.a\.?|various)\b", d.name) else
+                 first("artist") or d.name.split(" - ")[0]),
              "album": first("album") or d.name, "file_genre": first("genre"),
              "size_mb": round(sum(f.stat().st_size for f in files) / 1e6)}
         _SCAN_CACHE[sig] = a
@@ -154,6 +157,8 @@ def suggest(album, learned, folders):
     """A starting point only. KP confirms or changes it before anything is filed.
     His own history is used only when that artist clearly lives in one genre folder (Batu doesn't: 4 folders)."""
     genre, folder, why = "", "", ""
+    if _norm(album["artist"]) in ("va", "v a", "various", "various artists", "compilation"):
+        return {"genre": "", "folder": "", "why": "compilation: no guess, look it up or listen"}
     for a in [album["artist"]] + re.split(r"\s*(?:,|&| x | and | feat\.? )\s*", album["artist"]):
         hit = learned["artist"].get(_norm(a))
         if not hit or not (hit["genre"] or hit["folder"]):
@@ -537,7 +542,7 @@ def undo(entry):
 
 # ---------------------------------------------------------------- web genre hints (trial)
 # Only the artist + album name leave the PC (a normal Bandcamp search). Nothing from the library is sent.
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CrateBoy/2.8"}
+UA = {"User-Agent": "CrateBoy/2.8 ( local DJ library tool )"}
 
 
 def _get(url, timeout=12):
@@ -551,39 +556,50 @@ def _strip(h):
     return html.unescape(re.sub(r"<[^>]+>", " ", h or "")).strip()
 
 
-def bandcamp_tags(artist, album):
-    """[(tag, ...)], url  - from the first Bandcamp album result whose artist and title fit."""
+_LAST = {"t": 0.0}
+
+
+def _polite():
+    """MusicBrainz / Discogs allow about one request per second."""
+    w = 1.1 - (time.time() - _LAST["t"])
+    if w > 0:
+        time.sleep(w)
+    _LAST["t"] = time.time()
+
+
+def _is_va(artist):
+    return _norm(artist) in ("various artists", "various", "va", "v a", "")
+
+
+def discogs_tags(artist, album, token):
+    """Discogs styles + genres (e.g. Dubstep, Bass Music, Electronic). Needs KP's free personal token."""
     import urllib.parse as up
-    q = f"{'' if _norm(artist) in ('various artists', 'various', 'va') else artist} {album}".strip()
-    page = _get("https://bandcamp.com/search?" + up.urlencode({"q": q, "item_type": "a"}))
-    na, nb = _norm(artist), _norm(album)
-    for li in re.findall(r'<li class="searchresult.*?</li>\s*(?=<li class="searchresult|</ul>)', page, re.S)[:8]:
-        head = re.search(r'class="heading">\s*<a href="([^"]+)"[^>]*>(.*?)</a>', li, re.S)
-        sub = re.search(r'class="subhead">(.*?)</div>', li, re.S)
-        if not head:
-            continue
-        url, title = head.group(1).split("?")[0], _norm(_strip(head.group(2)))
-        by = _norm(_strip(sub.group(1)) if sub else "")
-        if not (nb and (nb in title or title in nb)):
-            continue
-        if na and na not in ("various artists", "various", "va") and na.split(" ")[0] not in by and na not in _norm(url):
-            continue
-        tl = re.search(r'class="tags data-search">(.*?)</div>', li, re.S)
-        tags = [t.strip() for t in _strip(tl.group(1)).replace("tags:", "").split(",") if t.strip()] if tl else []
-        if not tags:
-            try:
-                ap = _get(url)
-                tags = [_strip(x) for x in re.findall(r'<a class="tag"[^>]*>(.*?)</a>', ap, re.S)]
-            except Exception:
-                tags = []
-        if tags:
-            return tags, url
+    if not token:
+        return [], ""
+    q = {"release_title": album, "type": "release", "per_page": 5, "token": token}
+    if not _is_va(artist):
+        q["artist"] = artist
+    _polite()
+    d = json.loads(_get("https://api.discogs.com/database/search?" + up.urlencode(q)))
+    nb = _alb_core(album)
+    for r in d.get("results", []):
+        title = _norm(r.get("title", "").split(" - ", 1)[-1])
+        if nb and (nb in title or title in nb):
+            tags = list(dict.fromkeys((r.get("style") or []) + (r.get("genre") or [])))
+            if tags:
+                return tags, "https://www.discogs.com" + (r.get("uri") or "")
     return [], ""
+
+
+def _alb_core(s):
+    s = _norm(re.sub(r"[(\[].*?[)\]]", " ", s or ""))
+    return re.sub(r"\s+(ep|lp|single)$", "", s).strip()
 
 
 def musicbrainz_tags(artist, album):
     import urllib.parse as up
-    q = f'releasegroup:"{album}"' + (f' AND artist:"{artist}"' if _norm(artist) not in ("various artists", "various", "va", "") else "")
+    q = f'releasegroup:"{album}"' + (f' AND artist:"{artist}"' if not _is_va(artist) else "")
+    _polite()
     d = json.loads(_get("https://musicbrainz.org/ws/2/release-group/?" + up.urlencode({"query": q, "fmt": "json", "limit": 3})))
     for rg in d.get("release-groups", []):
         if int(rg.get("score", 0)) >= 90:
@@ -593,10 +609,11 @@ def musicbrainz_tags(artist, album):
     return [], ""
 
 
-def web_genres(artist, album, his_words):
-    """Web tags + the ones that are already one of KP's own genre words (his spelling)."""
+def web_genres(artist, album, his_words, discogs_token=""):
+    """Web tags + the ones that are already one of KP's own genre words (his spelling).
+    Bandcamp blocks scripts (JavaScript check page), so: Discogs styles (with token), then MusicBrainz."""
     tags, url, src, err = [], "", "", ""
-    for name, fn in (("Bandcamp", bandcamp_tags), ("MusicBrainz", musicbrainz_tags)):
+    for name, fn in (("Discogs", lambda a, b: discogs_tags(a, b, discogs_token)), ("MusicBrainz", musicbrainz_tags)):
         try:
             tags, url = fn(artist, album)
         except Exception as ex:
@@ -613,4 +630,5 @@ def web_genres(artist, album, his_words):
         if w and w not in mine:
             mine.append(w)
     tags = [t for t in tags if _norm(t) not in skip][:12]
-    return {"tags": tags, "mine": mine, "url": url, "source": src, "error": "" if tags else (err or "nothing found")}
+    note = "" if tags else (err or "nothing found" + ("" if discogs_token else " (add a Discogs token for better results)"))
+    return {"tags": tags, "mine": mine, "url": url, "source": src, "note": note}
