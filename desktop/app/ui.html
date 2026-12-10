@@ -582,9 +582,10 @@ function renderSort(){
   if(!sess){$("sort-empty").style.display="block";$("sort-main").style.display="none";return}
   $("sort-empty").style.display="none";$("sort-main").style.display="block";renderSessPick();
   const c=card(); if(!c){$("sort-main").innerHTML+="";return}
-  const drafts=sess.cards.filter(x=>x.source==="draft").length;
-  $("draft-banner").textContent=drafts?`${drafts} rough draft card(s) made by the app. For the real reading: COPY FOR CLAUDE → paste in the chat → PASTE FROM CLAUDE.`:"";
-  $("card-pos").textContent=`CARD ${cur+1}/${sess.cards.length}${c.exported?" · BURNED":""}${c.source==="claude"?" · BY CLAUDE":c.source==="draft"?" · DRAFT":""}`;
+  const auto=sess.cards.filter(x=>x.auto&&x.status==="keep"&&!x.exported).length;
+  const open_=sess.cards.filter(x=>x.status==="new"&&!x.exported).length;
+  $("draft-banner").textContent=auto?`${auto} card(s) found for sure and kept automatically. ${open_?open_+" need you (track not sure or no stars).":"Nothing left to check: go to SAVE."}`:"";
+  $("card-pos").textContent=`CARD ${cur+1}/${sess.cards.length}${c.exported?" · BURNED":""}${c.auto&&c.status==="keep"?" · AUTO-KEPT":""}${c.source==="claude"?" · BY CLAUDE":c.source==="draft"?" · DRAFT":""}`;
   $("dots").innerHTML=sess.cards.map((x,i)=>`<div class="dot ${x.status} ${x.exported?"exp":""} ${i===cur?"cur":""}" title="${esc(x.title||x.text.slice(0,40))}" onclick="go(${i})"></div>`).join("");
   // sleeve
   const m=c.match; const r=c.rating??(m?m.rating:0);

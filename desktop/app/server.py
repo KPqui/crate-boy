@@ -137,10 +137,11 @@ def rematch(c, force=False):
         return
     if c.get("match") and not force:
         return
-    if not (c.get("title") or c.get("artist")):
+    if not (c.get("title") or c.get("artist") or c.get("text")):
         return
-    c["cands"] = lib.search(c.get("title", ""), c.get("artist", ""))
-    sure = E.Library.sure(c["cands"])
+    text = " ".join(x for _, x in (c.get("said") or [])) or c.get("text", "")
+    c["cands"] = lib.find_in_speech(text, c.get("title", ""), c.get("artist", ""))
+    sure = E.Library.sure_speech(c["cands"])
     c["match"] = sure
 
 
@@ -157,7 +158,9 @@ def cards_from_notes(notes):
         c["said"] = tr["said"]
         if re.search(r"(?i)\bgrid\b", text):
             c["flags"] = ["grid"]
-        if tr["orphan"]:
+        if c.get("match"):
+            pass                            # the track was found in what you said: nothing to flag
+        elif tr["orphan"]:
             c["note"] = "No track name heard - an add-on to an earlier track, or rambling?"
         elif not (c.get("title") or "").strip():
             c["note"] = "Couldn't pick out the title"
@@ -171,7 +174,21 @@ def cards_from_notes(notes):
             prev["text"] = " ".join(x for _, x in prev["said"])
             continue
         cards.append(c)
+    for c in cards:
+        auto_keep(c)
     return cards
+
+
+def auto_keep(c):
+    """KP doesn't want to check every card: a card whose track was found for sure and that has stars
+    is kept right away. SORT then only stops at the cards that really need him."""
+    if c.get("status") != "new" or c.get("exported"):
+        return
+    if c.get("match") is None and (c.get("title") or c.get("artist")):
+        rematch(c, force=True)
+    if c.get("match") and c.get("rating") is not None and not c.get("note"):
+        c["status"] = "keep"
+        c["auto"] = True
 
 
 def make_session(name, cards, source, notes=None):
