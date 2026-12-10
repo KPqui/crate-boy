@@ -99,10 +99,12 @@ def tags_empty(tags):
 # ---------------------------------------------------------------- offline draft translator
 NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
        "0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5,
+       "for": 4, "too": 2, "tree": 3,          # common mishearings, only ever read right before "stars"
        "null": 0, "eins": 1, "ein": 1, "einen": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "fuenf": 5}
 NUMW = r"(zero|one|two|three|four|five|null|eins|einen|ein|zwei|drei|vier|fünf|fuenf|[0-5])"
 STAR_PATTERNS = [
-    re.compile(rf"\b{NUMW}[\s\-]*(?:stars?|sterne?n?|\*)", re.I),                     # three stars, 3-star, drei Sterne
+    re.compile(rf"\b{NUMW}[\s\-]*(?:stars?|sterne?n?|\*)", re.I),
+    re.compile(r"\b(for|too|tree)[\s\-]*stars?\b", re.I),                           # "for stars" = four stars                     # three stars, 3-star, drei Sterne
     re.compile(rf"\b{NUMW}\s*(?:out of|of|von|aus)\s*(?:five|fünf|5)\b", re.I),       # three out of five
     re.compile(rf"\b(?:stars?|sterne?|rating|rated|rate it|rate|bewertung|give it|gebe? ihm|it's a|its a|that's a|thats a)"
                rf"\s*[:,.]?\s*(?:(?:a|an|it|eine?|ihm)\s+){{0,2}}{NUMW}\b", re.I),       # rating three, rated a four
@@ -145,7 +147,8 @@ FALLING = re.compile(r"\b(falling|falls|goes down|going down|dropping|decreasing
 def split_notes(text):
     """Free text -> list of note strings, split at the word 'next'."""
     text = (text or "").replace("\r", "")
-    chunks = re.split(r"(?i)(?:^|\s|[.,!?])(?=next\b)", text)
+    # only a "next" that opens a sentence and isn't a stub ("is next.", "IDM next,", "next one. It's ...")
+    chunks = re.split(r"(?i)(?:^|(?<=[.!?])\s+)(?=next\b(?!\s*(?:one|track|song|tune|up)?\s*[.,!?]))", text)
     return [c.strip() for c in chunks if c and c.strip(" .,\n")]
 
 
@@ -157,7 +160,7 @@ TRACK_START = re.compile(
     r"track(?: number| no\.?)?\s*\d*\s*(?:is\b|:)|title\b|"
     r"(?:it'?s|this is|that'?s|here'?s)\s+.{2,70}?\s+by\s+\S"
     r")")
-BY_TITLE = re.compile(r"^\W*([^.,;!?]{2,70}?)\s+by\s+[^.,;!?]{2,50}")
+BY_TITLE = re.compile(r"^\W*([^.;!?]{2,70}?),?\s+by\s+[^.,;!?]{2,50}")
 AFTERTHOUGHT = re.compile(
     r"(?i)^\W*(?:oh,? and|and also|also\b|forgot|i forgot|actually|correction|wait\b|"
     r"(?:the|that) (?:last|previous|one before|track before)|one more thing|plus\b|add\b|and\b)")
@@ -358,6 +361,48 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+SPEECH_STOP = set("""next is the a an by this that it its it's track one up now playing listening to i would say
+so and of in on with from is was be very really definitely kind sort bit slightly energy low medium mid high peak
+ambient techno house stars star three two four five genre first second then also which feels like""".split())
+
+
+def speech_parts(text):
+    """(words before "by", words after "by") of the track naming, or (opening words, None) without "by"."""
+    t = " ".join((text or "").split())
+    m = re.search(r"(?i)\bby\b", t)
+    if not m:
+        return norm(" ".join(t.split()[:12])), None
+    before = re.split(r"[.!?]\s", t[:m.start()])[-1].split()[-9:]
+    after = re.split(r"[.!?,;]|\s(?:is|was|which|who|that|and it|feels|with|it's)\s", t[m.end():], maxsplit=1)[0].split()[:5]
+    return norm(" ".join(before)), norm(" ".join(after))
+
+
+def speech_head(text):
+    """The bit of a note that names the track: around the first "X by Y", else the opening words."""
+    t = " ".join((text or "").split())
+    m = re.search(r"(?i)\bby\b", t)
+    if m:
+        before = re.split(r"[.!?]\s", t[:m.start()])[-1].split()[-9:]
+        after = re.split(r"[.!?,;]|\s(?:is|was|which|who|that|and it|feels|with|it's)\s", t[m.end():], maxsplit=1)[0].split()[:5]
+        return norm(" ".join(before + after))
+    return norm(" ".join(t.split()[:12]))
+
+
+def squash(s):
+    return (s or "").replace(" ", "")
+
+
+def sound_key(w):
+    """Rough sound-alike key: misheard names usually keep their consonant skeleton."""
+    w = re.sub(r"[^a-z0-9]", "", (w or "").lower())
+    if not w:
+        return ""
+    for a, b in (("ph", "f"), ("ck", "k"), ("c", "k"), ("q", "k"), ("z", "s"), ("w", "v"), ("y", "i"), ("th", "t"), ("dt", "t")):
+        w = w.replace(a, b)
+    k = w[0] + re.sub(r"[aeiouh]", "", w[1:])
+    return re.sub(r"(.)\1+", r"\1", k)
+
+
 class Library:
     def __init__(self, path):
         self.path = Path(path)
@@ -392,6 +437,115 @@ class Library:
                 scored.append((round(s, 3), t))
         scored.sort(key=lambda x: -x[0])
         return [dict(self.info(t), score=s) for s, t in scored[:n]]
+
+    # ------------------------------------------------ finding the track you named in what you said
+    def _index(self):
+        if getattr(self, "_idx", None) is not None:
+            return self._idx
+        self._idx, self._fz = {}, []
+        for i, (nt, na, t) in enumerate(self._norm):
+            base = norm(re.sub(r"[(\[].*?[)\]]", " ", t.get("Name") or ""))
+            arts = [a for a in (norm(x) for x in re.split(r"\s*(?:,|&| x | vs\.? | feat\.? | ft\.? | and | - )\s*", t.get("Artist") or "", flags=re.I)) if a]
+            self._fz.append((squash(nt), squash(base), [squash(a) for a in arts] or [squash(na)],
+                             len(nt.split()) or 1, len(base.split()) or 1))
+            for w in set((nt + " " + na).split()):
+                for k in (sound_key(w), w[:3]):
+                    if len(k) >= 2:
+                        self._idx.setdefault(k, set()).add(i)
+        return self._idx
+
+    def find_in_speech(self, text, title="", artist="", n=5):
+        """Which library track did KP name? Fuzzy and sound-alike on both title and artist,
+        anywhere in the first part of the note, so misheard names ("Norbuck" = Norbak, "Agatha" = Agartha,
+        "Paps" = Papps) still land. Unrated tracks get a small edge: those are the ones being rated."""
+        idx = self._index()
+        before, after = speech_parts(text)
+        tshort = norm(title) if len((title or "").split()) <= 7 else ""
+        keep = set(norm(title + " " + artist).split())
+
+        def clean(ws, strict=False):
+            return [w for w in ws.split() if w not in SPEECH_STOP or (w in keep and not strict)]
+        if after is None:                       # no "X by Y": title and artist can be anywhere in the opening
+            words = twords = awords = clean(before + " " + tshort)
+        else:                                   # "X by Y": title before "by", artist after it
+            twords, awords = clean(before + " " + tshort), clean(after, True)
+            words = twords + awords
+        if not words:
+            return []
+        cand = set()
+        for w in words:
+            for k in (sound_key(w), w[:3]):
+                if len(k) >= 2 and len(w) >= 3:
+                    cand |= idx.get(k, set())
+        # the app's own guess at title/artist only helps when it's short (else it grabbed half a sentence)
+        artist = re.split(r"(?i)[.,;!?]|\s(?:is|was|which|who|that|and it|feels|with|it's|gets)\s", artist or "")[0]
+        hint = (squash(norm(title)) if len((title or "").split()) <= 7 else "",
+                squash(norm(artist)) if len(artist.split()) <= 5 else "")
+
+        def best(target, nwords, ws, sound=False):
+            if not target:
+                return 0.0
+            top = 0.0
+            tk = sound_key(target)
+            for L in {max(1, nwords - 1), nwords, nwords + 1}:
+                for i in range(0, max(1, len(ws) - L + 1)):
+                    w = "".join(ws[i:i + L])
+                    if abs(len(w) - len(target)) > max(3, len(target) // 2):
+                        continue
+                    r = max(difflib.SequenceMatcher(None, w, target).ratio(),
+                            0.9 * difflib.SequenceMatcher(None, sound_key(w), tk).ratio() if sound and len(tk) >= 4 else 0)
+                    if r > top:
+                        top = r
+            return top
+
+        scored = []
+        for i in cand:
+            full, base, arts, nfull, nbase = self._fz[i]
+            ts = max(best(full, nfull, twords), 0.93 * best(base, nbase, twords) if base != full else 0.0)
+            if hint[0]:
+                ts = max(ts, difflib.SequenceMatcher(None, hint[0], full).ratio(),
+                         0.93 * difflib.SequenceMatcher(None, hint[0], base).ratio())
+            if ts < 0.7 or (len(full) <= 3 and ts < 1):
+                continue
+            asc = max(best(a, max(1, len(a) // 6), awords, True) for a in arts)
+            if hint[1]:
+                asc = max([asc] + [difflib.SequenceMatcher(None, hint[1], a).ratio() for a in arts])
+            sc = 0.5 * ts + 0.5 * asc
+            if asc < 0.6:                  # a title alone is not enough: plain words ("Inside", "Time") are everywhere
+                sc -= 0.1
+            t = self._norm[i][2]
+            if xml_to_stars(t.get("Rating")) == 0:
+                sc += 0.03
+            scored.append((round(sc, 3), t, round(ts, 3), round(asc, 3)))
+        scored.sort(key=lambda x: -x[0])
+        out, seen = [], set()
+        for sc, t, ts, asc in scored:
+            key = (norm(t.get("Name")), norm(t.get("Artist")))
+            if key in seen:            # same track twice in the collection (two files): keep the best one
+                continue
+            seen.add(key)
+            out.append(dict(self.info(t), score=sc, ts=ts, asc=asc))
+            if len(out) >= n:
+                break
+        return out
+
+    @staticmethod
+    def sure_speech(cands):
+        """Clear winner from find_in_speech, or None (then KP picks in SORT)."""
+        if not cands:
+            return None
+        top = cands[0]
+        if min(top.get("ts", 1), top.get("asc", 1)) < 0.7:     # title AND artist must both sound right
+            return None
+        if len(cands) == 1:
+            return top if top["score"] >= 0.72 else None
+        gap = top["score"] - cands[1]["score"]
+        same_artist = norm(top["artist"]) == norm(cands[1]["artist"])
+        if top["score"] >= 0.8 and gap >= (0.03 if same_artist else 0.08):
+            return top
+        if top["score"] >= 0.72 and gap >= 0.12:
+            return top
+        return None
 
     @staticmethod
     def sure(cands):
