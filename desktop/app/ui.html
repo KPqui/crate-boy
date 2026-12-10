@@ -194,7 +194,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .ia .why{font-size:15px;color:var(--g1)}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
 .chips button{font-size:7px;padding:4px 5px;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
-.ipaths{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:19px}
+.ipaths{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:19px}
 .ilog{font-size:17px;line-height:1.25}
 </style>
 </head>
@@ -405,9 +405,9 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <h2>INTAKE · NEW ALBUMS INTO YOUR CRATE</h2>
         <details class="box" id="i-setup" style="margin-bottom:10px"><summary style="cursor:pointer;font-family:var(--px);font-size:9px">FOLDERS</summary>
           <div class="ipaths" style="margin-top:8px">
-            <span>NEW MUSIC</span><input id="i-drop" placeholder="folder where new albums land, e.g. D:\New">
-            <span>FLAC MASTER</span><input id="i-flac" placeholder="the folder that holds your FLAC genre folders">
-            <span>MP3 MIRROR</span><input id="i-mp3" placeholder="the folder that holds your MP3 genre folders">
+            <span>NEW MUSIC <button class="btn sm" onclick="iPick('drop','NEW MUSIC')">…</button></span><input id="i-drop" placeholder="folder where new albums land, e.g. D:\New">
+            <span>FLAC MASTER <button class="btn sm" onclick="iPick('flac','FLAC MASTER')">…</button></span><input id="i-flac" placeholder="the folder that holds your FLAC genre folders">
+            <span>MP3 MIRROR <button class="btn sm" onclick="iPick('mp3','MP3 MIRROR')">…</button></span><input id="i-mp3" placeholder="the folder that holds your MP3 genre folders">
           </div>
           <div style="margin-top:8px"><button class="btn sm dark" onclick="iSavePaths()">SAVE FOLDERS</button>
             <span class="muted" style="font-size:16px"> Everything stays on this PC. Originals are never changed: they move to NEW MUSIC\_done only after every copy passed its check.</span></div>
@@ -1004,6 +1004,10 @@ function iPaste(){let n=0;for(const ln of $("i-paste-t").value.split(/\n/)){cons
     if(!el||IT.albums[i].queued)continue;el.value=m[2].replace(/[*_`]/g,"").trim();iAutoFolder(i);$("i-c"+i).checked=!!$("i-f"+i).value;n++}
   iRemember();
   $("i-paste").style.display="none";toast(`${n} album(s) filled in. Check them, then FILE SELECTED.`)}
+
+async function iPick(k,lab){toast("A folder window opened (it may be behind this one)",4000);
+  const r=await api("/api/pickfolder",{title:"Crate Boy: "+lab,start:$("i-"+k).value});
+  if(r.path){$("i-"+k).value=r.path;await iSavePaths()}}
 </script>
 </body>
 </html>
