@@ -413,9 +413,15 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <span class="muted" style="font-size:16px"> Everything stays on this PC. Originals are never changed: they move to NEW MUSIC\_done only after every copy passed its check.</span></div>
         </details>
         <div id="i-job" class="box inv" style="display:none;margin-bottom:10px"></div>
+        <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b>
+          <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
+          <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button></div>
+        <div id="i-paste" class="box" style="display:none;margin:8px 0"><textarea id="i-paste-t" rows="5" style="width:100%;font-family:var(--vt);font-size:18px" placeholder="1. Dub, Soft Breaks"></textarea>
+          <button class="btn sm dark" onclick="iPaste()">APPLY</button> <span class="muted" style="font-size:15px">Lines like "12. Dub, Soft Breaks". Nothing is filed until you press FILE SELECTED and GO.</span></div>
         <div class="muted" style="font-size:16px">Tap genres in order (first one = the folder it lives in):</div>
         <div class="chips" id="i-chips"></div>
         <div class="wl" id="i-list"></div>
+        <div style="margin-top:8px"><button class="btn sm" id="i-more" onclick="iRemember();iLimit+=60;renderIntake()">MORE</button></div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn dark" onclick="iPreview()">FILE SELECTED ▶</button>
           <button class="btn sm" onclick="loadIntake()">RESCAN</button>
@@ -947,9 +953,11 @@ $("w-f").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
 $("w-s").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;wS=b.dataset.v;[...$("w-s").children].forEach(x=>x.classList.toggle("on",x===b));renderWants()});
 
 /* ======================================================= intake */
-let IT=null,iFocus=-1,iTimer=null;
+let IT=null,iFocus=-1,iTimer=null,iLimit=60;
 async function loadIntake(){
-  const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
+  iRemember();const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
+let iKeep={};
+function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}})}
 function renderIntake(){
   const P=IT.paths||{};
   if(!$("i-drop").matches(":focus")){$("i-drop").value=P.drop||"";$("i-flac").value=P.flac||"";$("i-mp3").value=P.mp3||P.mp3_guess||""}
@@ -957,12 +965,16 @@ function renderIntake(){
   $("i-chips").innerHTML=(IT.words||[]).map(w=>`<button onclick="iChip(this.textContent)">${esc(w)}</button>`).join("");
   const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
-    (IT.albums.length?IT.albums.map((a,i)=>`<div class="ia ${a.queued?"q":""}">
+    (IT.albums.length?IT.albums.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""}">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":a.sug.genre&&a.sug.folder?"checked":""}>
-      <div><div style="font-size:20px">${esc(a.album)}</div><div class="why">${esc(a.artist)} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
+      <div><div style="font-size:20px">${i+1}. ${esc(a.album)}</div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
       <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i})">
         <div class="why">${a.sug.why?"suggested "+esc(a.sug.why):a.file_genre?"file says: "+esc(a.file_genre):"no suggestion: tap genres above"}</div></div>
       <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">No new albums in ${esc(P.drop)}. Drop album folders there and press RESCAN.</div>`);
+  IT._shown=IT.albums.slice(0,iLimit);
+  IT._shown.forEach((a,i)=>{const k=iKeep[a.path];if(k&&!a.queued&&$("i-g"+i)){$("i-g"+i).value=k.g;$("i-f"+i).value=k.f;$("i-c"+i).checked=k.c}});
+  $("i-more").style.display=IT.albums.length>iLimit?"":"none";
+  $("i-count").textContent=ready?`${IT.albums.length} album(s) waiting`:"";
   const J=IT.job||{};
   $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
   $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
@@ -975,7 +987,7 @@ function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if
   const F=IT.folders||[];return F.find(f=>f.toLowerCase().split(",").map(x=>x.trim()).includes(first))||F.find(f=>f.toLowerCase().includes(first))||""}
 function iAutoFolder(i){const f=iFolderFor($("i-g"+i).value);if(f)$("i-f"+i).value=f}
 function iItems(){return IT.albums.map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value}))}
-async function iSavePaths(){IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
+async function iSavePaths(){iRemember();IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
 async function iPreview(){const items=iItems();if(!items.length)return toast("Tick at least one album");
   if(items.some(x=>!x.genre||!x.folder))return toast("Every ticked album needs a genre and a folder");
   const pl=await api("/api/intake/plan",{items});
@@ -983,7 +995,15 @@ async function iPreview(){const items=iItems();if(!items.length)return toast("Ti
   $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:6px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}</div>`).join("")+
     `<button class="btn dark" onclick='iGo()'>GO</button> <button class="btn sm" onclick='$("i-prev").style.display="none"'>CANCEL</button>`}
 async function iGo(){const items=iItems();await api("/api/intake/run",{items});$("i-prev").style.display="none";beep(SFX.burn);toast(`Filing ${items.length} album(s)…`);loadIntake()}
-async function iUndo(k){const e=IT.log[k];IT=await api("/api/intake/undo",{t:e.t,flac:e.flac});toast("Put back");renderIntake()}
+async function iUndo(k){const e=IT.log[k];iRemember();IT=await api("/api/intake/undo",{t:e.t,flac:e.flac});toast("Put back");renderIntake()}
+
+async function iCopyClaude(){const L=IT.albums.slice(0,iLimit).map((a,i)=>`${i+1}. ${a.artist} — ${a.album}${a.file_genre?" [file: "+a.file_genre+"]":""}${a.sug.genre?" [my guess: "+a.sug.genre+"]":""}`);
+  const txt="Crate Boy INTAKE: give each album my genres (my own genre words, most important first), one line per album as \"N. Genre, Genre\". Use my genre words: "+(IT.words||[]).join(", ")+"\n\n"+L.join("\n");
+  try{await navigator.clipboard.writeText(txt);toast(`Copied ${L.length} album names. Paste them in the Claude chat.`)}catch(e){toast("Copy failed")}}
+function iPaste(){let n=0;for(const ln of $("i-paste-t").value.split(/\n/)){const m=ln.match(/^\s*(\d+)[.):]\s*(.+)$/);if(!m)continue;const i=+m[1]-1,el=$("i-g"+i);
+    if(!el||IT.albums[i].queued)continue;el.value=m[2].replace(/[*_`]/g,"").trim();iAutoFolder(i);$("i-c"+i).checked=!!$("i-f"+i).value;n++}
+  iRemember();
+  $("i-paste").style.display="none";toast(`${n} album(s) filled in. Check them, then FILE SELECTED.`)}
 </script>
 </body>
 </html>
