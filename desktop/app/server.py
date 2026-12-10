@@ -854,13 +854,76 @@ def intake_state():
     folders = I.genre_folders(st["flac"], st["mp3"])
     learned = I.learn(library(), st["mp3"])
     queued = {q["path"] for q in INTAKE["queue"]} | ({INTAKE["now"]} if INTAKE["now"] else set())
+    pocket = pocket_index()
+    web = E.load_json(WEB_GENRES, {})
     albums = []
     for a in I.scan(st["drop"]):
+        a = dict(a)
         a["sug"] = I.suggest(a, learned, folders)
         a["queued"] = a["path"] in queued
+        a["pocket"] = pocket_match(a, pocket)
+        a["web"] = web.get(web_key(a["artist"], a["album"]))
         albums.append(a)
-    out.update(albums=albums, folders=folders, words=learned["words"])
+    # Pocket ID albums first (newest night = latest in the playlist first), the rest as they were
+    albums.sort(key=lambda a: (0, -a["pocket"]["pos"]) if a["pocket"] else (1, 0))
+    out.update(albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), pocket_total=sum(1 for a in albums if a["pocket"]))
     return out
+
+
+WEB_GENRES = DATA / "web_genres.json"
+
+
+def web_key(artist, album):
+    return E.norm(artist) + "|" + E.norm(album)
+
+
+POCKET_CACHE = {"sig": None, "idx": []}
+
+
+def pocket_index():
+    """Albums from the 'Pocket IDs · All Nights' TIDAL list: [(norm album, norm artist, va, heard, last position)]."""
+    p = wants_csv()
+    if p is None:
+        return []
+    sig = (str(p), p.stat().st_mtime)
+    if POCKET_CACHE["sig"] != sig:
+        import csv
+        idx = {}
+        with open(p, encoding="utf-8-sig", newline="") as fh:
+            for r in csv.DictReader(fh):
+                alb = (r.get("album") or "").strip()
+                if not alb:
+                    continue
+                aart = (r.get("album_artist") or r.get("artist") or "").strip()
+                k = r.get("album_id") or (E.norm(aart) + "|" + E.norm(alb))
+                e = idx.setdefault(k, {"album": alb, "artist": aart, "na": _alb_norm(alb),
+                                       "nar": E.norm(aart), "va": E.norm(aart) in ("various artists", "various", "va"),
+                                       "heard": [], "pos": 0})
+                e["heard"].append(f'{r.get("artist", "")} - {r.get("title", "")}')
+                e["pos"] = max(e["pos"], int(r.get("position") or 0))
+        POCKET_CACHE.update(sig=sig, idx=list(idx.values()))
+    return POCKET_CACHE["idx"]
+
+
+def _alb_norm(s):
+    """'Midnight Sequence - EP' / 'Murmur EP [2017]' -> 'midnight sequence' / 'murmur'"""
+    s = E.norm(re.sub(r"[(\[].*?[)\]]", " ", s or ""))
+    return re.sub(r"\s+(ep|lp|single)$", "", s).strip()
+
+
+def pocket_match(a, idx):
+    """Is this new album one of the Pocket ID albums? Album name must match, artist too unless it's a compilation."""
+    hay = _alb_norm(a.get("album") or ""), E.norm(a.get("folder") or "")
+    art = E.norm(a.get("artist") or "") + " " + hay[1]
+    for e in idx:
+        na = e["na"]
+        if len(na) < 3:
+            continue
+        if not (na == hay[0] or (len(na) >= 6 and (na in hay[0] or na in hay[1]))):
+            continue
+        if e["va"] or (e["nar"] and e["nar"].split(" ")[0] in art) or E.norm(a.get("artist") or "") in ("various artists", "va", "various"):
+            return {"album": e["album"], "artist": e["artist"], "heard": e["heard"][:6], "n": len(e["heard"]), "pos": e["pos"]}
+    return None
 
 
 def tick_wants_for(entry):
@@ -889,7 +952,7 @@ def intake_worker():
         st = intake_paths()
         try:
             r = I.run_album(it["path"], it["genre"], it["folder"], st["flac"], st["mp3"], st["drop"], INTAKE_LOG,
-                            progress=lambda a, b: INTAKE.update(step=f"{a} · {b}"))
+                            progress=lambda a, b: INTAKE.update(step=f"{a} · {b}"), tidy=it.get("tidy", True))
         except Exception as ex:
             r = {"ok": False, "error": str(ex)}
         name = Path(it["path"]).name
@@ -1209,15 +1272,27 @@ class H(BaseHTTPRequestHandler):
                         return self.send({"error": "Unknown genre folder: " + x["folder"]}, 400)
                 with INTAKE_LOCK:
                     INTAKE.update(done=[], errors=[]) if not INTAKE["busy"] else None
-                    INTAKE["queue"] += [{"path": x["path"], "genre": x["genre"].strip(), "folder": x["folder"]} for x in items]
+                    INTAKE["queue"] += [{"path": x["path"], "genre": x["genre"].strip(), "folder": x["folder"],
+                                         "tidy": bool(x.get("tidy", True))} for x in items]
                     if not INTAKE["busy"]:
                         INTAKE["busy"] = True
                         threading.Thread(target=intake_worker, daemon=True).start()
                 return self.send({"ok": True, "queued": len(items)})
             if u.path == "/api/intake/plan":
                 st = intake_paths()
-                return self.send([dict(I.plan(x["path"], x["folder"], st["flac"], st["mp3"]), genre=x.get("genre", ""))
+                return self.send([dict(I.plan(x["path"], x["folder"], st["flac"], st["mp3"], tidy=x.get("tidy", True)),
+                                       genre=x.get("genre", ""))
                                   for x in d.get("items", [])])
+            if u.path == "/api/intake/web":
+                st = intake_paths()
+                learned = I.learn(library(), st.get("mp3"))
+                r = I.web_genres(d.get("artist", ""), d.get("album", ""), learned.get("all_words", []))
+                if r["tags"]:
+                    web = E.load_json(WEB_GENRES, {})
+                    web[web_key(d.get("artist", ""), d.get("album", ""))] = r
+                    E.save_json(WEB_GENRES, web)
+                log("intake web lookup", r.get("source") or r.get("error"))
+                return self.send(r)
             if u.path == "/api/intake/undo":
                 if INTAKE["busy"]:
                     return self.send({"error": "Wait until the running intake is finished."}, 400)

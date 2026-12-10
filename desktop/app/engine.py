@@ -54,6 +54,14 @@ def is_tag_like(s):
     return bool(s) and bool(re.fullmatch(r"[A-Z$@!+?&\-/ ]+", s)) and bool(re.search(r"[A-Z$@]", s))
 
 
+OWN_NOTE = re.compile(r"(?i)\b(delete\w*|deletable|remove|keep|fix|grid|cue|check|redo|replace|buy)\b")
+
+
+def is_own_note(s):
+    s = (s or "").strip()
+    return bool(OWN_NOTE.search(s)) and not re.search(r"(?i)https?://|www\.|@\S+\.\w", s) and len(s) < 60
+
+
 def parse_tags(s):
     """Comment string -> (tags, problems). Accepts sloppy input (typos, wrong order)."""
     tags, problems = empty_tags(), []
@@ -570,6 +578,10 @@ class Library:
                 st["empty"] += 1
                 continue
             if not is_tag_like(c):
+                if is_own_note(c):              # "delete", "deletable", "delete?": KP's own notes, never cleared
+                    st["notes"] = st.get("notes", 0) + 1
+                    issues.append({"kind": "note", **self.info(t), "fixed": c})
+                    continue
                 st["junk"] += 1
                 issues.append({"kind": "junk", **self.info(t), "fixed": ""})
                 continue

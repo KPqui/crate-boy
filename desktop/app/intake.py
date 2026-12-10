@@ -120,7 +120,7 @@ def learn(lib, mp3_root):
     words = collections.Counter()
     root = str(mp3_root or "").replace("\\", "/").rstrip("/").lower()
     if lib is None:
-        return {"word_folder": {}, "artist": {}, "words": []}
+        return {"word_folder": {}, "artist": {}, "words": [], "all_words": []}
     for t in lib.tracks:
         loc = urllib.parse.unquote(t.get("Location") or "").replace("file://localhost/", "").replace("\\", "/")
         folder = ""
@@ -139,21 +139,35 @@ def learn(lib, mp3_root):
                 artist[a]["folder"][folder] += 1
     return {"word_folder": {w: c.most_common(1)[0][0] for w, c in word_folder.items()},
             "artist": {a: {"genre": v["genre"].most_common(1)[0][0] if v["genre"] else "",
-                           "folder": v["folder"].most_common(1)[0][0] if v["folder"] else ""}
+                           "folder": v["folder"].most_common(1)[0][0] if v["folder"] else "",
+                           "folders": len(v["folder"]),
+                           "share": (v["folder"].most_common(1)[0][1] / sum(v["folder"].values())) if v["folder"] else 0,
+                           "n": sum(v["folder"].values()) or sum(v["genre"].values()),
+                           "genres": len(v["genre"]),
+                           "gshare": (v["genre"].most_common(1)[0][1] / sum(v["genre"].values())) if v["genre"] else 0}
                        for a, v in artist.items()},
-            "words": [w for w, n in words.most_common(60) if n >= 5]}
+            "words": [w for w, n in words.most_common(60) if n >= 5],
+            "all_words": [w for w, n in words.items() if n >= 2]}
 
 
 def suggest(album, learned, folders):
-    """A starting point only. KP confirms or changes it before anything is filed."""
+    """A starting point only. KP confirms or changes it before anything is filed.
+    His own history is used only when that artist clearly lives in one genre folder (Batu doesn't: 4 folders)."""
     genre, folder, why = "", "", ""
     for a in [album["artist"]] + re.split(r"\s*(?:,|&| x | and | feat\.? )\s*", album["artist"]):
         hit = learned["artist"].get(_norm(a))
-        if hit and (hit["genre"] or hit["folder"]):
-            genre, folder, why = hit["genre"], hit["folder"], f"like your other {a} tracks"
+        if not hit or not (hit["genre"] or hit["folder"]):
+            continue
+        if hit.get("folders", 1) > 1 and hit.get("share", 1) < 0.8:
+            why = f"your {a} tracks are spread over {hit['folders']} folders, so no guess"
             break
-    if not genre and album.get("file_genre"):
-        genre, why = album["file_genre"], "from the file's own tag"
+        if not hit.get("folders") and hit.get("genres", 1) > 1 and hit.get("gshare", 1) < 0.6:
+            why = f"your {a} tracks have {hit['genres']} different genre mixes, so no guess"
+            break
+        genre, folder, why = hit["genre"], hit["folder"], f"your other {a} tracks live there"
+        break
+    if not genre and not why and album.get("file_genre"):
+        why = "the file's own tag says " + album["file_genre"]
     if genre and not folder:
         folder = folder_for(genre, learned, folders)
     return {"genre": genre, "folder": folder if folder in folders else "", "why": why}
@@ -183,6 +197,116 @@ def genre_folders(*roots):
                 if d.is_dir() and not d.name.startswith((".", "_", "$")) and d.name not in seen:
                     seen.append(d.name)
     return seen
+
+
+
+# ---------------------------------------------------------------- tidy names + tags (KP's own style)
+# His sorted collection: "NN - Title - Artist - Album.mp3", one comment field kept for his legend (so no junk there).
+JUNK_TXT = re.compile(r"(?i)(https?://\S+|www\.\S+|\S+@\S+\.\w+)")
+MAXNAME = 150
+
+
+def clean(s):
+    s = JUNK_TXT.sub("", str(s or ""))
+    s = re.sub(r"\s+", " ", s.replace("\u00a0", " ")).strip(" -_.")
+    return s
+
+
+def _from_filename(stem, artist):
+    """'08-aleksi_perala-fi3ac2384080-37fe9976' / '03 Artist - Title' -> title (best effort)."""
+    x = re.sub(r"^\s*\d{1,3}\s*[-._)]*\s*", "", stem)
+    under = " " not in x and ("_" in x or "-" in x)          # scene style: 02-batu-groundwork
+    x = x.replace("_", " ")
+    parts = [p.strip() for p in re.split(r"\s+-\s+|--|(?<=\w)-(?=\w)" if under else r"\s+-\s+", x) if p.strip()]
+    na = _norm(artist)
+    rest = [p for p in parts if _norm(p) != na and not (na and _norm(p) in na.split())] or parts
+    t = " - ".join(rest[:2]) if len(rest) > 1 and not under else (rest[0] if rest else x)
+    if under and t == t.lower():
+        t = t.title()
+    return clean(t)
+
+
+def _tracknum(v, stem, i):
+    m = re.match(r"\s*(\d+)", str(v or ""))
+    if m and int(m.group(1)) > 0:
+        return int(m.group(1))
+    m = re.match(r"\s*(\d{1,3})(?!\d)", stem)
+    return int(m.group(1)) if m else i + 1
+
+
+def tidy_album(src, audio):
+    """For every audio file: its new name (without extension) and the tags it will get.
+    Returns {file: {"name", "tags", "changes": [..]}}. Pure: reads only."""
+    src = Path(src)
+    raw = {f: read_tags(f) for f in audio}
+    artists = collections.Counter(clean(t.get("artist")) for t in raw.values() if t.get("artist"))
+    alb_artist = clean(next((t.get("albumartist") for t in raw.values() if t.get("albumartist")), ""))
+    if not alb_artist:
+        alb_artist = artists.most_common(1)[0][0] if len(artists) == 1 else ("Various Artists" if len(artists) > 1 else "")
+    albums = collections.Counter(clean(t.get("album")) for t in raw.values() if t.get("album"))
+    album = albums.most_common(1)[0][0] if albums else clean(src.name)
+    out, used = {}, collections.Counter()
+    for i, f in enumerate(audio):
+        t = raw[f]
+        artist = clean(t.get("artist")) or alb_artist or "Unknown Artist"
+        title = clean(t.get("title")) or _from_filename(f.stem, artist) or f.stem
+        n = _tracknum(t.get("tracknumber"), f.stem, i)
+        parts = [f"{n:02d}", title, artist, clean(t.get("album")) or album]
+        name = safe_name(" - ".join(parts))
+        if len(name) > MAXNAME:                      # Windows paths get too long: shorten album, then title
+            name = safe_name(" - ".join(parts[:3]))[:MAXNAME].rstrip(" -.")
+        key = (str(f.parent.relative_to(src)), name.lower())
+        used[key] += 1
+        if used[key] > 1:
+            name += f" ({used[key]})"
+        tags = {"title": title, "artist": artist, "album": clean(t.get("album")) or album,
+                "albumartist": alb_artist, "tracknumber": str(n)}
+        for k in ("discnumber", "date", "organization"):
+            if clean(t.get(k)):
+                tags[k] = clean(t.get(k))
+        ch = [f"{k}: {t.get(k) or '(empty)'} → {v}" for k, v in tags.items()
+              if k in ("title", "artist", "album") and (t.get(k) or "") != v]
+        out[f] = {"name": name, "tags": tags, "changes": ch}
+    return out
+
+
+def write_tags(p, tags, genre):
+    """Tidy tags into a FLAC or MP3 copy, comments removed (his legend goes there later). Returns what reads back."""
+    import mutagen
+    ext = p.suffix.lower()
+    if ext == ".mp3":
+        from mutagen.easyid3 import EasyID3
+        from mutagen.id3 import ID3, ID3NoHeaderError
+        try:
+            i = ID3(str(p))
+        except ID3NoHeaderError:
+            i = ID3()
+        for fr in ("COMM", "TXXX:comment", "WXXX", "TENC", "TSSE"):
+            i.delall(fr)
+        i.save(str(p), v2_version=3)
+        e = EasyID3(str(p))
+        for k, v in tags.items():
+            e[k] = v
+        e["genre"] = genre
+        e.save(v2_version=3)
+        r = EasyID3(str(p))
+    elif ext == ".flac":
+        from mutagen.flac import FLAC
+        e = FLAC(str(p))
+        if e.tags is None:
+            e.add_tags()
+        for k in list(e.tags.keys()):
+            if k.lower() in ("comment", "description", "encoder", "url", "www"):
+                del e.tags[k]
+        for k, v in tags.items():
+            e.tags[k] = v
+        e.tags["genre"] = genre
+        e.save()
+        r = FLAC(str(p)).tags
+    else:                                            # WAV / AIFF: genre only, best effort (as before)
+        return {"genre": set_genre(p, genre)}
+    g = lambda k: (r.get(k) or [""])[0]
+    return {"genre": g("genre"), "title": g("title"), "artist": g("artist")}
 
 
 # ---------------------------------------------------------------- doing it
@@ -277,6 +401,9 @@ def tag_mp3(dst, src_tags, genre, cover):
             t[k] = src_tags[k]
     t["genre"] = genre
     t.save(v2_version=3)                    # ID3v2.3: what Pioneer players read best
+    i = ID3(str(dst))
+    i.delall("TSSE")                        # encoder stamp, not needed
+    i.save(v2_version=3)
     if cover[0]:
         i = ID3(str(dst))
         i.add(APIC(encoding=3, mime=cover[1], type=3, desc="Cover", data=cover[0]))
@@ -285,56 +412,91 @@ def tag_mp3(dst, src_tags, genre, cover):
     return g[0] if g else None
 
 
-def plan(album_path, folder, flac_root, mp3_root):
+def album_files(src):
+    src = Path(src)
+    subalbums = {d for d in album_dirs(src) if d != src}           # a folder inside that is an album of its own stays out
+    files = sorted(f for f in src.rglob("*") if f.is_file() and not any(p in subalbums for p in f.parents))
+    return files, [f for f in files if f.suffix.lower() in AUDIO]
+
+
+def plan(album_path, folder, flac_root, mp3_root, tidy=True):
     src = Path(album_path)
     name = safe_name(src.name)
-    return {"src": str(src), "flac_dst": str(Path(flac_root) / folder / name),
-            "mp3_dst": str(Path(mp3_root) / folder / name), "name": name}
+    out = {"src": str(src), "flac_dst": str(Path(flac_root) / folder / name),
+           "mp3_dst": str(Path(mp3_root) / folder / name), "name": name, "tidy": tidy, "renames": [], "changes": []}
+    if tidy and src.is_dir():
+        _, audio = album_files(src)
+        for f, t in tidy_album(src, audio).items():
+            if t["name"] != f.stem:
+                out["renames"].append([f.name, t["name"] + ".mp3"])
+            out["changes"] += t["changes"]
+    return out
 
 
-def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, progress=lambda *a: None):
-    """Do one album. Returns {"ok": bool, "error": str, "files": n, ...}. Never touches the original until all passed."""
-    pl = plan(album_path, folder, flac_root, mp3_root)
+def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, progress=lambda *a: None, tidy=True):
+    """Do one album. Returns {"ok": bool, "error": str, "files": n, ...}. Never touches the original until all passed.
+    tidy: copies get KP's naming (NN - Title - Artist - Album) and clean tags; the original keeps its own."""
+    pl = {"src": str(Path(album_path)), "flac_dst": str(Path(flac_root) / folder / safe_name(Path(album_path).name)),
+          "mp3_dst": str(Path(mp3_root) / folder / safe_name(Path(album_path).name))}
     src, fdst, mdst = Path(pl["src"]), Path(pl["flac_dst"]), Path(pl["mp3_dst"])
     if not src.is_dir():
         return {"ok": False, "error": f"Album folder is gone: {src}"}
     for d in (fdst, mdst):
         if d.exists():
             return {"ok": False, "error": f"Already exists, nothing done: {d}"}
-    subalbums = {d for d in album_dirs(src) if d != src}           # a folder inside that is an album of its own stays out
-    files = sorted(f for f in src.rglob("*") if f.is_file() and not any(p in subalbums for p in f.parents))
-    audio = [f for f in files if f.suffix.lower() in AUDIO]
+    files, audio = album_files(src)
     cover = find_cover(src, audio)
+    td = tidy_album(src, audio) if tidy else {}
+    rel = lambda f: (f.relative_to(src).with_name(td[f]["name"] + f.suffix.lower()) if f in td else f.relative_to(src))
     made = []
     try:
         # 1. lossless master copy (every file, incl. artwork, booklets), checked byte for byte
         for i, f in enumerate(files):
             progress(f"copy {i + 1}/{len(files)}", f.name)
-            to = fdst / f.relative_to(src)
+            to = fdst / rel(f)
             to.parent.mkdir(parents=True, exist_ok=True)
+            if to.exists():
+                raise RuntimeError(f"Two files would get the same name: {to.name}")
             shutil.copy2(f, to)
             made.append(to)
             if to.stat().st_size != f.stat().st_size or sha1(to) != sha1(f):
                 raise RuntimeError(f"Copy check failed: {f.name}")
-        # 2. genre into the master copies (MP3 sources are copied to the MP3 tree untouched below)
+        # 2. genre (and tidy tags) into the master copies
         for f in audio:
-            if f.suffix.lower() in LOSSLESS:
-                got = set_genre(fdst / f.relative_to(src), genre)
-                if f.suffix.lower() == ".flac" and got != genre:
-                    raise RuntimeError(f"Genre tag didn't stick: {f.name}")
+            if f.suffix.lower() == ".mp3" and f in td:
+                got = write_tags(fdst / rel(f), td[f]["tags"], genre)
+                if got["genre"] != genre or got["title"] != td[f]["tags"]["title"]:
+                    raise RuntimeError(f"Tags didn't stick: {f.name}")
+            elif f.suffix.lower() in LOSSLESS:
+                c = fdst / rel(f)
+                if f in td and f.suffix.lower() == ".flac":
+                    got = write_tags(c, td[f]["tags"], genre)
+                    if got["genre"] != genre or got["title"] != td[f]["tags"]["title"]:
+                        raise RuntimeError(f"Tags didn't stick: {f.name}")
+                else:
+                    got = set_genre(c, genre)
+                    if f.suffix.lower() == ".flac" and got != genre:
+                        raise RuntimeError(f"Genre tag didn't stick: {f.name}")
         # 3. MP3 mirror, 320 CBR, tags + cover, every file decoded completely and compared
         for i, f in enumerate(audio):
             progress(f"mp3 {i + 1}/{len(audio)}", f.name)
-            to = (mdst / f.relative_to(src)).with_suffix(".mp3")
+            to = (mdst / rel(f)).with_suffix(".mp3")
             to.parent.mkdir(parents=True, exist_ok=True)
+            if to.exists():
+                raise RuntimeError(f"Two files would get the same name: {to.name}")
             if f.suffix.lower() == ".mp3":
                 shutil.copy2(f, to)
                 made.append(to)
-                set_genre(to, genre)
+                if f in td:
+                    got = write_tags(to, td[f]["tags"], genre)
+                    if got["genre"] != genre or got["title"] != td[f]["tags"]["title"]:
+                        raise RuntimeError(f"MP3 tags didn't stick: {to.name}")
+                else:
+                    set_genre(to, genre)
             else:
                 encode_mp3(f, to)
                 made.append(to)
-                if tag_mp3(to, read_tags(f), genre, cover) != genre:
+                if tag_mp3(to, td[f]["tags"] if f in td else read_tags(f), genre, cover) != genre:
                     raise RuntimeError(f"MP3 tags didn't stick: {to.name}")
             a, b = decoded_seconds(f), decoded_seconds(to)
             if abs(a - b) > 0.5:
@@ -356,7 +518,7 @@ def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, pr
         done = done.with_name(done.name + time.strftime(" %Y%m%d-%H%M%S"))
     shutil.move(str(src), str(done))
     entry = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "src": str(src), "done": str(done), "flac": str(fdst),
-             "mp3": str(mdst), "genre": genre, "folder": folder, "files": len(audio)}
+             "mp3": str(mdst), "genre": genre, "folder": folder, "files": len(audio), "tidy": bool(td)}
     with open(log_path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return {"ok": True, "files": len(audio), **entry}
@@ -371,3 +533,84 @@ def undo(entry):
         Path(entry["src"]).parent.mkdir(parents=True, exist_ok=True)
         shutil.move(entry["done"], entry["src"])
     return True
+
+
+# ---------------------------------------------------------------- web genre hints (trial)
+# Only the artist + album name leave the PC (a normal Bandcamp search). Nothing from the library is sent.
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CrateBoy/2.8"}
+
+
+def _get(url, timeout=12):
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def _strip(h):
+    import html
+    return html.unescape(re.sub(r"<[^>]+>", " ", h or "")).strip()
+
+
+def bandcamp_tags(artist, album):
+    """[(tag, ...)], url  - from the first Bandcamp album result whose artist and title fit."""
+    import urllib.parse as up
+    q = f"{'' if _norm(artist) in ('various artists', 'various', 'va') else artist} {album}".strip()
+    page = _get("https://bandcamp.com/search?" + up.urlencode({"q": q, "item_type": "a"}))
+    na, nb = _norm(artist), _norm(album)
+    for li in re.findall(r'<li class="searchresult.*?</li>\s*(?=<li class="searchresult|</ul>)', page, re.S)[:8]:
+        head = re.search(r'class="heading">\s*<a href="([^"]+)"[^>]*>(.*?)</a>', li, re.S)
+        sub = re.search(r'class="subhead">(.*?)</div>', li, re.S)
+        if not head:
+            continue
+        url, title = head.group(1).split("?")[0], _norm(_strip(head.group(2)))
+        by = _norm(_strip(sub.group(1)) if sub else "")
+        if not (nb and (nb in title or title in nb)):
+            continue
+        if na and na not in ("various artists", "various", "va") and na.split(" ")[0] not in by and na not in _norm(url):
+            continue
+        tl = re.search(r'class="tags data-search">(.*?)</div>', li, re.S)
+        tags = [t.strip() for t in _strip(tl.group(1)).replace("tags:", "").split(",") if t.strip()] if tl else []
+        if not tags:
+            try:
+                ap = _get(url)
+                tags = [_strip(x) for x in re.findall(r'<a class="tag"[^>]*>(.*?)</a>', ap, re.S)]
+            except Exception:
+                tags = []
+        if tags:
+            return tags, url
+    return [], ""
+
+
+def musicbrainz_tags(artist, album):
+    import urllib.parse as up
+    q = f'releasegroup:"{album}"' + (f' AND artist:"{artist}"' if _norm(artist) not in ("various artists", "various", "va", "") else "")
+    d = json.loads(_get("https://musicbrainz.org/ws/2/release-group/?" + up.urlencode({"query": q, "fmt": "json", "limit": 3})))
+    for rg in d.get("release-groups", []):
+        if int(rg.get("score", 0)) >= 90:
+            tags = [t["name"] for t in sorted(rg.get("tags", []), key=lambda t: -t.get("count", 0))]
+            if tags:
+                return tags, "https://musicbrainz.org/release-group/" + rg["id"]
+    return [], ""
+
+
+def web_genres(artist, album, his_words):
+    """Web tags + the ones that are already one of KP's own genre words (his spelling)."""
+    tags, url, src, err = [], "", "", ""
+    for name, fn in (("Bandcamp", bandcamp_tags), ("MusicBrainz", musicbrainz_tags)):
+        try:
+            tags, url = fn(artist, album)
+        except Exception as ex:
+            err = f"{name}: {ex}"
+            continue
+        if tags:
+            src = name
+            break
+    skip = {"electronic", "electronica", "experimental electronic"} if len(tags) > 3 else set()
+    own = {_norm(w): w for w in his_words}
+    mine = []
+    for t in tags:
+        w = own.get(_norm(t))
+        if w and w not in mine:
+            mine.append(w)
+    tags = [t for t in tags if _norm(t) not in skip][:12]
+    return {"tags": tags, "mine": mine, "url": url, "source": src, "error": "" if tags else (err or "nothing found")}

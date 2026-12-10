@@ -192,6 +192,12 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .ia input[type=text],.ia select,.ipaths input{font-family:var(--vt);font-size:19px;padding:3px 6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);width:100%}
 .ia input[type=checkbox]{width:22px;height:22px}
 .ia .why{font-size:15px;color:var(--g1)}
+.ia.pk{border-color:var(--berry);box-shadow:3px 3px 0 var(--berry)}
+.ihead{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr);gap:6px 10px;padding:0 11px;font-family:var(--px);font-size:7px;line-height:1.5}
+.pkb{display:inline-block;font-family:var(--px);font-size:7px;background:var(--berry);color:#fff;padding:3px 4px 2px;margin-right:4px;cursor:help}
+.webt{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center}
+.webt button{font-size:7px;padding:3px 4px;border:2px solid var(--g1);background:var(--g3);color:var(--g0)}
+.webt button.mine{border-color:var(--g0);background:var(--g0);color:var(--g3)}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
 .chips button{font-size:7px;padding:4px 5px;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
 .ipaths{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:19px}
@@ -415,11 +421,15 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div id="i-job" class="box inv" style="display:none;margin-bottom:10px"></div>
         <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b>
           <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
-          <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button></div>
+          <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button>
+          <span class="seg" id="i-flt"><button data-v="all" class="on" onclick="iSetF('all')">ALL</button><button data-v="pocket" onclick="iSetF('pocket')">POCKET IDs</button></span>
+          <button class="btn sm" onclick="iWebAll()" title="Looks up the albums on this page on Bandcamp (only artist + album name are sent)">WEB GENRES (PAGE)</button>
+          <label style="font-size:17px"><input type="checkbox" id="i-tidy" checked onchange="localStorage.cbTidy=this.checked?1:0"> tidy names + tags</label></div>
         <div id="i-paste" class="box" style="display:none;margin:8px 0"><textarea id="i-paste-t" rows="5" style="width:100%;font-family:var(--vt);font-size:18px" placeholder="1. Dub, Soft Breaks"></textarea>
           <button class="btn sm dark" onclick="iPaste()">APPLY</button> <span class="muted" style="font-size:15px">Lines like "12. Dub, Soft Breaks". Nothing is filed until you press FILE SELECTED and GO.</span></div>
         <div class="muted" style="font-size:16px">Tap genres in order (first one = the folder it lives in):</div>
         <div class="chips" id="i-chips"></div>
+        <div class="ihead" id="i-head"><span></span><span>ALBUM</span><span>GENRE TAGS<br><span class="muted" style="font-family:var(--vt);font-size:14px">written into the files (Rekordbox reads these)</span></span><span>GENRE FOLDER<br><span class="muted" style="font-family:var(--vt);font-size:14px">where the album gets filed</span></span></div>
         <div class="wl" id="i-list"></div>
         <div style="margin-top:8px"><button class="btn sm" id="i-more" onclick="iRemember();iLimit+=60;renderIntake()">MORE</button></div>
         <div class="row" style="margin-top:10px;align-items:center">
@@ -451,7 +461,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <h2>CRATE CHECK</h2>
         <div class="row" style="align-items:center;margin-bottom:10px">
           <span class="seg" id="seg-check">
-            <button data-v="format" class="on">FORMAT</button><button data-v="incomplete">INCOMPLETE</button><button data-v="junk">JUNK COMMENTS</button></span>
+            <button data-v="format" class="on">FORMAT</button><button data-v="incomplete">INCOMPLETE</button><button data-v="junk">JUNK COMMENTS</button><button data-v="note">YOUR NOTES</button></span>
           <span class="sp" style="flex:1"></span>
           <button class="btn sm" onclick="checkAll(true)">ALL</button>
           <button class="btn sm" onclick="checkAll(false)">NONE</button>
@@ -771,15 +781,24 @@ function renderCheck(){
   const items=checkData.issues.filter(i=>i.kind===checkKind);
   const help={format:"Tags with typos or letters out of legend order. QUEUE FIXES rewrites them in clean form (rating and genre untouched). They disappear from this list after you import and export your collection again.",
     incomplete:"Tagged, but missing energy or vibe letters. MAKE CARDS opens them in SORT so you can finish them by clicking.",
-    junk:"Comments that aren't your tags (download notes, old stuff). QUEUE FIXES empties them. MAKE CARDS lets you tag them instead."}[checkKind];
+    junk:"Comments that aren't your tags (ripper emails, download sites, old stuff), grouped by text. Tick a group, QUEUE FIXES empties them all. Your own notes like \"delete\" are NOT in here (see YOUR NOTES).",
+    note:"Your own notes (delete, deletable, delete?…). Crate Boy never clears these. MAKE CARDS opens them if you want to deal with them."}[checkKind];
   $("chk-help").textContent=help+` (${items.length})`;
-  $("chk-fix").style.display=checkKind==="incomplete"?"none":"";
+  $("chk-fix").style.display=checkKind==="incomplete"||checkKind==="note"?"none":"";
+  if(checkKind==="junk"){const G={};items.forEach(i=>{const k=(i.comment||"").trim();(G[k]=G[k]||[]).push(i)});
+    const gs=Object.entries(G).sort((a,b)=>b[1].length-a[1].length);
+    $("chk-list").innerHTML=gs.length?`<table><tr><th></th><th>COMMENT</th><th>TRACKS</th><th>FOR EXAMPLE</th></tr>${gs.map(([k,v],n)=>`<tr>
+      <td><input type="checkbox" class="ck" data-g="${n}"></td><td>${esc(k)}</td><td><b>${v.length}</b></td><td class="muted">${v.slice(0,2).map(i=>esc(i.artist+" – "+i.name)).join("<br>")}</td></tr>`).join("")}</table>`:'<div class="box">Clean. Nothing here.</div>';
+    $("chk-list")._groups=gs.map(g=>g[1]);$("chk-list")._items=items;return}
+  $("chk-list")._groups=null;
   $("chk-list").innerHTML=items.length?`<table><tr><th></th><th>TRACK</th><th>NOW</th>${checkKind==="incomplete"?"":"<th>AFTER</th>"}</tr>${items.slice(0,1500).map((i,n)=>`<tr>
     <td><input type="checkbox" class="ck" data-i="${n}"></td><td>${esc(i.artist)} – ${esc(i.name)}</td><td>${esc(i.comment)}</td>
     ${checkKind==="incomplete"?"":`<td><b>${esc(i.fixed||"(empty)")}</b></td>`}</tr>`).join("")}</table>`:'<div class="box">Clean. Nothing here.</div>';
   $("chk-list")._items=items}
 function checkAll(v){document.querySelectorAll(".ck").forEach(c=>c.checked=v)}
-function picked(){const it=$("chk-list")._items||[];return [...document.querySelectorAll(".ck:checked")].map(c=>it[+c.dataset.i])}
+function picked(){const it=$("chk-list")._items||[],G=$("chk-list")._groups;
+  if(G)return [...document.querySelectorAll(".ck:checked")].flatMap(c=>G[+c.dataset.g]);
+  return [...document.querySelectorAll(".ck:checked")].map(c=>it[+c.dataset.i])}
 function checkFix(){const p=picked();if(!p.length)return toast("Tick some rows first.");
   for(const i of p)if(!queuedFixes.some(q=>q.trackid===i.trackid))queuedFixes.push({trackid:i.trackid,comment:i.fixed||""});
   toast(`${p.length} fixes queued. They burn with your next import (SAVE).`);beep(SFX.keep)}
@@ -953,7 +972,8 @@ $("w-f").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
 $("w-s").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;wS=b.dataset.v;[...$("w-s").children].forEach(x=>x.classList.toggle("on",x===b));renderWants()});
 
 /* ======================================================= intake */
-let IT=null,iFocus=-1,iTimer=null,iLimit=60;
+let IT=null,iFocus=-1,iTimer=null,iLimit=60,iF="all";
+function iSetF(v){iRemember();iF=v;document.querySelectorAll("#i-flt button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
 async function loadIntake(){
   iRemember();const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
 let iKeep={};
@@ -964,14 +984,19 @@ function renderIntake(){
   const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;
   $("i-chips").innerHTML=(IT.words||[]).map(w=>`<button onclick="iChip(this.textContent)">${esc(w)}</button>`).join("");
   const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
+  const list=IT.albums.filter(a=>iF!=="pocket"||a.pocket);
+  if(localStorage.cbTidy==="0")$("i-tidy").checked=false;
+  $("i-flt").querySelector('[data-v="pocket"]').textContent=`POCKET IDs (${IT.pocket_total||0})`;
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
-    (IT.albums.length?IT.albums.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""}">
+    (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${a.pocket?"pk":""}">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":a.sug.genre&&a.sug.folder?"checked":""}>
-      <div><div style="font-size:20px">${i+1}. ${esc(a.album)}</div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
+      <div><div style="font-size:20px">${a.pocket?`<span class="pkb" title="${esc("heard: "+a.pocket.heard.join(" · "))}">POCKET ID · ${a.pocket.n}</span>`:""}${esc(a.album)}</div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
       <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i})">
-        <div class="why">${a.sug.why?"suggested "+esc(a.sug.why):a.file_genre?"file says: "+esc(a.file_genre):"no suggestion: tap genres above"}</div></div>
-      <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">No new albums in ${esc(P.drop)}. Drop album folders there and press RESCAN.</div>`);
-  IT._shown=IT.albums.slice(0,iLimit);
+        <div class="why">${a.sug.why?(a.sug.genre?"my guess: ":"")+esc(a.sug.why):"no guess: tap genres above or look it up"}</div>
+        <div class="webt" id="i-w${i}">${iWebHtml(a,i)}</div></div>
+      <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">${iF==="pocket"?"No Pocket ID albums waiting.":"No new albums in "+esc(P.drop)+". Drop album folders there and press RESCAN."}</div>`);
+  $("i-head").style.display=ready&&list.length?"":"none";
+  IT._shown=list.slice(0,iLimit);
   IT._shown.forEach((a,i)=>{const k=iKeep[a.path];if(k&&!a.queued&&$("i-g"+i)){$("i-g"+i).value=k.g;$("i-f"+i).value=k.f;$("i-c"+i).checked=k.c}});
   $("i-more").style.display=IT.albums.length>iLimit?"":"none";
   $("i-count").textContent=ready?`${IT.albums.length} album(s) waiting`:"";
@@ -981,18 +1006,36 @@ function renderIntake(){
     (J.done?.length?`✓ filed: ${J.done.map(esc).join(", ")}<br>`:"")+(J.errors?.length?`✗ stopped, original untouched: ${J.errors.map(esc).join("<br>")}`:"");
   $("i-log").innerHTML=(IT.log||[]).map((e,k)=>`<div>${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")||`<span class="muted">nothing yet</span>`;
   clearTimeout(iTimer);if(J.busy&&view==="intake")iTimer=setTimeout(loadIntake,1500)}
-function iChip(w){const i=iFocus>=0?iFocus:IT.albums.findIndex((a,k)=>!a.queued);if(i<0)return;const el=$("i-g"+i);
+function iWebHtml(a,i){const w=a.web;
+  if(!w)return `<button onclick="iWeb(${i})" title="Bandcamp search with artist + album name only">WEB?</button>`;
+  if(!w.tags?.length)return `<span class="why">web: ${esc(w.error||"nothing found")}</span>`;
+  const mine=new Set((w.mine||[]).map(x=>x.toLowerCase()));
+  return `<span class="why">${esc(w.source)}:</span>`+w.tags.map(t=>`<button class="${mine.has(t.toLowerCase())?"mine":""}" onclick="iAdd(${i},this.textContent)">${esc(t)}</button>`).join("")+
+    (w.url?` <a class="why" href="${esc(w.url)}" target="_blank">open</a>`:"")}
+function iAdd(i,w){const own=(IT.words||[]).concat(IT.all_words||[]).find(x=>x.toLowerCase()===w.toLowerCase());
+  iFocus=i;iChip(own||w.replace(/\b\w/g,c=>c.toUpperCase()))}
+async function iWeb(i){const a=IT._shown[i];$("i-w"+i).innerHTML='<span class="why">looking…</span>';
+  const r=await api("/api/intake/web",{artist:a.artist,album:a.album}).catch(()=>({error:"no connection"}));
+  a.web=r;$("i-w"+i).innerHTML=iWebHtml(a,i);
+  const g=$("i-g"+i);if(g&&!g.value.trim()&&r.mine?.length){g.value=r.mine.slice(0,3).join(", ");iAutoFolder(i)}}
+async function iWebAll(){const n=(IT._shown||[]).length;toast(`Looking up ${n} album(s)…`);
+  for(let i=0;i<n;i++){if(!IT._shown[i].web&&!IT._shown[i].queued){await iWeb(i);await new Promise(r=>setTimeout(r,800))}}
+  toast("Web lookup done")}
+function iChip(w){const i=iFocus>=0?iFocus:IT._shown.findIndex((a,k)=>!a.queued);if(i<0)return;const el=$("i-g"+i);
   const cur=el.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.includes(w))cur.push(w);el.value=cur.join(", ");iAutoFolder(i);$("i-c"+i).checked=true;beep(SFX.tick)}
 function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if(!first)return"";
   const F=IT.folders||[];return F.find(f=>f.toLowerCase().split(",").map(x=>x.trim()).includes(first))||F.find(f=>f.toLowerCase().includes(first))||""}
 function iAutoFolder(i){const f=iFolderFor($("i-g"+i).value);if(f)$("i-f"+i).value=f}
-function iItems(){return IT.albums.map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value}))}
+function iItems(){const tidy=$("i-tidy").checked;return (IT._shown||[]).map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value,tidy}))}
 async function iSavePaths(){iRemember();IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
 async function iPreview(){const items=iItems();if(!items.length)return toast("Tick at least one album");
   if(items.some(x=>!x.genre||!x.folder))return toast("Every ticked album needs a genre and a folder");
   const pl=await api("/api/intake/plan",{items});
   $("i-prev").style.display="block";
-  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:6px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}</div>`).join("")+
+  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:8px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}`+
+    (p.tidy?(p.renames.length?`<details><summary style="cursor:pointer">${p.renames.length} file name(s) tidied${p.changes.length?" · "+p.changes.length+" tag fix(es)":""}</summary>`+
+      p.renames.map(r=>`<div class="why">${esc(r[0])}<br>&nbsp;→ <b>${esc(r[1])}</b></div>`).join("")+p.changes.map(c=>`<div class="why">${esc(c)}</div>`).join("")+`</details>`:
+      `<div class="why">names already tidy</div>`):`<div class="why">keeping original names and tags</div>`)+`</div>`).join("")+
     `<button class="btn dark" onclick='iGo()'>GO</button> <button class="btn sm" onclick='$("i-prev").style.display="none"'>CANCEL</button>`}
 async function iGo(){const items=iItems();await api("/api/intake/run",{items});$("i-prev").style.display="none";beep(SFX.burn);toast(`Filing ${items.length} album(s)…`);loadIntake()}
 async function iUndo(k){const e=IT.log[k];iRemember();IT=await api("/api/intake/undo",{t:e.t,flac:e.flac});toast("Put back");renderIntake()}
