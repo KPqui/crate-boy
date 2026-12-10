@@ -34,6 +34,7 @@ if sys.stdout is None or not sys.stdout.isatty():
 
 sys.path.insert(0, str(APP))
 import engine as E  # noqa: E402
+import intake as I  # noqa: E402
 import sync as G  # noqa: E402
 
 PHONE = OUT / "phone"
@@ -788,6 +789,119 @@ def export(fixes):
     return {"n": n, "pending": len(pend_new), "path": str(path), "file": Path(path).name if path else ""}
 
 
+# ---------------------------------------------------------------- want list (digging list)
+WANTS_TICKS = DATA / "wants.json"
+WANTS_CACHE = {"sig": None, "data": None}
+
+
+def wants_csv():
+    """The Track-ID tool's TIDAL export with album fields (or a copy dropped into IN)."""
+    cands = [Path(p) for p in [settings().get("wants_csv", "")] if p]
+    cands += [IN / "tidal_all_nights_albums.csv",
+              BASE.parent.parent / "Track ID Tool" / "SO808" / "OUT" / "tidal_all_nights_albums.csv"]
+    return next((p for p in cands if p.is_file()), None)
+
+
+def wants():
+    p = wants_csv()
+    if p is None:
+        return {"albums": [], "source": "", "error": "No TIDAL album list found yet (tidal_all_nights_albums.csv)."}
+    lib = library()
+    ticks = E.load_json(WANTS_TICKS, {})
+    sig = (str(p), p.stat().st_mtime, lib.path.name if lib else "", lib.mtime if lib else 0, json.dumps(ticks, sort_keys=True))
+    if WANTS_CACHE["sig"] != sig:
+        WANTS_CACHE.update(sig=sig, data=E.build_wants(lib, p, ticks))
+    return {"albums": WANTS_CACHE["data"], "source": p.name,
+            "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)),
+            "collection": lib.path.name if lib else ""}
+
+
+# ---------------------------------------------------------------- intake (new albums -> FLAC master + MP3 mirror)
+INTAKE_LOG = DATA / "intake_log.jsonl"
+INTAKE = {"busy": False, "queue": [], "now": "", "step": "", "done": [], "errors": []}
+INTAKE_LOCK = threading.Lock()
+
+
+def intake_paths():
+    st = settings().get("intake", {})
+    if not st.get("mp3"):                   # first guess: the folder that holds the genre folders of the MP3 tree
+        lib = library()
+        if lib is not None:
+            from collections import Counter
+            c = Counter()
+            for t in lib.tracks[:4000]:
+                loc = unquote(t.get("Location") or "").replace("file://localhost/", "")
+                parts = loc.split("/")
+                if len(parts) > 4:
+                    c["/".join(parts[:-3])] += 1
+            if c:
+                st = dict(st, mp3_guess=c.most_common(1)[0][0].replace("/", "\\"))
+    return st
+
+
+def intake_log():
+    if not INTAKE_LOG.exists():
+        return []
+    return [json.loads(x) for x in INTAKE_LOG.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def intake_state():
+    st = intake_paths()
+    out = {"paths": st, "job": {k: INTAKE[k] for k in ("busy", "now", "step", "done", "errors")},
+           "queue": len(INTAKE["queue"]), "log": intake_log()[-25:][::-1], "albums": [], "folders": [], "words": []}
+    if not (st.get("drop") and st.get("flac") and st.get("mp3")):
+        return out
+    folders = I.genre_folders(st["flac"], st["mp3"])
+    learned = I.learn(library(), st["mp3"])
+    queued = {q["path"] for q in INTAKE["queue"]} | ({INTAKE["now"]} if INTAKE["now"] else set())
+    albums = []
+    for a in I.scan(st["drop"]):
+        a["sug"] = I.suggest(a, learned, folders)
+        a["queued"] = a["path"] in queued
+        albums.append(a)
+    out.update(albums=albums, folders=folders, words=learned["words"])
+    return out
+
+
+def tick_wants_for(entry):
+    """A filed album that is on the dig list gets scratched off automatically."""
+    try:
+        w = wants()
+        name = E.norm(Path(entry["src"]).name)
+        ticks = E.load_json(WANTS_TICKS, {})
+        for a in w["albums"]:
+            na = E.norm(a["album"])
+            if na and len(na) > 2 and na in name and (a["va"] or E.norm(a["artist"]).split(" ")[0] in name):
+                ticks.setdefault(a["key"], time.strftime("%Y-%m-%d"))
+        E.save_json(WANTS_TICKS, ticks)
+    except Exception as ex:
+        log("intake: dig list tick failed", ex)
+
+
+def intake_worker():
+    while True:
+        with INTAKE_LOCK:
+            if not INTAKE["queue"]:
+                INTAKE.update(busy=False, now="", step="")
+                return
+            it = INTAKE["queue"].pop(0)
+            INTAKE.update(busy=True, now=it["path"], step="starting")
+        st = intake_paths()
+        try:
+            r = I.run_album(it["path"], it["genre"], it["folder"], st["flac"], st["mp3"], st["drop"], INTAKE_LOG,
+                            progress=lambda a, b: INTAKE.update(step=f"{a} · {b}"))
+        except Exception as ex:
+            r = {"ok": False, "error": str(ex)}
+        name = Path(it["path"]).name
+        if r.get("ok"):
+            INTAKE["done"].append(name)
+            tick_wants_for(r)
+            log("intake ok", name, r.get("files"), "files ->", it["folder"])
+        else:
+            INTAKE["errors"].append(f"{name}: {r.get('error')}")
+            log("intake FAILED", name, r.get("error"))
+
+
 # ---------------------------------------------------------------- http
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -815,6 +929,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(f.read_bytes(), ctype="image/png" if f.suffix == ".png" else "image/x-icon")
             if u.path in ("/", "/index.html"):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
+            if u.path == "/api/intake":
+                return self.send(intake_state())
+            if u.path == "/api/wants":
+                return self.send(wants())
             if u.path == "/api/wishes":
                 return self.send(E.load_json(WISHES, [])[-30:])
             if u.path == "/api/version":
@@ -1060,6 +1178,53 @@ class H(BaseHTTPRequestHandler):
                         c["comment"] = E.format_tags(c["tags"])
                     save_session(s)
                 return self.send({"ok": True, "n": len(s["cards"])})
+            if u.path == "/api/intake/paths":
+                st = settings()
+                st["intake"] = {k: (d.get(k) or "").strip().strip('"') for k in ("drop", "flac", "mp3")}
+                bad = [v for v in st["intake"].values() if v and not Path(v).is_dir()]
+                if bad:
+                    return self.send({"error": "Folder not found: " + bad[0]}, 400)
+                E.save_json(DATA / "settings.json", st)
+                return self.send(intake_state())
+            if u.path == "/api/intake/run":
+                st = intake_paths()
+                items = [x for x in d.get("items", []) if x.get("genre", "").strip() and x.get("folder")]
+                if not items:
+                    return self.send({"error": "Give each album a genre and a folder first."}, 400)
+                for x in items:
+                    if x["folder"] not in I.genre_folders(st["flac"], st["mp3"]):
+                        return self.send({"error": "Unknown genre folder: " + x["folder"]}, 400)
+                with INTAKE_LOCK:
+                    INTAKE.update(done=[], errors=[]) if not INTAKE["busy"] else None
+                    INTAKE["queue"] += [{"path": x["path"], "genre": x["genre"].strip(), "folder": x["folder"]} for x in items]
+                    if not INTAKE["busy"]:
+                        INTAKE["busy"] = True
+                        threading.Thread(target=intake_worker, daemon=True).start()
+                return self.send({"ok": True, "queued": len(items)})
+            if u.path == "/api/intake/plan":
+                st = intake_paths()
+                return self.send([dict(I.plan(x["path"], x["folder"], st["flac"], st["mp3"]), genre=x.get("genre", ""))
+                                  for x in d.get("items", [])])
+            if u.path == "/api/intake/undo":
+                if INTAKE["busy"]:
+                    return self.send({"error": "Wait until the running intake is finished."}, 400)
+                entries = intake_log()
+                hit = [e for e in entries if e["t"] == d.get("t") and e["flac"] == d.get("flac")]
+                if not hit:
+                    return self.send({"error": "Not in the log."}, 400)
+                I.undo(hit[0])
+                INTAKE_LOG.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries if e is not hit[0]),
+                                      encoding="utf-8")
+                log("intake undo", hit[0]["src"])
+                return self.send(intake_state())
+            if u.path == "/api/wants/tick":
+                ticks = E.load_json(WANTS_TICKS, {})
+                if d.get("got"):
+                    ticks[d["key"]] = time.strftime("%Y-%m-%d")
+                else:
+                    ticks.pop(d["key"], None)
+                E.save_json(WANTS_TICKS, ticks)
+                return self.send({"ok": True})
             if u.path == "/api/session/redraft":
                 with SESS_LOCK:
                     s = get_session(d["id"])
