@@ -53,7 +53,7 @@ def is_tag_like(s):
     s = (s or "").strip()
     if not (s and re.fullmatch(r"[A-Z$@!+?&\-/ ]+", s) and re.search(r"[A-Z$@]", s)):
         return False
-    # words in capitals ("ZONA REMEMBER", "PMEDIA") are rip junk, not legend letters.
+    # words in capitals (ripper or site names) are junk, not legend letters.
     # Only run-together role letters (OBE, OBRE) are allowed as a block.
     for run in re.findall(r"[A-Z]{3,}", s):
         if len(run) >= 4 and not set(run) <= set("OBRE") or (len(run) == 3 and not set(run) <= set("OBRE")):

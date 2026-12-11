@@ -35,6 +35,7 @@ if sys.stdout is None or not sys.stdout.isatty():
 sys.path.insert(0, str(APP))
 import engine as E  # noqa: E402
 import intake as I  # noqa: E402
+import trackid as T  # noqa: E402
 import sync as G  # noqa: E402
 
 PHONE = OUT / "phone"
@@ -810,7 +811,11 @@ def wants():
     ticks = E.load_json(WANTS_TICKS, {})
     sig = (str(p), p.stat().st_mtime, lib.path.name if lib else "", lib.mtime if lib else 0, json.dumps(ticks, sort_keys=True))
     if WANTS_CACHE["sig"] != sig:
-        WANTS_CACHE.update(sig=sig, data=E.build_wants(lib, p, ticks))
+        data = E.build_wants(lib, p, ticks)
+        idx = T.load(trackid_out(), dj_table()) if trackid_out() else {}
+        for a in data:
+            a["found"] = T.found_for([(t["artist"], t["title"]) for t in a["tracks"]], idx)
+        WANTS_CACHE.update(sig=sig, data=data)
     return {"albums": WANTS_CACHE["data"], "source": p.name,
             "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)),
             "collection": lib.path.name if lib else ""}
@@ -855,6 +860,8 @@ def intake_state():
     learned = I.learn(library(), st["mp3"])
     queued = {q["path"] for q in INTAKE["queue"]} | ({INTAKE["now"]} if INTAKE["now"] else set())
     pocket = pocket_index()
+    found_idx = T.load(trackid_out(), dj_table()) if trackid_out() else {}
+    year = time.strftime("%Y")
     web = E.load_json(WEB_GENRES, {})
     marks = E.load_json(INTAKE_MARKS, {})
     albums = []
@@ -865,13 +872,28 @@ def intake_state():
         a["pocket"] = pocket_match(a, pocket)
         a["mark"] = marks.get(a["path"], {}).get("m", "")
         a["mark_t"] = marks.get(a["path"], {}).get("t", "")
+        heard = [tuple(x.split(" - ", 1)) for x in (a["pocket"] or {}).get("all", []) if " - " in x]
+        a["found"] = T.found_for(list(a.get("tracks", [])) + heard, found_idx)
+        # "new this year": came into NEW MUSIC this year and the files aren't years old (gifted/old copies)
+        a["new"] = bool(a.get("added", "").startswith(year) and a.get("filedate", "") >= str(int(year) - 1))
         a["web"] = web.get(web_key(a["artist"], a["album"]))
         albums.append(a)
     # Pocket ID albums first (newest night = latest in the playlist first), the rest as they were
     # pushed back ("later") go below the rest, "discard?" at the very bottom
-    albums.sort(key=lambda a: ({"": 0, "later": 1, "discard": 2}.get(a["mark"], 0),
-                               (0, -a["pocket"]["pos"]) if a["pocket"] else (1, 0), a["mark_t"]))
-    out.update(albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), pocket_total=sum(1 for a in albums if a["pocket"]))
+    # order: club finds (pocket) first, then web-set finds, then new this year (newest first), then the rest
+    def prio(a):
+        f = a["found"] or {}
+        if "pocket" in f.get("kinds", []):
+            return 0
+        if a["pocket"] or "web" in f.get("kinds", []):
+            return 1
+        return 2 if a["new"] else 3
+    albums.sort(key=lambda a: ({"": 0, "later": 1, "discard": 2}.get(a["mark"], 0), prio(a),
+                               -(a["pocket"] or {}).get("pos", 0), -int((a.get("added") or "0").replace("-", "") or 0), a["mark_t"]))
+    for a in albums:
+        a["prio"] = prio(a)
+        a.pop("tracks", None)
+    out.update(albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), groups=learned.get("groups", []), pocket_total=sum(1 for a in albums if a["pocket"]))
     return out
 
 
@@ -928,8 +950,22 @@ def pocket_match(a, idx):
         if not (na == hay[0] or (len(na) >= 6 and (na in hay[0] or na in hay[1]))):
             continue
         if e["va"] or (e["nar"] and e["nar"].split(" ")[0] in art) or E.norm(a.get("artist") or "") in ("various artists", "va", "various"):
-            return {"album": e["album"], "artist": e["artist"], "heard": e["heard"][:6], "n": len(e["heard"]), "pos": e["pos"]}
+            return {"album": e["album"], "artist": e["artist"], "heard": e["heard"][:6], "all": e["heard"],
+                    "n": len(e["heard"]), "pos": e["pos"]}
     return None
+
+
+def dj_table():
+    """KP's recording -> DJs list. Private: kept only on this PC (dropped into IN or OUT/.crateboy), never in the repo."""
+    for p in (DATA / "djs.json", IN / "djs.json"):
+        if p.is_file():
+            return E.load_json(p, {})
+    return {}
+
+
+def trackid_out():
+    p = BASE.parent.parent / "Track ID Tool" / "SO808" / "OUT"
+    return p if p.is_dir() else None
 
 
 def in_drop(p):

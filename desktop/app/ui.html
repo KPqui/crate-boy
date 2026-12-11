@@ -202,16 +202,34 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .wa .tick{width:34px;height:30px;font-size:12px;padding:0}
 .wa.got .tick,.wa.have .tick{background:var(--g0);color:var(--g3)}
 /* ---------- intake ---------- */
-.ia{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr);gap:6px 10px;align-items:center;border:3px solid var(--g0);padding:6px 8px;background:var(--g3);box-shadow:3px 3px 0 var(--g1)}
+.ia{display:grid;grid-template-columns:28px minmax(0,1.3fr) minmax(0,1.2fr) minmax(0,.9fr);gap:6px 10px;align-items:center;border:3px solid var(--g0);padding:6px 8px;background:var(--g3);box-shadow:3px 3px 0 var(--g1)}
 .ia.q{opacity:.5}
-.ia input[type=text],.ia select,.ipaths input{font-family:var(--vt);font-size:19px;padding:3px 6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);width:100%}
+.ia input[type=text],.ia select,.ipaths input{font-family:var(--vt);font-size:21px;padding:3px 6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);width:100%}
 .ia input[type=checkbox]{width:22px;height:22px}
-.ia .why{font-size:15px;color:var(--g1)}
+.ia .why{font-size:18px;color:var(--g1);line-height:1.1}
+.ia.focus{outline:4px solid var(--g0);outline-offset:2px}
+.iflt{margin:8px 0 4px}.iflt .seg button{font-size:9px;padding:7px 9px}
+.idj{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px;align-items:center}
+.idj b{font-family:var(--px);font-size:8px;margin-right:4px}
+.idj button{font-size:9px;padding:5px 7px;border:3px solid var(--g0);background:var(--g3);color:var(--g0)}
+.idj button.on{background:var(--g0);color:var(--g3)}
+.igrid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:start}
+.ipanel{position:sticky;top:0;max-height:calc(100vh - 60px);overflow:auto;border:3px solid var(--g0);background:var(--g3);padding:8px}
+.ipfor{font-family:var(--px);font-size:8px;line-height:1.5;padding:4px;background:var(--g0);color:var(--g3);margin-bottom:6px}
+.ipg{margin-bottom:8px}
+.ipg h4{margin:0 0 4px;font-family:var(--px);font-size:8px;line-height:1.4;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.ipg h4 small{font-family:var(--vt);font-size:15px;color:var(--g1);white-space:nowrap}
+.ipg .w{display:flex;flex-wrap:wrap;gap:4px}
+.ipg .w button{max-width:100%;overflow-wrap:anywhere;text-align:left;font-family:var(--vt);font-size:18px;padding:1px 6px;border:2px solid var(--g0);background:var(--g3);color:var(--g0);line-height:1.1}
+.ipg .w button.in{background:var(--g0);color:var(--g3)}
+.bdg{display:inline-block;font-family:var(--px);font-size:7px;padding:3px 4px 2px;margin:0 4px 2px 0;color:#fff;background:var(--ink)}
+.bdg.club{background:var(--berry)}.bdg.new{background:var(--g0);color:var(--g3)}.bdg.old{background:var(--g2);color:var(--g0)}
+@media (max-width:1100px){.igrid{grid-template-columns:1fr}.ipanel{position:static;max-height:none}}
 .ia.mk-later{opacity:.75;border-style:dashed}
 .ia.mk-discard{opacity:.55;background:repeating-linear-gradient(45deg,var(--g3) 0 8px,var(--g2) 8px 10px)}
 .mkb{display:inline-block;font-family:var(--px);font-size:7px;background:var(--g1);color:var(--g3);padding:3px 4px 2px;margin-right:4px}
 .ia.pk{border-color:var(--berry);box-shadow:3px 3px 0 var(--berry)}
-.ihead{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr);gap:6px 10px;padding:0 11px;font-family:var(--px);font-size:7px;line-height:1.5}
+.ihead{display:grid;grid-template-columns:28px minmax(0,1.3fr) minmax(0,1.2fr) minmax(0,.9fr);gap:6px 10px;padding:0 11px;font-family:var(--px);font-size:7px;line-height:1.5}
 .pkb{display:inline-block;font-family:var(--px);font-size:7px;background:var(--berry);color:#fff;padding:3px 4px 2px;margin-right:4px;cursor:help}
 .webt{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center}
 .webt button{font-size:7px;padding:3px 4px;border:2px solid var(--g1);background:var(--g3);color:var(--g0)}
@@ -462,16 +480,25 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b>
           <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
           <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button>
-          <span class="seg" id="i-flt"><button data-v="all" class="on" onclick="iSetF('all')">TO DO</button><button data-v="pocket" onclick="iSetF('pocket')">POCKET IDs</button><button data-v="later" onclick="iSetF('later')">LATER</button><button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span>
+          
           <button class="btn sm" onclick="iWebAll()" title="Looks up the albums on this page on Discogs / MusicBrainz (only artist + album name are sent)">WEB GENRES (PAGE)</button>
           <label style="font-size:17px"><input type="checkbox" id="i-tidy" checked onchange="localStorage.cbTidy=this.checked?1:0"> tidy names + tags</label></div>
         <div id="i-paste" class="box" style="display:none;margin:8px 0"><textarea id="i-paste-t" rows="5" style="width:100%;font-family:var(--vt);font-size:18px" placeholder="1. Dub, Soft Breaks"></textarea>
           <button class="btn sm dark" onclick="iPaste()">APPLY</button> <span class="muted" style="font-size:15px">Lines like "12. Dub, Soft Breaks". Nothing is filed until you press FILE SELECTED and GO.</span></div>
-        <div class="muted" style="font-size:16px">Tap genres in order (first one = the folder it lives in):</div>
-        <div class="chips" id="i-chips"></div>
+        <div class="iflt"><span class="seg" id="i-flt">
+          <button data-v="all" class="on" onclick="iSetF('all')">TO DO</button>
+          <button data-v="club" onclick="iSetF('club')" title="tracks you heard yourself in a club (pocket recordings)">CLUB</button>
+          <button data-v="web" onclick="iSetF('web')" title="tracks from sets you found online">WEB SETS</button>
+          <button data-v="new" onclick="iSetF('new')" title="came into NEW MUSIC this year (and the files aren't years old)">NEW</button>
+          <button data-v="old" onclick="iSetF('old')" title="had it for longer / gifted">OLDER</button>
+          <button data-v="later" onclick="iSetF('later')">LATER</button>
+          <button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span></div>
+        <div class="idj" id="i-dj"></div>
+        <div class="igrid"><div>
         <div class="ihead" id="i-head"><span></span><span>ALBUM</span><span>GENRE TAGS<br><span class="muted" style="font-family:var(--vt);font-size:14px">written into the files (Rekordbox reads these)</span></span><span>GENRE FOLDER<br><span class="muted" style="font-family:var(--vt);font-size:14px">where the album gets filed</span></span></div>
         <div class="wl" id="i-list"></div>
         <div style="margin-top:8px"><button class="btn sm" id="i-more" onclick="iRemember();iLimit+=60;renderIntake()">MORE</button></div>
+        </div><div class="ipanel" id="i-panel"><div class="ipfor" id="i-for">click an album row, then genres</div><div id="i-chips"></div></div></div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn dark" onclick="iPreview()">FILE SELECTED ▶</button>
           <button class="btn sm" onclick="loadIntake()">RESCAN</button>
@@ -485,6 +512,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
       <!-- ===================== WANTS ===================== -->
       <div class="view" id="v-wants">
         <h2>DIG LIST</h2>
+        <div class="idj" id="w-dj"></div>
         <div class="wbar">
           <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
           <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="all">ALL</button></span>
@@ -991,6 +1019,7 @@ function wLinks(a){const q=encodeURIComponent(a.q);
   return `<a class="btn sm" target="_blank" href="https://bandcamp.com/search?q=${q}&item_type=a">BANDCAMP</a>`+
     `<a class="btn sm" target="_blank" href="https://www.discogs.com/search/?q=${q}&type=all">DISCOGS</a>`+
     (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">TIDAL</a>`:"")}
+let wDJ=new Set();function wToggleDJ(d){d===""?wDJ.clear():wDJ.has(d)?wDJ.delete(d):wDJ.add(d);renderWants()}
 function renderWants(){
   if(!W)return;
   const L=$("w-list");
@@ -999,13 +1028,16 @@ function renderWants(){
   $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`;
   const q=$("w-q").value.trim().toLowerCase();
   let rows=A.filter(a=>(wF==="all"||a.status===wF)&&(!q||(a.album+" "+a.artist+" "+a.tracks.map(t=>t.artist+" "+t.title).join(" ")).toLowerCase().includes(q)));
+  const dc={};rows.forEach(a=>((a.found||{}).djs||[]).forEach(d=>dc[d]=(dc[d]||0)+1));[...wDJ].forEach(d=>{if(!dc[d])wDJ.delete(d)});
+  $("w-dj").innerHTML=Object.keys(dc).length?`<b>PLAYED BY</b><button class="${wDJ.size?"":"on"}" onclick="wToggleDJ('')">ANY</button>`+Object.entries(dc).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).map(([d,n])=>`<button class="${wDJ.has(d)?"on":""}" onclick='wToggleDJ(${JSON.stringify(d).replace(/'/g,"&#39;")})'>${esc(d)} ${n}</button>`).join(""):"";
+  if(wDJ.size)rows=rows.filter(a=>((a.found||{}).djs||[]).some(d=>wDJ.has(d)));
   if(wS==="heard")rows=rows.slice().sort((x,y)=>wHeard(y)-wHeard(x)||x.first-y.first);
   if(wS==="az")rows=rows.slice().sort((x,y)=>(x.artist+x.album).localeCompare(y.artist+y.album));
   const lbl={dig:"TO DIG",part:"PART",got:"GOT",have:"IN CRATE"};
   L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
     return `<div class="wa ${a.status}">
       <div><div class="t"><b>${esc(a.album)}</b></div>
-        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
+        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${(a.found||{}).djs?.length?" · <b>played by "+esc(a.found.djs.join(", "))+"</b>":""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
       <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
         <button class="btn sm" onclick="wCopy(${i})">COPY</button>
         <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
@@ -1027,33 +1059,65 @@ async function loadIntake(){
   iRemember();const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
 let iKeep={};
 function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}})}
+let iDJ=new Set();
+function iKind(a){const k=(a.found||{}).kinds||[];return k.includes("pocket")?"club":(a.pocket||k.includes("web"))?"web":a.new?"new":"old"}
+function iPass(a,f){if(f==="later"||f==="discard")return a.mark===f;if(a.mark)return false;
+  const k=(a.found||{}).kinds||[];
+  if(f==="club")return k.includes("pocket");
+  if(f==="web")return k.includes("web")||(!!a.pocket&&!k.includes("pocket"));
+  if(f==="new")return !!a.new;
+  if(f==="old")return !a.new&&!k.length&&!a.pocket;
+  return true}
+function iToggleDJ(d){iRemember();d===""?iDJ.clear():iDJ.has(d)?iDJ.delete(d):iDJ.add(d);renderIntake()}
+function iGroupClick(g){const i=iFocus;if(i<0||!$("i-f"+i))return toast("Click an album row first");$("i-f"+i).value=g;beep(SFX.tick)}
+function iSetFocus(i){iFocus=i;document.querySelectorAll(".ia").forEach((r,k)=>r.classList.toggle("focus",k===i));iPanel()}
+function iPanel(){const a=IT._shown?.[iFocus];const cur=a&&$("i-g"+iFocus)?$("i-g"+iFocus).value.split(",").map(x=>x.trim().toLowerCase()):[];
+  $("i-for").textContent=a?"FOR: "+a.album+" · "+a.artist:"click an album row, then genres";
+  $("i-chips").innerHTML=(IT.groups||[]).map(g=>`<div class="ipg"><h4 onclick='iGroupClick(${JSON.stringify(g.folder).replace(/'/g,"&#39;")})' title="click: file the album in this folder"><span>${esc(g.folder)}</span><small>${g.love?"★"+g.love:""}</small></h4>
+    <div class="w">${g.words.map(w=>`<button class="${cur.includes(w.toLowerCase())?"in":""}" onclick="iChip(this.textContent);iPanel()">${esc(w)}</button>`).join("")}</div></div>`).join("")||`<div class="ipg"><h4>YOUR GENRE WORDS</h4><div class="w">`+(IT.words||[]).map(w=>`<button class="${cur.includes(w.toLowerCase())?"in":""}" onclick="iChip(this.textContent);iPanel()">${esc(w)}</button>`).join("")+`</div></div>`}
 function renderIntake(){
   const P=IT.paths||{};
   if(!$("i-drop").matches(":focus")){$("i-drop").value=P.drop||"";$("i-flac").value=P.flac||"";$("i-mp3").value=P.mp3||P.mp3_guess||""}
   const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;$("i-dt-s").textContent=IT.has_discogs?"saved ✓":"none yet";
-  $("i-chips").innerHTML=(IT.words||[]).map(w=>`<button onclick="iChip(this.textContent)">${esc(w)}</button>`).join("");
   const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
-  const list=IT.albums.filter(a=>iF==="all"?!a.mark:iF==="pocket"?a.pocket&&!a.mark:a.mark===iF);
-  const nm=m=>IT.albums.filter(a=>a.mark===m).length;
-  $("i-flt").querySelector('[data-v="all"]').textContent=`TO DO (${IT.albums.filter(a=>!a.mark).length})`;
-  $("i-flt").querySelector('[data-v="later"]').textContent=`LATER (${nm("later")})`;$("i-flt").querySelector('[data-v="discard"]').textContent=`DISCARD? (${nm("discard")})`;
+  const Y=new Date().getFullYear();
+  const base=IT.albums.filter(a=>iPass(a,iF));
+  // DJs who played tracks from the albums in this view
+  const dc={};base.forEach(a=>((a.found||{}).djs||[]).forEach(d=>dc[d]=(dc[d]||0)+1));
+  [...iDJ].forEach(d=>{if(!dc[d])iDJ.delete(d)});
+  const djs=Object.entries(dc).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0]));
+  $("i-dj").innerHTML=djs.length?`<b>PLAYED BY</b><button class="${iDJ.size?"":"on"}" onclick="iToggleDJ('')">ANY</button>`+djs.map(([d,n])=>`<button class="${iDJ.has(d)?"on":""}" onclick='iToggleDJ(${JSON.stringify(d).replace(/'/g,"&#39;")})'>${esc(d)} ${n}</button>`).join(""):"";
+  const list=iDJ.size?base.filter(a=>((a.found||{}).djs||[]).some(d=>iDJ.has(d))):base;
+  const cnt=f=>IT.albums.filter(a=>iPass(a,f)).length;
+  const L={all:"TO DO",club:"CLUB",web:"WEB SETS",new:"NEW "+Y,old:"OLDER",later:"LATER",discard:"DISCARD?"};
+  $("i-flt").querySelectorAll("button").forEach(b=>b.textContent=`${L[b.dataset.v]} (${cnt(b.dataset.v)})`);
   if(localStorage.cbTidy==="0")$("i-tidy").checked=false;
-  $("i-flt").querySelector('[data-v="pocket"]').textContent=`POCKET IDs (${IT.albums.filter(a=>a.pocket&&!a.mark).length})`;
+  const badges=a=>{const f=a.found||{},k=f.kinds||[];let h="";
+    if(a.mark)h+=`<span class="mkb">${a.mark==="later"?"LATER":"DISCARD?"}</span>`;
+    if(k.includes("pocket"))h+=`<span class="bdg club" title="${esc((f.recs||[]).join(" · "))}">CLUB</span>`;
+    if(k.includes("web")||(a.pocket&&!k.includes("pocket")))h+=`<span class="bdg" title="${esc((f.recs||[]).join(" · ")||("heard: "+(a.pocket?.heard||[]).join(" · ")))}">WEB SET</span>`;
+    if(k.includes("mine"))h+=`<span class="bdg old">MY SET</span>`;
+    h+=a.new?`<span class="bdg new">NEW ${esc((a.added||"").slice(0,7))}</span>`:`<span class="bdg old" title="files from ${esc(a.filedate||"?")}">${esc((a.added||"").slice(0,4))}</span>`;
+    return h};
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
-    (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${a.pocket&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}">
+    (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${iKind(a)==="club"&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}" onclick="if(!event.target.closest('button,select'))iSetFocus(${i})">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":""}>
-      <div><div style="font-size:20px">${a.mark?`<span class="mkb">${a.mark==="later"?"LATER":"DISCARD?"}</span>`:""}${a.pocket?`<span class="pkb" title="${esc("heard: "+a.pocket.heard.join(" · "))}">POCKET ID · ${a.pocket.n}</span>`:""}${esc(a.album)} <button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button>
-        <button class="btn sm" onclick="iMark(${i},'later')" title="push back: goes below the others">${a.mark==="later"?"UN-LATER":"LATER"}</button>
-        <button class="btn sm" onclick="iMark(${i},'discard')" title="only a mark: nothing is deleted or moved">${a.mark==="discard"?"KEEP":"DISCARD?"}</button></div><div class="why">${esc(a.artist)}${a.rel.includes("/")||a.rel.includes("\\")?" · in "+esc(a.rel.replace(/[\\/][^\\/]*$/,"")):""} · ${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div></div>
-      <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iFocus=${i}" oninput="iAutoFolder(${i});$('i-c${i}').checked=!!this.value.trim()">
-        <div class="why">${a.sug.why?(a.sug.genre?"my guess: ":"")+esc(a.sug.why):"no guess: tap genres above or look it up"}</div>
+      <div><div style="font-size:22px">${badges(a)}${esc(a.album)}</div>
+        <div class="why">${esc(a.artist)}${(a.found||{}).djs?.length?" · <b>played by "+esc(a.found.djs.join(", "))+"</b>":""}</div>
+        <div class="why">${a.rel.includes("/")||a.rel.includes("\\")?"in "+esc(a.rel.replace(/[\\/][^\\/]*$/,""))+" · ":""}${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div>
+        <div style="margin-top:4px"><button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button>
+        <button class="btn sm" onclick="iMark(${i},'later')" title="push back: leaves TO DO">${a.mark==="later"?"UN-LATER":"LATER"}</button>
+        <button class="btn sm" onclick="iMark(${i},'discard')" title="only a mark: nothing is deleted or moved">${a.mark==="discard"?"KEEP":"DISCARD?"}</button></div></div>
+      <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iSetFocus(${i})" oninput="iAutoFolder(${i});$('i-c${i}').checked=!!this.value.trim();iPanel()">
+        <div class="why">${a.sug.why?(a.sug.genre?"my guess: ":"")+esc(a.sug.why):"no guess: pick genres on the right or look it up"}</div>
         <div class="webt" id="i-w${i}">${iWebHtml(a,i)}</div></div>
-      <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">${iF==="pocket"?"No Pocket ID albums waiting.":"No new albums in "+esc(P.drop)+". Drop album folders there and press RESCAN."}</div>`);
+      <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">${iF!=="all"||iDJ.size?"Nothing in this view.":"No new albums in "+esc(P.drop)+". Drop album folders there and press RESCAN."}</div>`);
   $("i-head").style.display=ready&&list.length?"":"none";
   IT._shown=list.slice(0,iLimit);
   IT._shown.forEach((a,i)=>{const k=iKeep[a.path];if(k&&!a.queued&&$("i-g"+i)){$("i-g"+i).value=k.g;$("i-f"+i).value=k.f;$("i-c"+i).checked=k.c}});
-  $("i-more").style.display=IT.albums.length>iLimit?"":"none";
-  $("i-count").textContent=ready?`${IT.albums.filter(a=>!a.mark).length} album(s) to do`:"";
+  $("i-more").style.display=list.length>iLimit?"":"none";
+  $("i-count").textContent=ready?`${list.length} shown · ${IT.albums.filter(a=>!a.mark).length} to do`:"";
+  if(iFocus>=IT._shown.length)iFocus=-1;iSetFocus(iFocus);
   const J=IT.job||{};
   $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
   $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
@@ -1063,7 +1127,7 @@ function renderIntake(){
 /* ---- listen: jump through spots of every track (like clicking around in Rekordbox / VLC) */
 const SPOTS=[0.08,0.25,0.4,0.55,0.7,0.85];let IP={tracks:[],t:0,i:-1,tour:false,tt:null,spot:-1};
 const ipA=()=>$("ip-audio");
-async function ipOpen(i){const a=IT._shown[i];iFocus=i;
+async function ipOpen(i){const a=IT._shown[i];iSetFocus(i);
   const tr=await api("/api/intake/tracks?path="+encodeURIComponent(a.path));if(!tr.length)return toast("No tracks found");
   IP={...IP,tracks:tr,t:0,i,album:a.album};$("i-play").style.display="block";$("ip-alb").textContent=a.album;ipLoad(0,0);
   $("i-g"+i)?.scrollIntoView({block:"center",behavior:"smooth"})}
