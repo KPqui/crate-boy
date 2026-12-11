@@ -492,7 +492,8 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <button data-v="new" onclick="iSetF('new')" title="came into NEW MUSIC this year (and the files aren't years old)">NEW</button>
           <button data-v="old" onclick="iSetF('old')" title="had it for longer / gifted">OLDER</button>
           <button data-v="later" onclick="iSetF('later')">LATER</button>
-          <button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span></div>
+          <button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span>
+          <span class="seg" id="i-ord" style="margin-left:8px"><button data-v="prio" class="on" onclick="iSetOrd('prio')">PRIORITY</button><button data-v="played" onclick="iSetOrd('played')" title="played in the most different sets / nights, by the most DJs">MOST PLAYED</button></span></div>
         <div class="idj" id="i-dj"></div>
         <div class="igrid"><div>
         <div class="ihead" id="i-head"><span></span><span>ALBUM</span><span>GENRE TAGS<br><span class="muted" style="font-family:var(--vt);font-size:14px">written into the files (Rekordbox reads these)</span></span><span>GENRE FOLDER<br><span class="muted" style="font-family:var(--vt);font-size:14px">where the album gets filed</span></span></div>
@@ -516,7 +517,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="wbar">
           <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
           <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="all">ALL</button></span>
-          <span class="seg" id="w-s"><button data-v="list" class="on">PLAYLIST</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
+          <span class="seg" id="w-s"><button data-v="list" class="on">PLAYLIST</button><button data-v="played" title="played in the most different sets / nights, by the most DJs">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
           <button class="btn sm" onclick="loadWants(true)">REFRESH</button>
         </div>
         <div class="wsum" id="w-sum"></div>
@@ -1015,6 +1016,8 @@ async function loadWants(force){
   if(W&&!force){renderWants();return}
   const r=await fetch("/api/wants");W=await r.json().catch(()=>({albums:[],error:"Could not load the dig list"}));renderWants()}
 function wHeard(a){return a.tracks.length}
+function plays(a){const f=a.found||{};return [(f.recs||[]).length-(((f.kinds||[]).includes("mine"))?1:0),(f.djs||[]).filter(d=>d!=="my sets").length,f.n||0]}
+function byPlays(x,y){const a=plays(x),b=plays(y);return b[0]-a[0]||b[1]-a[1]||b[2]-a[2]}
 function wLinks(a){const q=encodeURIComponent(a.q);
   return `<a class="btn sm" target="_blank" href="https://bandcamp.com/search?q=${q}&item_type=a">BANDCAMP</a>`+
     `<a class="btn sm" target="_blank" href="https://www.discogs.com/search/?q=${q}&type=all">DISCOGS</a>`+
@@ -1031,13 +1034,14 @@ function renderWants(){
   const dc={};rows.forEach(a=>((a.found||{}).djs||[]).forEach(d=>dc[d]=(dc[d]||0)+1));[...wDJ].forEach(d=>{if(!dc[d])wDJ.delete(d)});
   $("w-dj").innerHTML=Object.keys(dc).length?`<b>PLAYED BY</b><button class="${wDJ.size?"":"on"}" onclick="wToggleDJ('')">ANY</button>`+Object.entries(dc).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).map(([d,n])=>`<button class="${wDJ.has(d)?"on":""}" onclick='wToggleDJ(${JSON.stringify(d).replace(/'/g,"&#39;")})'>${esc(d)} ${n}</button>`).join(""):"";
   if(wDJ.size)rows=rows.filter(a=>((a.found||{}).djs||[]).some(d=>wDJ.has(d)));
+  if(wS==="played")rows=rows.slice().sort((x,y)=>byPlays(x,y)||x.first-y.first);
   if(wS==="heard")rows=rows.slice().sort((x,y)=>wHeard(y)-wHeard(x)||x.first-y.first);
   if(wS==="az")rows=rows.slice().sort((x,y)=>(x.artist+x.album).localeCompare(y.artist+y.album));
   const lbl={dig:"TO DIG",part:"PART",got:"GOT",have:"IN CRATE"};
   L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
     return `<div class="wa ${a.status}">
       <div><div class="t"><b>${esc(a.album)}</b></div>
-        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${(a.found||{}).djs?.length?" · <b>played by "+esc(a.found.djs.join(", "))+"</b>":""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
+        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${(a.found||{}).djs?.length?" · <b>played by "+esc(a.found.djs.join(", "))+"</b>"+((a.found.recs||[]).length>1?" in "+a.found.recs.length+" sets":""):""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
       <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
         <button class="btn sm" onclick="wCopy(${i})">COPY</button>
         <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
@@ -1059,7 +1063,8 @@ async function loadIntake(){
   iRemember();const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
 let iKeep={};
 function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}})}
-let iDJ=new Set();
+let iDJ=new Set(),iOrd="prio";
+function iSetOrd(v){iRemember();iOrd=v;document.querySelectorAll("#i-ord button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
 function iKind(a){const k=(a.found||{}).kinds||[];return k.includes("pocket")?"club":(a.pocket||k.includes("web"))?"web":a.new?"new":"old"}
 function iPass(a,f){if(f==="later"||f==="discard")return a.mark===f;if(a.mark)return false;
   const k=(a.found||{}).kinds||[];
@@ -1087,7 +1092,8 @@ function renderIntake(){
   [...iDJ].forEach(d=>{if(!dc[d])iDJ.delete(d)});
   const djs=Object.entries(dc).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0]));
   $("i-dj").innerHTML=djs.length?`<b>PLAYED BY</b><button class="${iDJ.size?"":"on"}" onclick="iToggleDJ('')">ANY</button>`+djs.map(([d,n])=>`<button class="${iDJ.has(d)?"on":""}" onclick='iToggleDJ(${JSON.stringify(d).replace(/'/g,"&#39;")})'>${esc(d)} ${n}</button>`).join(""):"";
-  const list=iDJ.size?base.filter(a=>((a.found||{}).djs||[]).some(d=>iDJ.has(d))):base;
+  let list=iDJ.size?base.filter(a=>((a.found||{}).djs||[]).some(d=>iDJ.has(d))):base;
+  if(iOrd==="played")list=list.slice().sort((x,y)=>byPlays(x,y)||(x.prio??3)-(y.prio??3));
   const cnt=f=>IT.albums.filter(a=>iPass(a,f)).length;
   const L={all:"TO DO",club:"CLUB",web:"WEB SETS",new:"NEW "+Y,old:"OLDER",later:"LATER",discard:"DISCARD?"};
   $("i-flt").querySelectorAll("button").forEach(b=>b.textContent=`${L[b.dataset.v]} (${cnt(b.dataset.v)})`);
@@ -1103,7 +1109,7 @@ function renderIntake(){
     (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${iKind(a)==="club"&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}" onclick="if(!event.target.closest('button,select'))iSetFocus(${i})">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":""}>
       <div><div style="font-size:22px">${badges(a)}${esc(a.album)}</div>
-        <div class="why">${esc(a.artist)}${(a.found||{}).djs?.length?" · <b>played by "+esc(a.found.djs.join(", "))+"</b>":""}</div>
+        <div class="why">${esc(a.artist)}${(a.found||{}).djs?.length?" · <b>played by "+esc(a.found.djs.join(", "))+"</b>"+((a.found.recs||[]).length>1?" in "+a.found.recs.length+" sets":""):""}</div>
         <div class="why">${a.rel.includes("/")||a.rel.includes("\\")?"in "+esc(a.rel.replace(/[\\/][^\\/]*$/,""))+" · ":""}${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div>
         <div style="margin-top:4px"><button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button>
         <button class="btn sm" onclick="iMark(${i},'later')" title="push back: leaves TO DO">${a.mark==="later"?"UN-LATER":"LATER"}</button>
