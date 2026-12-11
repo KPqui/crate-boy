@@ -1,0 +1,100 @@
+"""
+What KP found with the Track-ID tool (SO808\\OUT): every identified track, which recording it came from,
+what kind of recording that is (pocket = heard in a club himself, web = someone's set online, mine = his own set)
+and which DJs played that night. Read-only; the Track-ID tool's files are never changed.
+"""
+import csv
+import re
+from pathlib import Path
+
+KINDS = {"pocket": "pocket", "web sets": "web", "my sets": "mine"}
+
+# Recording -> DJs lives only on KP's PC (OUT/.crateboy/djs.json, never in this public repo):
+# {"<recording folder name, lower case, without _trackid>": ["DJ", "DJ"]}. Unknown recordings: guessed from the name.
+DJS = {}
+VENUES = r"\b(ohm|tresor|globus|zenner|wormhole|berghain|panorama|bar|club|live|set|dj set|night|first|then)\b"
+
+
+def guess_djs(name):
+    """For a recording not in the table: the name without dates, ids, platforms and venues."""
+    s = re.sub(r"_\d{5,}.*$", "", name)                       # web set: drop "_<id> - <uploader>"
+    s = re.sub(r"\b\d{1,4}[./-]\d{1,2}(?:[./-]\d{2,4})?\.?|\b\d{6}_\d{6}\b|\b\d+(st|nd|rd|th)?\b", " ", s)
+    s = re.sub(VENUES, " ", s, flags=re.I)
+    parts = [re.sub(r"\s+", " ", p).strip(" -_.,;&+") for p in re.split(r",|&|\+|\s-\s|\band\b|\bb2b\b|\bw⁄|\bbb\b", s, flags=re.I)]
+    parts = [p for p in parts if p.lower() not in ("new", "new night", "night", "party", "friends", "")]
+    out = [p.title() if p == p.lower() else p for p in parts if len(p) > 1]
+    return out[:3] or [name]
+
+
+def djs_for(rec, kind, table=None):
+    if kind == "mine":
+        return ["my sets"]
+    k = rec.lower()
+    return (table or DJS).get(k) or guess_djs(rec)
+
+
+def _norm(s):
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", (s or "").lower())).strip()
+
+
+def _base(t):
+    return _norm(re.sub(r"[(\[].*?[)\]]|\s-\s.*$", " ", t or ""))
+
+
+def key(artist, title):
+    a = _norm(re.split(r",|&| feat| ft\.| x | vs", artist or "", flags=re.I)[0])
+    return a + "|" + _base(title)
+
+
+_CACHE = {"sig": None, "idx": {}}
+
+
+def load(out_dir, table=None):
+    """{track key: [{"rec", "kind", "djs", "date"}]} from every tracklist.csv under SO808\\OUT.
+    table: KP's own recording -> DJs list (local file)."""
+    out_dir = Path(out_dir)
+    files = []
+    for sub, kind in KINDS.items():
+        d = out_dir / sub
+        if d.is_dir():
+            for rd in d.iterdir():
+                f = rd / "tracklist.csv"
+                if f.is_file():
+                    files.append((f, kind, rd.name[:-8] if rd.name.endswith("_trackid") else rd.name))
+    sig = (tuple((str(f), f.stat().st_mtime) for f, _, _ in files), repr(sorted((table or {}).items())))
+    if _CACHE["sig"] == sig:
+        return _CACHE["idx"]
+    idx = {}
+    for f, kind, rec in files:
+        djs = djs_for(rec, kind, table)
+        try:
+            with open(f, encoding="utf-8-sig", newline="") as fh:
+                for r in csv.DictReader(fh):
+                    a, t = (r.get("artist") or "").strip(), (r.get("title") or "").strip()
+                    if not a or not t or a.upper() == "ID" or (r.get("status") or "") in ("unknown", "noset"):
+                        continue
+                    hits = idx.setdefault(key(a, t), [])
+                    if not any(h["rec"] == rec for h in hits):
+                        hits.append({"rec": rec, "kind": kind, "djs": djs, "date": f.stat().st_mtime})
+        except OSError:
+            continue
+    _CACHE.update(sig=sig, idx=idx)
+    return idx
+
+
+def found_for(tracks, idx):
+    """tracks: [(artist, title)] -> {"kinds": [...], "djs": [...], "recs": [...], "n": tracks found} or None."""
+    kinds, djs, recs, n = [], [], [], 0
+    for a, t in tracks:
+        hits = idx.get(key(a, t))
+        if not hits:
+            continue
+        n += 1
+        for h in hits:
+            for x, lst in ((h["kind"], kinds), (h["rec"], recs)):
+                if x not in lst:
+                    lst.append(x)
+            for d in h["djs"]:
+                if d not in djs:
+                    djs.append(d)
+    return {"kinds": kinds, "djs": djs, "recs": recs, "n": n} if n else None

@@ -98,7 +98,14 @@ def scan(drop):
             continue
         files = sorted(f for f in d.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO
                        and all(DISC.match(p.name) for p in f.relative_to(d).parents if str(p) != "."))
-        tags = [read_tags(f) for f in files[:12]]
+        tags = [read_tags(f) for f in files[:40]]
+        try:                                   # when it came into NEW MUSIC (folder created) and how old the files are
+            st = d.stat()
+            created = min(st.st_ctime, st.st_mtime) if hasattr(st, "st_ctime") else st.st_mtime
+            ft = sorted(f.stat().st_mtime for f in files)
+            fdate = ft[len(ft) // 2] if ft else created
+        except OSError:
+            created = fdate = 0
         first = lambda k: collections.Counter(t[k] for t in tags if t.get(k)).most_common(1)[0][0] \
             if any(t.get(k) for t in tags) else ""
         a = {"folder": d.name, "rel": str(d.relative_to(drop)), "path": str(d), "files": len(files),
@@ -108,7 +115,10 @@ def scan(drop):
                  or re.match(r"(?i)^\W*(va|v\.a\.?|various)\b", d.name) else
                  first("artist") or d.name.split(" - ")[0]),
              "album": first("album") or d.name, "file_genre": first("genre"),
-             "size_mb": round(sum(f.stat().st_size for f in files) / 1e6)}
+             "size_mb": round(sum(f.stat().st_size for f in files) / 1e6),
+             "tracks": [(t.get("artist") or t.get("albumartist") or "", t.get("title") or "") for t in tags if t.get("title")],
+             "added": time.strftime("%Y-%m-%d", time.localtime(created)) if created else "",
+             "filedate": time.strftime("%Y-%m-%d", time.localtime(fdate)) if fdate else ""}
         _SCAN_CACHE[sig] = a
         albums.append(a)
     return albums
@@ -119,11 +129,14 @@ def learn(lib, mp3_root):
     """From the Rekordbox collection: genre word -> genre folder it usually lives in, artist -> genres and folder.
     Uses only the collection export already on this PC."""
     word_folder = collections.defaultdict(collections.Counter)
+    any_folder = collections.defaultdict(collections.Counter)      # every genre word -> folders it shows up in
+    folder_love = collections.Counter()                            # 4-5 star tracks per folder = how close to KP
+    folder_n = collections.Counter()
     artist = collections.defaultdict(lambda: {"genre": collections.Counter(), "folder": collections.Counter()})
     words = collections.Counter()
     root = str(mp3_root or "").replace("\\", "/").rstrip("/").lower()
     if lib is None:
-        return {"word_folder": {}, "artist": {}, "words": [], "all_words": []}
+        return {"word_folder": {}, "artist": {}, "words": [], "all_words": [], "groups": []}
     for t in lib.tracks:
         loc = urllib.parse.unquote(t.get("Location") or "").replace("file://localhost/", "").replace("\\", "/")
         folder = ""
@@ -134,6 +147,15 @@ def learn(lib, mp3_root):
             words[g] += 1
         if gs and folder:
             word_folder[gs[0]][folder] += 1
+        if folder:
+            folder_n[folder] += 1
+            for g in gs:
+                any_folder[g][folder] += 1
+            try:
+                if int(t.get("Rating") or 0) >= 204:
+                    folder_love[folder] += 1
+            except ValueError:
+                pass
         a = _norm(t.get("Artist"))
         if a:
             if gs:
@@ -150,12 +172,24 @@ def learn(lib, mp3_root):
                            "gshare": (v["genre"].most_common(1)[0][1] / sum(v["genre"].values())) if v["genre"] else 0}
                        for a, v in artist.items()},
             "words": [w for w, n in words.most_common(60) if n >= 5],
-            "all_words": [w for w, n in words.items() if n >= 2]}
+            "all_words": [w for w, n in words.items() if n >= 2],
+            "groups": _groups(words, any_folder, folder_love, folder_n)}
+
+
+def _groups(words, any_folder, love, n):
+    """Genre buttons grouped by the folder they mostly live in; folders with the most 4-5 star tracks first."""
+    home = collections.defaultdict(list)
+    for w, c in words.most_common():
+        if c < 5 or w not in any_folder or not re.search(r"[A-Za-z]{2}", w):
+            continue
+        home[any_folder[w].most_common(1)[0][0]].append(w)
+    order = sorted(home, key=lambda f: (-love[f], -n[f]))
+    return [{"folder": f, "love": love[f], "n": n[f], "words": home[f][:14]} for f in order]
 
 
 def suggest(album, learned, folders):
     """A starting point only. KP confirms or changes it before anything is filed.
-    His own history is used only when that artist clearly lives in one genre folder (Batu doesn't: 4 folders)."""
+    His own history is used only when that artist clearly lives in one genre folder."""
     genre, folder, why = "", "", ""
     if _norm(album["artist"]) in ("va", "v a", "various", "various artists", "compilation"):
         return {"genre": "", "folder": "", "why": "compilation: no guess, look it up or listen"}
@@ -218,9 +252,9 @@ def clean(s):
 
 
 def _from_filename(stem, artist):
-    """'08-aleksi_perala-fi3ac2384080-37fe9976' / '03 Artist - Title' -> title (best effort)."""
+    """'08-artist_name-track_title' / '03 Artist - Title' -> title (best effort)."""
     x = re.sub(r"^\s*\d{1,3}\s*[-._)]*\s*", "", stem)
-    under = " " not in x and ("_" in x or "-" in x)          # scene style: 02-batu-groundwork
+    under = " " not in x and ("_" in x or "-" in x)          # scene style: 02-artist-title
     x = x.replace("_", " ")
     parts = [p.strip() for p in re.split(r"\s+-\s+|--|(?<=\w)-(?=\w)" if under else r"\s+-\s+", x) if p.strip()]
     na = _norm(artist)
