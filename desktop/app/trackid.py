@@ -12,16 +12,18 @@ KINDS = {"pocket": "pocket", "web sets": "web", "my sets": "mine"}
 # Recording -> DJs lives only on KP's PC (OUT/.crateboy/djs.json, never in this public repo):
 # {"<recording folder name, lower case, without _trackid>": ["DJ", "DJ"]}. Unknown recordings: guessed from the name.
 DJS = {}
-VENUES = r"\b(ohm|tresor|globus|zenner|wormhole|berghain|panorama|bar|club|live|set|dj set|night|first|then)\b"
+VENUES = r"\b(bar|club|live|set|dj set|night|first|then|ra|essential mix|in session|podcast|mix)\b"
+NOT_DJ = re.compile(r"(?i)festival|radio|stage|tapes|podcast|session|birthday|vol\b|year|presents|records|^\W*$")
 
 
 def guess_djs(name):
     """For a recording not in the table: the name without dates, ids, platforms and venues."""
     s = re.sub(r"_\d{5,}.*$", "", name)                       # web set: drop "_<id> - <uploader>"
+    s = re.sub(r"@[^,;&+-]*|\bat\b.*$|\(.*?\)|[;⁄/]", " ", s)    # "@ venue", "at Festival", "(NYC)"
     s = re.sub(r"\b\d{1,4}[./-]\d{1,2}(?:[./-]\d{2,4})?\.?|\b\d{6}_\d{6}\b|\b\d+(st|nd|rd|th)?\b", " ", s)
     s = re.sub(VENUES, " ", s, flags=re.I)
     parts = [re.sub(r"\s+", " ", p).strip(" -_.,;&+") for p in re.split(r",|&|\+|\s-\s|\band\b|\bb2b\b|\bw⁄|\bbb\b", s, flags=re.I)]
-    parts = [p for p in parts if p.lower() not in ("new", "new night", "night", "party", "friends", "")]
+    parts = [p for p in parts if p.lower() not in ("new", "new night", "night", "party", "friends", "") and not NOT_DJ.search(p)]
     out = [p.title() if p == p.lower() else p for p in parts if len(p) > 1]
     return out[:3] or [name]
 
