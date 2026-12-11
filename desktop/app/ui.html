@@ -1128,7 +1128,7 @@ function renderIntake(){
   $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
   $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
     (J.done?.length?`✓ filed: ${J.done.map(esc).join(", ")}<br>`:"")+(J.errors?.length?`✗ stopped, original untouched: ${J.errors.map(esc).join("<br>")}`:"");
-  $("i-log").innerHTML=(IT.log||[]).map((e,k)=>`<div>${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")||`<span class="muted">nothing yet</span>`;
+  $("i-log").innerHTML=(IT.log||[]).map((e,k)=>`<div>${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="api('/api/intake/show',{t:IT.log[${k}].t})" title="opens the MP3 album in Explorer: drag it onto Collection in Rekordbox">SHOW MP3</button> <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")||`<span class="muted">nothing yet</span>`;
   clearTimeout(iTimer);if(J.busy&&view==="intake")iTimer=setTimeout(loadIntake,1500)}
 /* ---- listen: jump through spots of every track (like clicking around in Rekordbox / VLC) */
 const SPOTS=[0.08,0.25,0.4,0.55,0.7,0.85];let IP={tracks:[],t:0,i:-1,tour:false,tt:null,spot:-1};

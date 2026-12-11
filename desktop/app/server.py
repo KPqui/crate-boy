@@ -1457,6 +1457,14 @@ class H(BaseHTTPRequestHandler):
                     E.save_json(WEB_GENRES, web)
                 log("intake web lookup", r.get("source") or r.get("note"))
                 return self.send(r)
+            if u.path == "/api/intake/show":
+                # open Explorer on the filed MP3 album, so it can be dragged into Rekordbox
+                ent = next((e for e in intake_log() if e.get("t") == d.get("t") and e.get("mp3")), None)
+                if not ent or not Path(ent["mp3"]).exists():
+                    return self.send({"error": "Folder not found"}, 404)
+                if os.name == "nt":
+                    subprocess.Popen(["explorer", "/select,", str(Path(ent["mp3"]))])
+                return self.send({"ok": True})
             if u.path == "/api/intake/undo":
                 if INTAKE["busy"]:
                     return self.send({"error": "Wait until the running intake is finished."}, 400)

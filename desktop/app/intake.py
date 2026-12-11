@@ -234,7 +234,7 @@ def folder_for(genre, learned, folders):
     first = (genre or "").split(",")[0].strip()
     toks = _tokens(first)
     if toks:
-        fam = [f for f in folders if toks[0] in _tokens(f)]
+        fam = [f for f in folders if _tokens(f)[:1] == toks[:1]]   # folders that START with the family word
         if len(fam) > 1:
             want = collections.Counter()
             for i, t in enumerate(toks[1:]):
@@ -246,6 +246,9 @@ def folder_for(genre, learned, folders):
             best = max(fam, key=lambda f: score[f])
             if score[best] > 0:
                 return best
+            plain = learned["word_folder"].get(toks[0].capitalize(), "") or learned["word_folder"].get(toks[0], "")
+            if plain in fam:                    # no descriptor fits: where plain "Techno" lives (KP: bouncy techno)
+                return plain
     f = learned["word_folder"].get(first, "")
     if f in folders:
         return f
