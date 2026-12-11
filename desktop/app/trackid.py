@@ -101,7 +101,16 @@ def load(out_dir, table=None):
             with open(f, encoding="utf-8-sig", newline="") as fh:
                 for r in csv.DictReader(fh):
                     a, t = (r.get("artist") or "").strip(), (r.get("title") or "").strip()
-                    if not a or not t or a.upper() == "ID" or (r.get("status") or "") in ("unknown", "noset"):
+                    st = (r.get("status") or "").strip()
+                    try:
+                        hits = int(float(r.get("hits") or 0))
+                    except ValueError:
+                        hits = 0
+                    if not a or not t or a.upper() == "ID" or st in ("unknown", "noset"):
+                        continue
+                    # single Shazam hits ("check" with 1 hit, "odd") are often phantoms that show up in many
+                    # nights (an old trance hit in every set): only sure IDs count as "played by".
+                    if not (st in ("locked", "list") or (st == "check" and hits >= 2)):
                         continue
                     hits = idx.setdefault(key(a, t), [])
                     if not any(h["rec"] == rec for h in hits):
