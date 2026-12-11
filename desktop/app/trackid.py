@@ -19,6 +19,7 @@ NOT_DJ = re.compile(r"(?i)festival|radio|stage|tapes|podcast|session|birthday|vo
 def guess_djs(name):
     """For a recording not in the table: the name without dates, ids, platforms and venues."""
     s = re.sub(r"_\d{5,}.*$", "", name)                       # web set: drop "_<id> - <uploader>"
+    s = re.sub(r"_\d{6}_\d{6}$", "", s).replace("_", " ")      # recorder stamp 260322_220450
     s = re.sub(r"@[^,;&+-]*|\bat\b.*$|\(.*?\)|[;⁄/]", " ", s)    # "@ venue", "at Festival", "(NYC)"
     s = re.sub(r"\b\d{1,4}[./-]\d{1,2}(?:[./-]\d{2,4})?\.?|\b\d{6}_\d{6}\b|\b\d+(st|nd|rd|th)?\b", " ", s)
     s = re.sub(VENUES, " ", s, flags=re.I)
@@ -28,11 +29,38 @@ def guess_djs(name):
     return out[:3] or [name]
 
 
+def _dkey(n):
+    """'Yushh' / 'yush' / 'YUSHH' -> 'yush' (lower case, letters only, doubled letters once)."""
+    return re.sub(r"(.)\1+", r"\1", re.sub(r"[^a-z0-9]+", "", (n or "").lower()))
+
+
+def canonical(names, known):
+    """Map spelling variants and 'Name + venue' guesses onto the names KP's list already uses."""
+    by_key = {_dkey(k): k for k in known}
+    out = []
+    for n in names:
+        k = _dkey(n)
+        hit = by_key.get(k)
+        if not hit:                                   # 'Yushh Ohm' -> 'Yushh', 'Skee Mask Essential' -> 'Skee Mask'
+            words = re.sub(r"[^a-z0-9 ]+", " ", n.lower().replace("_", " ")).split()
+            for j in range(len(words) - 1, 0, -1):
+                hit = by_key.get(_dkey("".join(words[:j])))
+                if hit:
+                    break
+        n = hit or n
+        if n not in out:
+            out.append(n)
+    return out
+
+
 def djs_for(rec, kind, table=None):
     if kind == "mine":
         return ["my sets"]
-    k = rec.lower()
-    return (table or DJS).get(k) or guess_djs(rec)
+    t = table or DJS
+    if rec.lower() in t:
+        return t[rec.lower()]
+    known = {d for v in t.values() for d in v}
+    return canonical(guess_djs(rec), known)
 
 
 def _norm(s):
