@@ -173,16 +173,19 @@ def learn(lib, mp3_root):
                        for a, v in artist.items()},
             "words": [w for w, n in words.most_common(60) if n >= 5],
             "all_words": [w for w, n in words.items() if n >= 2],
-            "groups": _groups(words, any_folder, folder_love, folder_n)}
+            "groups": _groups(words, any_folder, folder_love, folder_n, word_folder)}
 
 
-def _groups(words, any_folder, love, n):
-    """Genre buttons grouped by the folder they mostly live in; folders with the most 4-5 star tracks first."""
+def _groups(words, any_folder, love, n, main_folder=None):
+    """Genre buttons grouped by the folder they'd be filed in; folders with the most 4-5 star tracks first."""
     home = collections.defaultdict(list)
+    folders = list(n)
+    learned = {"word_folder": {w: c.most_common(1)[0][0] for w, c in (main_folder or {}).items()}}
     for w, c in words.most_common():
         if c < 5 or w not in any_folder or not re.search(r"[A-Za-z]{2}", w):
             continue
-        home[any_folder[w].most_common(1)[0][0]].append(w)
+        f = folder_for(w, learned, folders) or any_folder[w].most_common(1)[0][0]
+        home[f].append(w)
     order = sorted(home, key=lambda f: (-love[f], -n[f]))
     return [{"folder": f, "love": love[f], "n": n[f], "words": home[f][:14]} for f in order]
 
@@ -212,11 +215,44 @@ def suggest(album, learned, folders):
     return {"genre": genre, "folder": folder if folder in folders else "", "why": why}
 
 
+# descriptor words that mean the same mood as words in folder names (generic, no folder names here)
+SYN = {"acid": ["bouncy", "driving"], "playful": ["bouncy", "light"], "fun": ["bouncy", "light"], "groovy": ["bouncy"],
+       "housey": ["bouncy", "warm"], "soft": ["light", "warm"], "meditative": ["ambient", "deep", "spacious"],
+       "atmospheric": ["ambient", "spacious"], "dark": ["deep"], "harsh": ["hard", "rough"], "agressive": ["angry", "hard"],
+       "aggressive": ["angry", "hard"], "distorted": ["rough"], "dub": ["deep"], "minimal": ["minimal"]}
+
+
+def _tokens(s):
+    return [t for t in re.split(r"[^a-z0-9&]+", (s or "").lower()) if t]
+
+
 def folder_for(genre, learned, folders):
+    """Main genre -> genre folder.
+    1. A family word that several folders share ("Techno ..."): the folder whose own name matches the descriptors
+       (acid/bouncy/driving -> the bouncy one, hypnotic/deep -> the deep one, industrial/hard -> the hard one).
+    2. Otherwise where KP's tracks with this main genre live, then a plain name match."""
     first = (genre or "").split(",")[0].strip()
+    toks = _tokens(first)
+    if toks:
+        fam = [f for f in folders if toks[0] in _tokens(f)]
+        if len(fam) > 1:
+            want = collections.Counter()
+            for i, t in enumerate(toks[1:]):
+                w = 1.0 / (1 + 0.3 * i)                 # first descriptor counts most ("acid/meditative" -> acid)
+                want[t] += w
+                for x in SYN.get(t, []):
+                    want[x] += w * 0.9
+            score = {f: sum(want[t] for t in _tokens(f)) for f in fam}
+            best = max(fam, key=lambda f: score[f])
+            if score[best] > 0:
+                return best
     f = learned["word_folder"].get(first, "")
     if f in folders:
         return f
+    if toks and len(toks) > 1:                  # "House Acid": the one folder that carries the family word
+        fam = [f for f in folders if toks[0] in _tokens(f)]
+        if len(fam) == 1:
+            return fam[0]
     nf = _norm(first)
     for f in folders:                      # "Soft Breaks" -> "Soft Breaks"; "Dub" -> "Dub, Soft Bass, Reggae"
         if nf and nf in [_norm(x) for x in f.split(",")]:

@@ -1126,6 +1126,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/api/intake":
                 return self.send(intake_state())
+            if u.path == "/api/intake/folderfor":
+                st = intake_paths()
+                folders = I.genre_folders(st.get("flac"), st.get("mp3"))
+                return self.send({"folder": I.folder_for(q.get("g", ""), I.learn(library(), st.get("mp3")), folders)})
             if u.path == "/api/intake/tracks":
                 d = in_drop(q.get("path", ""))
                 if d is None or not d.is_dir():
