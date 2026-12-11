@@ -506,7 +506,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <span class="muted" style="font-size:16px">Copies FLAC + makes 320 kbps MP3, checks every file, ticks the album off your dig list.</span>
         </div>
         <div id="i-prev" class="box" style="display:none;margin-top:10px"></div>
-        <h3>FILED (UNDO PUTS IT BACK EXACTLY)</h3>
+        <h3>FILED: NOW INTO REKORDBOX</h3>
         <div class="ilog" id="i-log"></div>
       </div>
 
@@ -1130,7 +1130,15 @@ function renderIntake(){
   $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
   $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
     (J.done?.length?`✓ filed: ${J.done.map(esc).join(", ")}<br>`:"")+(J.errors?.length?`✗ stopped, original untouched: ${J.errors.map(esc).join("<br>")}`:"");
-  $("i-log").innerHTML=(IT.log||[]).map((e,k)=>`<div>${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="api('/api/intake/show',{t:IT.log[${k}].t})" title="opens the MP3 album in Explorer: drag it onto Collection in Rekordbox">SHOW MP3</button> <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")||`<span class="muted">nothing yet</span>`;
+  const todo=(IT.log||[]).map((e,k)=>[e,k]).filter(([e])=>!e.rb),done=(IT.log||[]).map((e,k)=>[e,k]).filter(([e])=>e.rb);
+  const byF={};todo.forEach(([e])=>(byF[e.folder]=byF[e.folder]||[]).push(e.t));
+  $("i-log").innerHTML=(todo.length?`<div style="margin-bottom:6px"><b>${todo.length} still to bring into Rekordbox</b> <button class="btn sm" onclick="iInRb(null)" title="tick them all off: only this list changes">ALL IN REKORDBOX ✓</button></div>`+
+      `<div class="box" style="margin-bottom:8px"><b>GENRE FOLDERS TO DRAG IN</b> <span class="muted">(drag the whole folder onto its playlist, skip duplicates)</span>`+
+      Object.entries(byF).sort((x,y)=>x[0].localeCompare(y[0])).map(([f,ts])=>`<div style="margin-top:4px">📁 <b>${esc(f)}</b> · ${ts.length} new album(s) <button class="btn sm" onclick='iShowFolder(${JSON.stringify(f).replace(/'/g,"&#39;")})'>OPEN FOLDER</button> <button class="btn sm" onclick='iInRbTs(${JSON.stringify(ts).replace(/'/g,"&#39;")})'>FOLDER DONE ✓</button></div>`).join("")+`</div>`
+    :`<div class="muted" style="margin-bottom:6px">Nothing waiting for Rekordbox.</div>`)+
+    todo.map(([e,k])=>`<div id="i-l${k}">${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iShow(${k})" title="opens the MP3 album in Explorer: drag it onto Collection in Rekordbox">SHOW MP3</button> <button class="btn sm" onclick="iInRb(${k})" title="it's in Rekordbox now: scratch it off this list">IN REKORDBOX ✓</button> <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")+
+    (done.length?`<details style="margin-top:8px"><summary style="cursor:pointer" class="muted">${done.length} recently ticked off (in Rekordbox)</summary>`+
+      done.map(([e,k])=>`<div class="muted">✓ ${esc(e.rb)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} <button class="btn sm" onclick="iShow(${k})">SHOW MP3</button> <button class="btn sm" onclick="iInRb(${k},false)" title="put it back on the to-do list">NOT YET</button></div>`).join("")+`</details>`:"");
   clearTimeout(iTimer);if(J.busy&&view==="intake")iTimer=setTimeout(loadIntake,1500)}
 /* ---- listen: jump through spots of every track (like clicking around in Rekordbox / VLC) */
 const SPOTS=[0.08,0.25,0.4,0.55,0.7,0.85];let IP={tracks:[],t:0,i:-1,tour:false,tt:null,spot:-1};
@@ -1183,6 +1191,13 @@ function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if
 let iAF={};function iAutoFolder(i){clearTimeout(iAF[i]);iAF[i]=setTimeout(async()=>{const g=$("i-g"+i)?.value||"";if(!g.trim())return;
   const r=await fetch("/api/intake/folderfor?g="+encodeURIComponent(g)).then(x=>x.json()).catch(()=>({}));
   const f=r.folder||iFolderFor(g);if(f&&$("i-f"+i))$("i-f"+i).value=f},250)}
+async function iShow(k){await api('/api/intake/show',{t:IT.log[k].t});
+  const r=$("i-l"+k);if(r){r.classList.add("focus");r.querySelectorAll("button")[1]?.classList.add("dark")}
+  toast("Imported into Rekordbox? Then click IN REKORDBOX ✓ to scratch it off",6000)}
+async function iShowFolder(f){const r=await api("/api/intake/showfolder",{folder:f}).catch(()=>null);if(r)toast("Drag it onto its playlist in Rekordbox, then click FOLDER DONE ✓",6000)}
+function iInRbTs(ts){return iInRb(null,true,ts)}
+async function iInRb(k,on=true,only){const ts=only||(k===null?(IT.log||[]).filter(e=>!e.rb).map(e=>e.t):[IT.log[k].t]);iRemember();
+  IT=await api("/api/intake/inrb",{ts,on});beep(SFX.tick);toast(on?`Scratched off: ${ts.length} album(s)`:"Back on the list");renderIntake()}
 function iItems(){iRemember();const tidy=$("i-tidy").checked;   // every ticked album, also ones in other views / pages
   return IT.albums.filter(a=>!a.queued&&iKeep[a.path]?.c).map(a=>({path:a.path,genre:(iKeep[a.path].g||"").trim(),folder:iKeep[a.path].f||"",tidy,album:a.album}))}
 async function iMark(i,m){const a=IT._shown[i];iRemember();

@@ -891,10 +891,22 @@ def intake_log():
     return [json.loads(x) for x in INTAKE_LOG.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
+INTAKE_RB = DATA / "intake_in_rekordbox.json"  # {log time: date} filed albums KP ticked off as imported into Rekordbox
+
+
+def filed_log():
+    """Every filed album not yet ticked off as in Rekordbox, plus the last 15 that were (newest first)."""
+    rb = E.load_json(INTAKE_RB, {})
+    ents = intake_log()[::-1]
+    for e in ents:
+        e["rb"] = rb.get(e.get("t"), "")
+    return [e for e in ents if not e["rb"]] + [e for e in ents if e["rb"]][:15]
+
+
 def intake_state():
     st = intake_paths()
     out = {"has_discogs": bool(settings().get("discogs_token")), "paths": st, "job": {k: INTAKE[k] for k in ("busy", "now", "step", "done", "errors")},
-           "queue": len(INTAKE["queue"]), "log": intake_log()[-25:][::-1], "albums": [], "folders": [], "words": []}
+           "queue": len(INTAKE["queue"]), "log": filed_log(), "albums": [], "folders": [], "words": []}
     if not (st.get("drop") and st.get("flac") and st.get("mp3")):
         return out
     folders = I.genre_folders(st["flac"], st["mp3"])
@@ -1465,6 +1477,25 @@ class H(BaseHTTPRequestHandler):
                 if os.name == "nt":
                     subprocess.Popen(["explorer", "/select,", str(Path(ent["mp3"]))])
                 return self.send({"ok": True})
+            if u.path == "/api/intake/showfolder":
+                # open the MP3 genre folder itself (to drag the whole folder onto its playlist in Rekordbox)
+                root = intake_paths().get("mp3") or ""
+                f = Path(root) / str(d.get("folder") or "")
+                if not root or not d.get("folder") or "/" in d["folder"] or "\\" in d["folder"] or ".." in d["folder"] or not f.is_dir():
+                    return self.send({"error": "Folder not found"}, 404)
+                if os.name == "nt":
+                    subprocess.Popen(["explorer", str(f)])
+                return self.send({"ok": True})
+            if u.path == "/api/intake/inrb":
+                # tick filed albums off as imported into Rekordbox (or take the tick back); only this list changes
+                rb = E.load_json(INTAKE_RB, {})
+                for t in d.get("ts") or []:
+                    if d.get("on", True):
+                        rb[t] = time.strftime("%Y-%m-%d")
+                    else:
+                        rb.pop(t, None)
+                E.save_json(INTAKE_RB, rb)
+                return self.send(intake_state())
             if u.path == "/api/intake/undo":
                 if INTAKE["busy"]:
                     return self.send({"error": "Wait until the running intake is finished."}, 400)
