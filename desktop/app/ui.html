@@ -1061,8 +1061,10 @@ let IT=null,iFocus=-1,iTimer=null,iLimit=60,iF="all";
 function iSetF(v){iRemember();iF=v;document.querySelectorAll("#i-flt button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
 async function loadIntake(){
   iRemember();const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
-let iKeep={};
-function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}})}
+let iKeep=(()=>{try{return JSON.parse(localStorage.cbIKeep||"{}")}catch(e){return{}}})();   // ticks + genres survive filters, MORE and restarts
+function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}});
+  if(IT?.albums){const live=new Set(IT.albums.map(a=>a.path));for(const k in iKeep)if(!live.has(k))delete iKeep[k]}
+  try{localStorage.cbIKeep=JSON.stringify(iKeep)}catch(e){}}
 let iDJ=new Set(),iOrd="prio";
 function iSetOrd(v){iRemember();iOrd=v;document.querySelectorAll("#i-ord button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
 function iKind(a){const k=(a.found||{}).kinds||[];return k.includes("pocket")?"club":(a.pocket||k.includes("web"))?"web":a.new?"new":"old"}
@@ -1181,7 +1183,8 @@ function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if
 let iAF={};function iAutoFolder(i){clearTimeout(iAF[i]);iAF[i]=setTimeout(async()=>{const g=$("i-g"+i)?.value||"";if(!g.trim())return;
   const r=await fetch("/api/intake/folderfor?g="+encodeURIComponent(g)).then(x=>x.json()).catch(()=>({}));
   const f=r.folder||iFolderFor(g);if(f&&$("i-f"+i))$("i-f"+i).value=f},250)}
-function iItems(){const tidy=$("i-tidy").checked;return (IT._shown||[]).map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value,tidy}))}
+function iItems(){iRemember();const tidy=$("i-tidy").checked;   // every ticked album, also ones in other views / pages
+  return IT.albums.filter(a=>!a.queued&&iKeep[a.path]?.c).map(a=>({path:a.path,genre:(iKeep[a.path].g||"").trim(),folder:iKeep[a.path].f||"",tidy,album:a.album}))}
 async function iMark(i,m){const a=IT._shown[i];iRemember();
   IT=await api("/api/intake/mark",{paths:[a.path],mark:a.mark===m?"":m});beep(SFX.tick);
   toast(a.mark===m?"Back in TO DO":m==="later"?"Pushed back: now under LATER":"Moved to DISCARD? (only a mark, nothing deleted)");renderIntake()}
@@ -1189,10 +1192,11 @@ async function iSaveDiscogs(){const r=await api("/api/intake/discogs",{token:$("
   $("i-dt-s").textContent=r.has_token?"saved ✓":"removed";toast(r.has_token?"Discogs token saved (stays on this PC)":"Discogs token removed")}
 async function iSavePaths(){iRemember();IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
 async function iPreview(){const items=iItems();if(!items.length)return toast("Tick at least one album");
-  if(items.some(x=>!x.genre||!x.folder))return toast("Every ticked album needs a genre and a folder");
+  const miss=items.filter(x=>!x.genre||!x.folder);
+  if(miss.length)return toast(`${miss.length} ticked album(s) still need a genre and a folder: ${miss.slice(0,3).map(x=>x.album).join(", ")}`,6000);
   const pl=await api("/api/intake/plan",{items});
   $("i-prev").style.display="block";
-  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:8px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}`+
+  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO · ${pl.length} ALBUM(S)</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:8px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}`+
     (p.tidy?(p.renames.length?`<details><summary style="cursor:pointer">${p.renames.length} file name(s) tidied${p.changes.length?" · "+p.changes.length+" tag fix(es)":""}</summary>`+
       p.renames.map(r=>`<div class="why">${esc(r[0])}<br>&nbsp;→ <b>${esc(r[1])}</b></div>`).join("")+p.changes.map(c=>`<div class="why">${esc(c)}</div>`).join("")+`</details>`:
       `<div class="why">names already tidy</div>`):`<div class="why">keeping original names and tags</div>`)+`</div>`).join("")+
