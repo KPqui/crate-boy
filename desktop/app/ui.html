@@ -1178,7 +1178,9 @@ function iChip(w){const i=iFocus>=0?iFocus:IT._shown.findIndex((a,k)=>!a.queued)
   const cur=el.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.includes(w))cur.push(w);el.value=cur.join(", ");iAutoFolder(i);$("i-c"+i).checked=true;beep(SFX.tick)}
 function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if(!first)return"";
   const F=IT.folders||[];return F.find(f=>f.toLowerCase().split(",").map(x=>x.trim()).includes(first))||F.find(f=>f.toLowerCase().includes(first))||""}
-function iAutoFolder(i){const f=iFolderFor($("i-g"+i).value);if(f)$("i-f"+i).value=f}
+let iAF={};function iAutoFolder(i){clearTimeout(iAF[i]);iAF[i]=setTimeout(async()=>{const g=$("i-g"+i)?.value||"";if(!g.trim())return;
+  const r=await fetch("/api/intake/folderfor?g="+encodeURIComponent(g)).then(x=>x.json()).catch(()=>({}));
+  const f=r.folder||iFolderFor(g);if(f&&$("i-f"+i))$("i-f"+i).value=f},250)}
 function iItems(){const tidy=$("i-tidy").checked;return (IT._shown||[]).map((a,i)=>({a,i})).filter(x=>$("i-c"+x.i)?.checked).map(x=>({path:x.a.path,genre:$("i-g"+x.i).value.trim(),folder:$("i-f"+x.i).value,tidy}))}
 async function iMark(i,m){const a=IT._shown[i];iRemember();
   IT=await api("/api/intake/mark",{paths:[a.path],mark:a.mark===m?"":m});beep(SFX.tick);
