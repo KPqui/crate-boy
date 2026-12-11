@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -894,19 +895,41 @@ def intake_log():
 INTAKE_RB = DATA / "intake_in_rekordbox.json"  # {log time: date} filed albums KP ticked off as imported into Rekordbox
 
 
+_CF = {}
+
+
+def collection_folders():
+    """{mp3 folder (lowercase, /): number of tracks in the newest collection export} - stays on this PC."""
+    lib = library()
+    if lib is None:
+        return None
+    if _CF.get("k") != (str(lib.path), lib.mtime):
+        n = {}
+        for t in lib.tracks:
+            loc = urllib.parse.unquote(t.get("Location") or "").replace("file://localhost/", "").replace("\\", "/")
+            d = loc.rsplit("/", 1)[0].lower()
+            n[d] = n.get(d, 0) + 1
+        _CF.update(k=(str(lib.path), lib.mtime), n=n, name=lib.path.name,
+                   date=time.strftime("%Y-%m-%d %H:%M", time.localtime(lib.mtime)))
+    return _CF["n"]
+
+
 def filed_log():
     """Every filed album not yet ticked off as in Rekordbox, plus the last 15 that were (newest first)."""
     rb = E.load_json(INTAKE_RB, {})
     ents = intake_log()[::-1]
+    locs = collection_folders()
     for e in ents:
         e["rb"] = rb.get(e.get("t"), "")
+        if locs is not None:                   # how many of its MP3s the newest collection export in IN already has
+            e["inxml"] = locs.get(str(e.get("mp3") or "").replace("\\", "/").rstrip("/").lower(), 0)
     return [e for e in ents if not e["rb"]] + [e for e in ents if e["rb"]][:15]
 
 
 def intake_state():
     st = intake_paths()
     out = {"has_discogs": bool(settings().get("discogs_token")), "paths": st, "job": {k: INTAKE[k] for k in ("busy", "now", "step", "done", "errors")},
-           "queue": len(INTAKE["queue"]), "log": filed_log(), "albums": [], "folders": [], "words": []}
+           "queue": len(INTAKE["queue"]), "log": filed_log(), "export": {k: _CF.get(k) for k in ("name", "date")}, "albums": [], "folders": [], "words": []}
     if not (st.get("drop") and st.get("flac") and st.get("mp3")):
         return out
     folders = I.genre_folders(st["flac"], st["mp3"])
