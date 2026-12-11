@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "1.6";
+const APP_VERSION = "1.7";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -229,8 +229,78 @@ async function tpSend(){
   await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
     tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc } });
   try { const arts = load("cb-artists") || []; if (artist && !arts.includes(artist)){ arts.unshift(artist); save("cb-artists", arts.slice(0, 200)); } } catch(e){}
-  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll();
+  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); if (PL.set) plTick(true);
 }
+
+/* ------------------------------------------------------------ set player: listen back to a set and rate along
+   The audio file is opened from the phone itself (never uploaded). Tracklists of KP's own sets come from the
+   private repo (tracklists.json, written by Crate Boy on the PC from the Track-ID tool). */
+const PL = { sets: load("cb-tracklists") || [], set: null, cur: -1, url: null, file: "" };
+async function plLoadSets(){
+  if (!S.cfg) return;
+  try {
+    const r = await gh("/contents/tracklists.json");
+    if (!r.ok){ if (r.status === 404) $("#pl-hint").textContent = "No tracklists yet: they appear once Crate Boy on the PC has run the Track-ID tool on a set."; return; }
+    const j = await r.json();
+    const txt = new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
+    PL.sets = JSON.parse(txt).sets || []; save("cb-tracklists", PL.sets);
+  } catch(e){}
+  plRenderSets();
+}
+function plRenderSets(){
+  const v = $("#pl-set").value || localStorage.getItem("cb-pl-set") || "";
+  $("#pl-set").innerHTML = '<option value="">tracklist…</option>' + PL.sets.map(s => `<option ${s.name === v ? "selected" : ""}>${esc(s.name)}</option>`).join("");
+  if (v) plPick(v, true);
+}
+function plNorm(s){ return String(s || "").toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, " ").trim(); }
+function plGuess(fileName){        // tracklist whose name looks most like the audio file name
+  const f = new Set(plNorm(fileName).split(" ").filter(w => w.length > 1));
+  let best = null, bs = 0;
+  for (const s of PL.sets){ const w = plNorm(s.name).split(" ").filter(x => x.length > 1); const sc = w.filter(x => f.has(x)).length / Math.max(1, w.length); if (sc > bs){ bs = sc; best = s; } }
+  return bs >= 0.5 ? best : null;
+}
+function plPick(name, quiet){
+  PL.set = PL.sets.find(s => s.name === name) || null; PL.cur = -1;
+  localStorage.setItem("cb-pl-set", name || ""); $("#pl-set").value = name || "";
+  plRenderTl(); plTick(true); if (!quiet && PL.set) toast(PL.set.tracks.length + " tracks");
+}
+function plRenderTl(){
+  const T = PL.set ? PL.set.tracks : [];
+  $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur ? "on" : i < PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span></div>`).join("");
+}
+function plSeek(i){ const A = $("#pl-audio"), t = PL.set && PL.set.tracks[i]; if (!t) return; A.currentTime = t.t + 1; if (A.paused) A.play().catch(() => {}); plTick(true); }
+function plTick(force){
+  const A = $("#pl-audio"), T = PL.set ? PL.set.tracks : [];
+  if (!T.length){ $("#pl-now").style.display = "none"; return; }
+  let i = -1; for (let k = 0; k < T.length; k++) if (T[k].t <= A.currentTime + 0.5) i = k;
+  if (i === PL.cur && !force) return;
+  const changed = i !== PL.cur; PL.cur = i; plRenderTl();
+  const t = T[i];
+  $("#pl-now").style.display = t ? "block" : "none";
+  if (t) $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length}</small>${esc(t.artist)} – ${esc(t.title)}`;
+  // fill the rating form with the playing track, unless KP is in the middle of rating another one
+  const busy = TP.rating || TP.energy.length || Object.keys(TP.vibe).length || $("#tp-genre").value || $("#tp-misc").value;
+  if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; }
+  const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });
+}
+function plUse(i){ const t = PL.set && PL.set.tracks[i]; if (t){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; } }
+$("#pl-file").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  if (PL.url) URL.revokeObjectURL(PL.url);
+  PL.url = URL.createObjectURL(f); PL.file = f.name; $("#pl-audio").src = PL.url;
+  const g = plGuess(f.name); if (g) plPick(g.name);
+  $("#pl-hint").textContent = "▶ " + f.name + (g ? "" : " · pick its tracklist");
+});
+$("#pl-set").addEventListener("change", e => plPick(e.target.value));
+$("#pl-now").addEventListener("click", () => { plUse(PL.cur); buzz(10); toast("Rating: " + $("#tp-title").value); });
+$("#pl-reload").addEventListener("click", () => plLoadSets().then(() => toast("Tracklists loaded")));
+$("#pl-audio").addEventListener("timeupdate", () => plTick(false));
+$("#pl-audio").addEventListener("seeked", () => plTick(false));
+$("#pl-back").addEventListener("click", () => { $("#pl-audio").currentTime -= 10; });
+$("#pl-fwd").addEventListener("click", () => { $("#pl-audio").currentTime += 30; });
+$("#pl-prev").addEventListener("click", () => plSeek(Math.max(0, PL.cur - (($("#pl-audio").currentTime - ((PL.set && PL.set.tracks[PL.cur]) || { t: 0 }).t) < 5 ? 1 : 0))));
+$("#pl-next").addEventListener("click", () => plSeek(PL.cur + 1));
+$("#pl").addEventListener("toggle", () => { if ($("#pl").open && !PL.sets.length) plLoadSets(); });
 
 /* ------------------------------------------------------------ GitHub (private repo) */
 function gh(path, init = {}, accept){
@@ -403,3 +473,4 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 renderLegend();
 checkInterrupted().then(render).then(sendAll);
 if (S.cfg) loadLegend().catch(() => {});
+if (S.cfg) plLoadSets(); else plRenderSets();

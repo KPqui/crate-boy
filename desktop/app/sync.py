@@ -75,6 +75,14 @@ class Link:
             body["sha"] = meta["sha"]
         self.call("PUT", f"/contents/{path}", body)
 
+    def put_file(self, path, text, message):
+        """Write (replace) a text file on the main branch."""
+        meta = self.call("GET", f"/contents/{path}", ok404=True)
+        body = {"message": message, "content": base64.b64encode(text.encode("utf-8")).decode()}
+        if meta:
+            body["sha"] = meta["sha"]
+        self.call("PUT", f"/contents/{path}", body)
+
     # ---------------------------------------------------------------- inbox
     def inbox_files(self):
         tree = self.call("GET", "/git/trees/inbox?recursive=1", ok404=True)

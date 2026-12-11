@@ -463,6 +463,46 @@ def send_wishes(link):
     E.save_json(WISHES, w)
 
 
+def my_set_tracklists():
+    """KP's own sets (Track-ID 'my sets'): [{name, tracks: [{t, artist, title}]}], newest first. For the phone player."""
+    out = trackid_out()
+    if not out or not (out / "my sets").is_dir():
+        return []
+    sets = []
+    for d in (out / "my sets").iterdir():
+        f = d / "tracklist.csv"
+        if not f.is_file():
+            continue
+        rows = []
+        with open(f, encoding="utf-8-sig", newline="") as fh:
+            for r in csv.DictReader(fh):
+                try:
+                    h, m, sec = [int(x) for x in (r.get("start") or "0:0:0").split(":")]
+                except ValueError:
+                    continue
+                rows.append({"t": h * 3600 + m * 60 + sec, "artist": r.get("artist", ""), "title": r.get("title", "")})
+        name = d.name[:-8] if d.name.endswith("_trackid") else d.name
+        sets.append({"name": name, "mtime": f.stat().st_mtime, "tracks": rows})
+    sets.sort(key=lambda x: -x["mtime"])
+    return [{"name": x["name"], "tracks": x["tracks"]} for x in sets[:30]]
+
+
+def send_tracklists(link):
+    """Your own set tracklists go to the PRIVATE data repo, so the phone can show what's playing."""
+    sets = my_set_tracklists()
+    if not sets:
+        return
+    text = json.dumps({"sets": sets}, ensure_ascii=False)
+    import hashlib
+    h = hashlib.sha1(text.encode("utf-8")).hexdigest()
+    mark = DATA / "tracklists_sent.txt"
+    if mark.exists() and mark.read_text() == h:
+        return
+    link.put_file("tracklists.json", text, "set tracklists from Crate Boy")
+    mark.write_text(h)
+    log("tracklists sent to phone", len(sets))
+
+
 def add_inbox(item):
     if item.get("text") and item.get("src") != "tap":
         record_wishes(item["text"], "phone" if item.get("src") == "phone" else "desk")
@@ -701,6 +741,7 @@ def link_round():
             E.load_private(LEGEND_FILE)
         n = G.pull_inbox(link, PHONE, phone_item, log)
         send_wishes(link)
+        send_tracklists(link)
         LINK.update(state="ok", msg=("legend: " + how) if not sha else "connected",
                     last=time.strftime("%H:%M:%S"), pulled=LINK["pulled"] + n)
     except G.GitHubError as ex:

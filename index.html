@@ -52,6 +52,17 @@ label{font:7px var(--px)}
 .lg h3{font:8px var(--px);margin:12px 0 6px;letter-spacing:1px}
 .lg .l{display:flex;gap:10px;font-size:20px;padding:3px 0;border-bottom:2px solid var(--g2)}
 .lg .l b{width:26px;text-align:center;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:11px;padding-top:4px}
+.pl summary{font:8px var(--px);cursor:pointer;padding:4px 0}
+.pl .prow{display:flex;gap:6px;align-items:center;margin:6px 0}
+.pl select{flex:1;font:18px var(--vt);padding:5px;border:3px solid var(--g0);background:#a8c816;color:var(--g0);min-width:0}
+.pl audio{width:100%;height:36px}
+.pl .now{font-size:20px;padding:6px 8px;background:var(--g0);color:var(--g3);margin:6px 0}
+.pl .now small{display:block;font:7px var(--px);opacity:.8}
+.pl .pltl{max-height:30vh;overflow:auto;border:3px solid var(--g0)}
+.pl .pltl div{font-size:18px;padding:4px 6px;border-bottom:2px solid var(--g2);display:flex;gap:6px}
+.pl .pltl div b{font:7px var(--px);min-width:44px;padding-top:4px}
+.pl .pltl div.on{background:var(--g0);color:var(--g3)}
+.pl .pltl div.done{opacity:.55}
 .banner{background:var(--berry);color:#fff;padding:8px 10px;font-size:18px;margin-bottom:10px}
 .muted{opacity:.7}
 /* TALK: legend on top, A-button at the bottom */
@@ -137,6 +148,15 @@ label{font:7px var(--px)}
   </section>
 
   <section class="view" id="v-tap">
+    <details class="box pl" id="pl"><summary>🎧 SET PLAYER · listen back + rate</summary>
+      <div class="prow"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
+        <select id="pl-set"><option value="">tracklist…</option></select><button class="btn sm" id="pl-reload" title="load tracklists again">↻</button></div>
+      <div class="muted" id="pl-hint" style="font-size:16px">Pick the set's audio file on this phone (it stays on the phone) and its tracklist. The playing track fills in TITLE / ARTIST below.</div>
+      <audio id="pl-audio" controls preload="metadata"></audio>
+      <div class="prow"><button class="btn sm" id="pl-back">−10s</button><button class="btn sm" id="pl-prev">◀ TRACK</button><button class="btn sm" id="pl-next">TRACK ▶</button><button class="btn sm" id="pl-fwd">+30s</button></div>
+      <div class="now" id="pl-now" style="display:none"></div>
+      <div class="pltl" id="pl-tl"></div>
+    </details>
     <div class="trow"><input id="tp-title" autocomplete="off" placeholder="TITLE"><input id="tp-artist" autocomplete="off" placeholder="ARTIST" list="tp-artists"></div>
     <datalist id="tp-artists"></datalist>
     <div class="stars" id="tp-stars"></div>
@@ -201,6 +221,6 @@ label{font:7px var(--px)}
   <div class="bb"><button id="b-pause">PAUSE</button><button class="stop" id="b-stop">■ STOP SET</button></div>
 </div>
 <div id="toast"></div>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
