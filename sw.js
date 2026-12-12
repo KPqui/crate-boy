@@ -1,6 +1,6 @@
 // App shell cache: network first, cache as fallback. GitHub API calls are never cached.
-const CACHE = "crateboy-pocket-v9";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./app.js?v=8", "./icons/icon-192.png", "./icons/icon-512.png"];
+const CACHE = "crateboy-pocket-v10";
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./app.js?v=9", "./icons/icon-192.png", "./icons/icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));

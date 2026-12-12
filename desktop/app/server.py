@@ -1,6 +1,7 @@
 """
 Crate Boy - local server. Opens the UI in its own window, runs only on this PC (127.0.0.1).
 """
+import collections
 import csv
 import datetime as dt
 import json
@@ -488,12 +489,46 @@ def my_set_tracklists():
     return [{"name": x["name"], "tracks": x["tracks"]} for x in sets[:30]]
 
 
+def note_lists():
+    """Spoken notes that are (mostly) just track names, in the order they were said: one list per day of
+    unsorted notes, plus recent SORT sessions. Only tracks without stars yet. For the phone's LIST tab."""
+    out = []
+    by_day = collections.defaultdict(list)
+    for i in inbox():
+        if i.get("src") != "tap" and i.get("text"):
+            by_day[i.get("day", "")].append([i.get("t", ""), i["text"]])
+    for day in sorted(by_day, reverse=True)[:10]:
+        notes = sorted(by_day[day], key=lambda x: x[0])
+        tr = []
+        for tk in E.segment_notes(notes):
+            d = E.draft_from_note(" ".join(x for _, x in tk["said"]))
+            if (d.get("title") or "").strip() and d.get("rating") is None:
+                tr.append({"title": d["title"], "artist": d.get("artist", ""), "at": tk["t"]})
+        if tr:
+            out.append({"name": f"NOTES {day}", "kind": "notes", "tracks": tr})
+    cut = (dt.datetime.now() - dt.timedelta(days=14)).isoformat(timespec="minutes")
+    for f in sorted(SESS.glob("*.json"), reverse=True)[:30]:
+        ss = E.load_json(f, None)
+        if not ss or (ss.get("created") or "") < cut:
+            continue
+        tr = [{"title": c["title"], "artist": c.get("artist", ""), "at": c.get("t", "")} for c in ss.get("cards", [])
+              if (c.get("title") or "").strip() and c.get("rating") is None and c.get("status") != "skip"]
+        if tr:
+            out.append({"name": "SORT: " + (ss.get("name") or ss["id"]), "kind": "notes", "tracks": tr})
+    return out
+
+
 def send_tracklists(link):
-    """Your own set tracklists go to the PRIVATE data repo, so the phone can show what's playing."""
+    """Your own set tracklists (and name-only note lists) go to the PRIVATE data repo, for the phone."""
     sets = my_set_tracklists()
-    if not sets:
+    try:
+        lists = note_lists()
+    except Exception:
+        log("note lists failed", traceback.format_exc())
+        lists = []
+    if not sets and not lists:
         return
-    text = json.dumps({"sets": sets}, ensure_ascii=False)
+    text = json.dumps({"sets": sets, "lists": lists}, ensure_ascii=False)
     import hashlib
     h = hashlib.sha1(text.encode("utf-8")).hexdigest()
     mark = DATA / "tracklists_sent.txt"
