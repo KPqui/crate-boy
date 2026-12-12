@@ -123,6 +123,11 @@ label{font:7px var(--px)}
 #booth .bb button{flex:1;font:10px var(--px);padding:16px;background:#111;color:#7a9a20;border:2px solid #2a3a0a}
 #booth .bb button.stop{color:#c03050;border-color:#4a1020}
 #toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:var(--g0);color:var(--g3);padding:8px 12px;font-size:18px;display:none;z-index:10;max-width:90%;text-align:center;border:3px solid var(--g3);box-shadow:0 0 0 3px var(--g0)}
+.lsl .it{cursor:pointer;font-size:20px;padding:10px 8px}
+.lsl .it.done{opacity:.45}.lsl .it.done .n::after{content:" ✓"}
+.lsl .it.cur{outline:3px solid currentColor}
+.lsl .n{min-width:2.2em;font-weight:bold}
+#tp-from{font-size:16px;margin:2px 0 4px}
 </style>
 </head>
 <body>
@@ -132,7 +137,7 @@ label{font:7px var(--px)}
   <button data-v="talk" class="on">TALK</button>
   <button data-v="tap">TAP</button>
   <button data-v="set">SET</button>
-  <button data-v="legend">LEGEND</button>
+  <button data-v="list">LIST</button>
   <button data-v="queue">SENT <span id="qn"></span></button>
   <button data-v="setup">SETUP</button>
 </nav>
@@ -157,6 +162,7 @@ label{font:7px var(--px)}
       <div class="now" id="pl-now" style="display:none"></div>
       <div class="pltl" id="pl-tl"></div>
     </details>
+    <div class="muted" id="tp-from" style="display:none"></div>
     <div class="trow"><input id="tp-title" autocomplete="off" placeholder="TITLE"><input id="tp-artist" autocomplete="off" placeholder="ARTIST" list="tp-artists"></div>
     <datalist id="tp-artists"></datalist>
     <div class="stars" id="tp-stars"></div>
@@ -182,7 +188,15 @@ label{font:7px var(--px)}
     <div class="box"><h2>SETS</h2><div class="list" id="sets"></div></div>
   </section>
 
-  <section class="view lg" id="v-legend"><div class="box" id="legend"></div></section>
+  <section class="view" id="v-list">
+    <div class="box">
+      <div class="prow"><select id="ls-pick"><option value="">list…</option></select><button class="btn sm" id="ls-reload" title="load lists again">↻</button></div>
+      <p class="muted" id="ls-hint" style="font-size:16px">Your spoken name-only notes (and your own sets), in order. Tap a track: TAP opens with it filled in. After SEND the next one fills in.</p>
+    </div>
+    <div class="list lsl" id="ls-items"></div>
+  </section>
+
+  <section class="view lg" id="v-legend" style="display:none"><div class="box" id="legend"></div></section>
 
   <section class="view" id="v-queue">
     <div class="box">
@@ -221,6 +235,6 @@ label{font:7px var(--px)}
   <div class="bb"><button id="b-pause">PAUSE</button><button class="stop" id="b-stop">■ STOP SET</button></div>
 </div>
 <div id="toast"></div>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

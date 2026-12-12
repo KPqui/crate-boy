@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "1.7";
+const APP_VERSION = "1.8";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -229,7 +229,7 @@ async function tpSend(){
   await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
     tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc } });
   try { const arts = load("cb-artists") || []; if (artist && !arts.includes(artist)){ arts.unshift(artist); save("cb-artists", arts.slice(0, 200)); } } catch(e){}
-  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); if (PL.set) plTick(true);
+  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); lsSent(title); if (PL.set && !LS.active) plTick(true);
 }
 
 /* ------------------------------------------------------------ set player: listen back to a set and rate along
@@ -243,7 +243,8 @@ async function plLoadSets(){
     if (!r.ok){ if (r.status === 404) $("#pl-hint").textContent = "No tracklists yet: they appear once Crate Boy on the PC has run the Track-ID tool on a set."; return; }
     const j = await r.json();
     const txt = new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
-    PL.sets = JSON.parse(txt).sets || []; save("cb-tracklists", PL.sets);
+    const J = JSON.parse(txt); PL.sets = J.sets || []; save("cb-tracklists", PL.sets);
+    LS.lists = J.lists || []; save("cb-notelists", LS.lists); lsRender();
   } catch(e){}
   plRenderSets();
 }
@@ -283,6 +284,36 @@ function plTick(force){
   if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; }
   const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });
 }
+/* ------------------------------------------------------------ LIST: tracks in the order you named them, rate one by one */
+const LS = { lists: load("cb-notelists") || [], done: load("cb-list-done") || {}, active: load("cb-list-active") };
+function lsAll(){ return LS.lists.concat(PL.sets.map(s => ({ name: "SET: " + s.name, kind: "set", tracks: s.tracks }))); }
+function lsCur(){ const n = $("#ls-pick").value || (LS.active && LS.active.name) || ""; return lsAll().find(l => l.name === n) || null; }
+function lsRender(){
+  const all = lsAll(), want = $("#ls-pick").value || (LS.active && LS.active.name) || (all[0] && all[0].name) || "";
+  $("#ls-pick").innerHTML = '<option value="">list…</option>' + all.map(l => `<option value="${esc(l.name)}" ${l.name === want ? "selected" : ""}>${esc(l.name)} (${l.tracks.length})</option>`).join("");
+  const L = lsCur(), done = new Set((L && LS.done[L.name]) || []);
+  $("#ls-items").innerHTML = !L ? '<p class="muted">No lists yet. Speak notes with just the track names (phone or desk mic); once the PC has them they show up here.</p>' :
+    L.tracks.map((t, i) => `<div class="it ${done.has(i) ? "done" : ""} ${LS.active && LS.active.name === L.name && LS.active.i === i ? "cur" : ""}" onclick="lsUse(${i})"><span class="n">${i + 1}</span><span class="m">${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span></div>`).join("");
+  lsFrom();
+}
+function lsFrom(){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name);
+  $("#tp-from").style.display = L ? "block" : "none";
+  if (L) $("#tp-from").innerHTML = `FROM ${esc(L.name)} · ${a.i + 1}/${L.tracks.length} <button class="btn sm" onclick="lsStep(1)">SKIP ▶</button> <button class="btn sm" onclick="lsStop()">✕</button>`; }
+function lsUse(i){ const L = lsCur(); if (!L || !L.tracks[i]) return; const t = L.tracks[i];
+  LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
+  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); }
+function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return;
+  const done = new Set(LS.done[L.name] || []); let i = a.i + d;
+  while (i < L.tracks.length && done.has(i)) i++;
+  if (i >= L.tracks.length){ toast("End of the list ✓"); lsStop(); return; }
+  LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
+  $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); toast("Next: " + L.tracks[i].title); }
+function lsStop(){ LS.active = null; save("cb-list-active", null); lsFrom(); }
+function lsSent(title){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return false;
+  if (plNorm(L.tracks[a.i].title) !== plNorm(title)) return false;
+  LS.done[L.name] = [...new Set([...(LS.done[L.name] || []), a.i])]; save("cb-list-done", LS.done); lsStep(1); return true; }
+$("#ls-pick").addEventListener("change", () => lsRender());
+$("#ls-reload").addEventListener("click", () => plLoadSets().then(() => toast("Lists loaded")));
 function plUse(i){ const t = PL.set && PL.set.tracks[i]; if (t){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; } }
 $("#pl-file").addEventListener("change", e => {
   const f = e.target.files[0]; if (!f) return;
@@ -395,7 +426,7 @@ async function share(id){
 }
 
 /* ------------------------------------------------------------ render */
-function show(v){ S.view = v; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v)); render(); }
+function show(v){ S.view = v; if (v === "list") lsRender(); document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v)); render(); }
 async function render(){
   const items = (await allItems()).sort((a, b) => (b.recordedAt || b.setStarted).localeCompare(a.recordedAt || a.setStarted));
   const notes = items.filter(i => i.kind === "note"), sets = items.filter(i => i.kind === "set"), taps = items.filter(i => i.kind === "tap");
@@ -474,3 +505,4 @@ renderLegend();
 checkInterrupted().then(render).then(sendAll);
 if (S.cfg) loadLegend().catch(() => {});
 if (S.cfg) plLoadSets(); else plRenderSets();
+lsRender();
