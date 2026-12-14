@@ -517,7 +517,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="wbar">
           <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
           <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="all">ALL</button></span>
-          <span class="seg" id="w-s"><button data-v="list" class="on">PLAYLIST</button><button data-v="played" title="independent DJs first (a b2b night counts once), then one DJ playing it in several sets, then tracks heard, club, newest">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
+          <span class="seg" id="w-s"><button data-v="list">PLAYLIST</button><button data-v="played" class="on" title="independent DJs first (a b2b night counts once), then one DJ playing it in several sets, then tracks heard, club, newest">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
           <button class="btn sm" onclick="loadWants(true)">REFRESH</button>
         </div>
         <div class="wsum" id="w-sum"></div>
@@ -1011,7 +1011,7 @@ poll();setInterval(poll,2500);loadWishes();
 addEventListener("pagehide",()=>{try{navigator.sendBeacon("/api/bye","{}")}catch(e){}});
 
 /* ======================================================= wants (digging list) */
-let W=null,wF="dig",wS="list",wLimit=150;
+let W=null,wF="dig",wS="played",wLimit=150;
 async function loadWants(force){
   if(W&&!force){renderWants();return}
   const r=await fetch("/api/wants");W=await r.json().catch(()=>({albums:[],error:"Could not load the dig list"}));renderWants()}
