@@ -136,4 +136,28 @@ def found_for(tracks, idx):
             for d in h["djs"]:
                 if d not in djs:
                     djs.append(d)
-    return {"kinds": kinds, "djs": djs, "recs": recs, "n": n} if n else None
+    if not n:
+        return None
+    # who REALLY played it: a b2b night counts once (one of the two played it), so recordings whose DJs
+    # overlap are one "camp"; camps = independent DJs. repeat = most recordings by one DJ.
+    seen, sets = set(), []
+    for a, t in tracks:
+        for h in idx.get(key(a, t)) or []:
+            if h["kind"] == "mine" or h["rec"] in seen:
+                continue
+            seen.add(h["rec"])
+            sets.append((h["rec"], frozenset(h["djs"]) or frozenset(["?" + h["rec"]]), h["kind"], h.get("date", 0)))
+    camps = []
+    for _, ds, _, _ in sets:
+        hit = [c for c in camps if c & ds]
+        merged = set(ds).union(*hit) if hit else set(ds)
+        camps = [c for c in camps if c not in hit] + [merged]
+    per = {}
+    for _, ds, _, _ in sets:
+        for d in ds:
+            if not d.startswith("?"):
+                per[d] = per.get(d, 0) + 1
+    top = max(per.items(), key=lambda x: x[1]) if per else ("", 0)
+    return {"kinds": kinds, "djs": djs, "recs": recs, "n": n, "indep": len(camps),
+            "repeat": top[1], "repeat_dj": top[0] if top[1] > 1 else "",
+            "club": sum(1 for x in sets if x[2] == "pocket"), "last": max((x[3] for x in sets), default=0)}
