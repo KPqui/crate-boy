@@ -880,6 +880,24 @@ def wants_csv():
     return next((p for p in cands if p.is_file()), None)
 
 
+def artist_love(lib):
+    """normalized artist -> (number of 4-5 star tracks in KP's collection, artist as written). Local only."""
+    out = {}
+    if lib is None:
+        return out
+    for t in lib.tracks:
+        try:
+            r = int(t.get("Rating") or 0)
+        except ValueError:
+            r = 0
+        if r < 204:                        # 204 = 4 stars, 255 = 5 stars
+            continue
+        for x in E._artists(t.get("Artist", "")):
+            n, name = out.get(x, (0, t.get("Artist", "")))
+            out[x] = (n + 1, name)
+    return out
+
+
 def wants():
     p = wants_csv()
     if p is None:
@@ -890,8 +908,13 @@ def wants():
     if WANTS_CACHE["sig"] != sig:
         data = E.build_wants(lib, p, ticks)
         idx = T.load(trackid_out(), dj_table()) if trackid_out() else {}
+        love = artist_love(lib)
         for a in data:
             a["found"] = T.found_for([(t["artist"], t["title"]) for t in a["tracks"]], idx)
+            names = set(E._artists(a.get("artist", ""))) | {x for t in a["tracks"] for x in E._artists(t.get("artist", ""))}
+            names.discard("various artists")
+            best = max(names, key=lambda x: love.get(x, (0, ""))[0], default="")
+            a["love"], a["love_artist"] = love.get(best, (0, ""))
         WANTS_CACHE.update(sig=sig, data=data)
     return {"albums": WANTS_CACHE["data"], "source": p.name,
             "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)),
