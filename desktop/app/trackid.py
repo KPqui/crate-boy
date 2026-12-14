@@ -114,7 +114,7 @@ def load(out_dir, table=None):
                         continue
                     hits = idx.setdefault(key(a, t), [])
                     if not any(h["rec"] == rec for h in hits):
-                        hits.append({"rec": rec, "kind": kind, "djs": djs, "date": f.stat().st_mtime})
+                        hits.append({"rec": rec, "kind": kind, "djs": djs, "date": f.stat().st_mtime, "sure": st == "locked"})
         except OSError:
             continue
     _CACHE.update(sig=sig, idx=idx)
@@ -160,4 +160,5 @@ def found_for(tracks, idx):
     top = max(per.items(), key=lambda x: x[1]) if per else ("", 0)
     return {"kinds": kinds, "djs": djs, "recs": recs, "n": n, "indep": len(camps),
             "repeat": top[1], "repeat_dj": top[0] if top[1] > 1 else "",
+            "sure": sum(1 for a, t in tracks for h in idx.get(key(a, t)) or [] if h.get("sure")),
             "club": sum(1 for x in sets if x[2] == "pocket"), "last": max((x[3] for x in sets), default=0)}
