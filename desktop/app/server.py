@@ -973,9 +973,11 @@ def mark_arrived(data):
                 full = 0
             # strict: only when the release's track count is known and that many DIFFERENT tracks are there
             # (a FLAC + MP3 of the same track, or a doubled download, counts once)
+            # different tracks = different artist + title pairs (a VA can have two "Untitled"s by different artists);
+            # only when every audio file has a title tag, else simply the number of audio files
             n = x["files"]
-            if len(x["_tk"]) == n:
-                n = len({t for _, t in x["_tk"] if t})
+            if len(x["_tk"]) == n and all(t for _, t in x["_tk"]):
+                n = len({(" ".join(ar), t) for ar, t in x["_tk"]})
             complete = (bool(full) and n >= full) or (a.get("src") == "trackid" and hit >= 1)
             cand = {"where": x["where"], "files": n, "complete": complete, "heard": hit}
             if best is None or (cand["complete"], cand["heard"]) > (best["complete"], best["heard"]):
@@ -999,12 +1001,13 @@ def wants_why(key):
     for x in arrived_albums():
         xn = _rel_norm(x.get("album") or "")
         titles = {_rel_norm(t) for _, t in x.get("tracks") or [] if t}
+        pairs = {(_rel_norm(ar), _rel_norm(t)) for ar, t in x.get("tracks") or []}
         hit = sum(1 for h in heard if h in titles)
         sim = I._close(xn, an) if an else 0
         if sim < 0.6 and not hit:
             continue
         rows.append({"where": x["where"], "folder": x.get("folder") or "", "album": x.get("album") or "", "artist": x.get("artist") or "",
-                     "files": x["files"], "different": len(titles) if len(x.get("tracks") or []) == x["files"] else x["files"],
+                     "files": x["files"], "different": len(pairs) if len(x.get("tracks") or []) == x["files"] and all(t for _, t in x.get("tracks") or []) else x["files"],
                      "name_match": round(sim, 2), "heard_found": hit})
     rows.sort(key=lambda r: (-r["heard_found"], -r["name_match"]))
     return {"album": a["album"], "artist": a["artist"], "ntracks": a.get("ntracks", ""), "heard": len(heard),
