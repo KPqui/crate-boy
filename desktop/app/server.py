@@ -971,8 +971,13 @@ def mark_arrived(data):
                 full = int(a.get("ntracks") or 0)
             except ValueError:
                 full = 0
-            complete = x["files"] >= full if full else (heard and hit == len(heard))
-            cand = {"where": x["where"], "files": x["files"], "complete": bool(complete), "heard": hit}
+            # strict: only when the release's track count is known and that many DIFFERENT tracks are there
+            # (a FLAC + MP3 of the same track, or a doubled download, counts once)
+            n = x["files"]
+            if len(x["_tk"]) == n:
+                n = len({t for _, t in x["_tk"] if t})
+            complete = bool(full) and n >= full
+            cand = {"where": x["where"], "files": n, "complete": complete, "heard": hit}
             if best is None or (cand["complete"], cand["heard"]) > (best["complete"], best["heard"]):
                 best = cand
         if best:
