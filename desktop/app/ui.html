@@ -26,6 +26,12 @@ button{font-family:var(--px);cursor:pointer}
 .bezel{background:var(--bezel);border-radius:12px 12px 46px 12px;padding:16px 26px 18px 18px;position:relative}
 .bezel .lbl{font-family:var(--px);font-size:8px;color:#b6b8c8;letter-spacing:1px;margin:0 0 8px 34px;display:flex;gap:10px;align-items:center}
 .bezel .lbl i{flex:1;height:3px;background:repeating-linear-gradient(90deg,var(--berry) 0 40%,transparent 40% 50%,var(--ink) 50% 90%,transparent 90%);opacity:.8}
+/* little Game Boy loading bar in the bezel line */
+.lb{flex:1;display:flex;align-items:center;gap:8px;min-width:0}
+.lb b{font-weight:normal;color:#e9ecd2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+#lb-cells{flex:1;display:flex;gap:3px;height:14px;padding:2px;border:2px solid #b6b8c8;background:#3d4152;min-width:120px}
+#lb-cells i{flex:1;background:transparent}
+#lb-cells i.on{background:#9bbc0f;box-shadow:inset 0 -2px 0 #306230}
 .led{position:absolute;left:14px;top:60px;width:10px;height:10px;border-radius:50%;background:#3a1010}
 .led.on{background:#ff3048;box-shadow:0 0 8px #ff3048}
 .led+span{position:absolute;left:8px;top:76px;font-family:var(--px);font-size:6px;color:#9a9db0}
@@ -251,7 +257,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 <div class="shell">
   <div class="topline"><span>◀ OFF · ON ▶<span class="sizes" id="sizes" title="Crate Boy size (keys: Ctrl + / Ctrl - zoom too)"><button data-s="s">S</button><button data-s="m">M</button><button data-s="l">L</button><button data-s="fit">FIT</button><button data-s="full">FULL</button><button data-s="fs" title="whole monitor (Esc to leave)">MAX</button></span></span><b>CRATE BOY · RATE · SORT · PERCEIVE</b><span><span id="ver"></span> · <span id="clock"></span></span></div>
   <div class="bezel">
-    <div class="lbl">LO-FI CRATE DISPLAY <i></i> STEREO SELECTION</div>
+    <div class="lbl">LO-FI CRATE DISPLAY <i id="lb-idle"></i><span class="lb" id="lb" style="display:none"><b id="lb-t"></b><span id="lb-cells"></span></span> STEREO SELECTION</div>
     <div class="led on" id="led"></div><span>BATTERY</span>
     <div class="screen" id="screen">
       <div class="tabs" id="tabs">
@@ -589,6 +595,28 @@ setSize(localStorage.cbSize||"m");
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("sz-full")&&!document.fullscreenElement)setSize("m")});
 let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setTimeout(()=>{if(document.fullscreenElement)return;
   fetch("/api/winsize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({w:window.outerWidth,h:window.outerHeight})}).catch(()=>{})},1200)});
+/* ---- Game Boy loading bar: page requests + background work (filing, Discogs, drop folder check) */
+const LB={n:0,srv:null,tick:0,poll:null};
+const _fetch=window.fetch.bind(window);
+window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.startsWith("/api/busy")||u.includes("/audio"));
+  if(!quiet){LB.n++;lbDraw()}
+  try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
+function lbState(){const S=LB.srv||{},I=S.intake||{},K=S.lookup||{};
+  if(I.busy||I.queue){const tot=I.done+I.queue+1;return{t:`FILING ${I.done+1}/${tot} · ${I.now||""}`,f:(I.done+.5)/tot}}
+  if(K.busy)return{t:`DISCOGS ${K.done}/${K.total}`,f:K.total?K.done/K.total:0};
+  if(S.arrived)return{t:"CHECKING DROP FOLDER",f:null};
+  if(LB.n>0)return{t:"LOADING",f:null};
+  return null}
+function lbDraw(){const st=lbState(),el=$("lb");if(!el)return;
+  $("lb-idle").style.display=st?"none":"";el.style.display=st?"flex":"none";if(!st)return;
+  const N=20;let on;
+  if(st.f===null){const p=LB.tick%(N+3);on=k=>k>=p-3&&k<p}else{const m=Math.round(st.f*N);on=k=>k<m||(k===m&&LB.tick%2)}
+  $("lb-t").textContent=st.t;$("lb-cells").innerHTML=Array.from({length:N},(_,k)=>`<i class="${on(k)?"on":""}"></i>`).join("")}
+setInterval(()=>{LB.tick++;if(lbState())lbDraw()},160);
+async function lbPoll(){try{LB.srv=await _fetch("/api/busy").then(r=>r.json())}catch(e){}
+  lbDraw();const S=LB.srv||{};const active=(S.intake||{}).busy||(S.intake||{}).queue||(S.lookup||{}).busy||S.arrived;
+  LB.poll=setTimeout(lbPoll,active?1500:6000)}
+lbPoll();
 async function api(url,body){
   const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
   const r=await fetch(url,o); const j=await r.json().catch(()=>({}));

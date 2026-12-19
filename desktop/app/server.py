@@ -1484,6 +1484,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send([{"path": str(f), "name": f.stem, "kind": f.suffix.lower().lstrip(".")} for f in audio])
             if u.path == "/api/intake/audio":
                 return self.send_audio(in_drop(q.get("path", "")))
+            if u.path == "/api/busy":
+                # for the little loading bar on top: what is working right now
+                return self.send({"intake": {"busy": INTAKE["busy"], "done": len(INTAKE["done"]), "queue": len(INTAKE["queue"]),
+                                             "now": (INTAKE["now"] or "").replace("\\", "/").split("/")[-1], "step": INTAKE["step"]},
+                                  "lookup": dict(RELJOB), "arrived": ARR["busy"]})
             if u.path == "/api/wants/why":
                 return self.send(wants_why(parse_qs(u.query).get("key", [""])[0]))
             if u.path == "/api/wants":
