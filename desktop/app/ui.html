@@ -1048,7 +1048,7 @@ function renderWants(){
   if(wS==="played")rows=rows.slice().sort((x,y)=>byPlays(x,y)||x.first-y.first);
   if(wS==="heard")rows=rows.slice().sort((x,y)=>wHeard(y)-wHeard(x)||x.first-y.first);
   if(wS==="az")rows=rows.slice().sort((x,y)=>(x.artist+x.album).localeCompare(y.artist+y.album));
-  const lbl={dig:"TO DIG",part:"PART",got:"GOT",have:"IN CRATE"};
+  const lbl={dig:"TO DIG",part:"PART",got:"GOT",have:"IN CRATE",maybe:"MAYBE"};
   L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
     return `<div class="wa ${a.status}">
       <div><div class="t"><b>${esc(a.album)}</b></div>
@@ -1056,9 +1056,17 @@ function renderWants(){
       <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
         <button class="btn sm" onclick="wCopy(${i})">COPY</button>
         <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
+      <details ontoggle="if(this.open)wWhy(${i},this)"><summary>📥 already got it? where Crate Boy looked</summary><div class="why">checking…</div></details>
       <details><summary>tracks you heard</summary>${a.tracks.map(t=>`${t.own==="yes"?"■":t.own?"◩":"□"} ${esc(t.artist)} – ${esc(t.title)}${t.coll?` <span class="muted">(crate: ${esc(t.coll)}${t.stars?" "+"★".repeat(t.stars):""})</span>`:""}`).join("<br>")}</details>
     </div>`}).join("")||`<div class="box">Nothing here.</div>`;
   $("w-more").style.display=rows.length>wLimit?"":"none"}
+async function wWhy(i,el){const a=W.albums[i],box=el.querySelector(".why");
+  const r=await fetch("/api/wants/why?key="+encodeURIComponent(a.key)).then(x=>x.json()).catch(()=>({error:"no answer"}));
+  if(r.error){box.textContent=r.error;return}
+  const need=r.ntracks?`needs ${r.ntracks} different tracks`:"track count unknown, so never ticked by itself";
+  box.innerHTML=(r.candidates.length?r.candidates.map(c=>`<div>• <b>${esc(c.folder||c.album)}</b> (${esc(c.where)}) · album tag "${esc(c.album)}" · ${c.different} different tracks${r.ntracks?" of "+esc(r.ntracks):""} · ${c.heard_found}/${r.heard} heard tracks found · name match ${Math.round(c.name_match*100)}%</div>`).join("")
+    :`Nothing like it in ${esc(r.drop||"the drop folder")} or in what INTAKE filed.`)+
+    `<div class="muted">Auto-GOT ${need}. If you know it's complete, press ✓.</div>`}
 async function wTick(i){const a=W.albums[i];const got=a.status!=="got";
   await api("/api/wants/tick",{key:a.key,got});beep(got?SFX.keep:SFX.skip);
   a.status=got?"got":(a.owned||a.in_coll?"part":"dig");a.got_on=got?new Date().toLocaleDateString("sv"):"";renderWants();

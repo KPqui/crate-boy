@@ -961,7 +961,7 @@ def mark_arrived(data):
         heard = [(E._artists(t["artist"]), _rel_norm(t["title"])) for t in a["tracks"]]
         best = None
         for x in arr:
-            same_alb = bool(an) and x["_an"] == an and (a["va"] or not x["_ar"] or
+            same_alb = bool(an) and (x["_an"] == an or (len(an) > 5 and I._close(x["_an"], an) >= 0.9)) and (a["va"] or not x["_ar"] or
                                                        any(E._sim(p, q) >= 0.8 for p in aa for q in x["_ar"]))
             hit = sum(1 for ha, ht in heard if any(ht and ht == xt and (not ha or not xa or any(E._sim(p, q) >= 0.8 for p in ha for q in xa))
                                                      for xa, xt in x["_tk"]))
@@ -986,6 +986,29 @@ def mark_arrived(data):
                 a["status"], a["got_on"] = "got", best["where"]
             elif a["status"] == "dig":                # only some of it: shows under PART with the 📥 note
                 a["status"] = "part"
+
+
+def wants_why(key):
+    """For one WANTS row: the closest albums in the drop folder / filed, and why they did or didn't count."""
+    a = next((x for x in WANTS_CACHE.get("data") or [] if x["key"] == key), None)
+    if a is None:
+        return {"error": "Not found - press REFRESH"}
+    an = _rel_norm(a["album"])
+    heard = [_rel_norm(t["title"]) for t in a["tracks"]]
+    rows = []
+    for x in arrived_albums():
+        xn = _rel_norm(x.get("album") or "")
+        titles = {_rel_norm(t) for _, t in x.get("tracks") or [] if t}
+        hit = sum(1 for h in heard if h in titles)
+        sim = I._close(xn, an) if an else 0
+        if sim < 0.6 and not hit:
+            continue
+        rows.append({"where": x["where"], "folder": x.get("folder") or "", "album": x.get("album") or "", "artist": x.get("artist") or "",
+                     "files": x["files"], "different": len(titles) if len(x.get("tracks") or []) == x["files"] else x["files"],
+                     "name_match": round(sim, 2), "heard_found": hit})
+    rows.sort(key=lambda r: (-r["heard_found"], -r["name_match"]))
+    return {"album": a["album"], "artist": a["artist"], "ntracks": a.get("ntracks", ""), "heard": len(heard),
+            "status": a["status"], "candidates": rows[:5], "drop": intake_paths().get("drop", "")}
 
 
 RELEASES = DATA / "releases.json"        # Track-ID track key -> Discogs release (or {} = nothing sure found)
@@ -1436,6 +1459,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send([{"path": str(f), "name": f.stem, "kind": f.suffix.lower().lstrip(".")} for f in audio])
             if u.path == "/api/intake/audio":
                 return self.send_audio(in_drop(q.get("path", "")))
+            if u.path == "/api/wants/why":
+                return self.send(wants_why(parse_qs(u.query).get("key", [""])[0]))
             if u.path == "/api/wants":
                 return self.send(wants())
             if u.path == "/api/wishes":
