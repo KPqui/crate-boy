@@ -664,6 +664,81 @@ def discogs_tags(artist, album, token):
     return [], ""
 
 
+def _ttl(s):
+    """Track title core for matching: no (Original Mix) / [cat no], keeps remix names out of the way only when generic."""
+    s = re.sub(r"(?i)[(\[](original mix|original|extended mix|album version|remaster(ed)?( \d{4})?)[)\]]", " ", s or "")
+    return _norm(re.sub(r"\s+", " ", s))
+
+
+def _close(a, b):
+    import difflib
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def _discogs_artists(lst):
+    return re.sub(r"\s*\(\d+\)", "", ", ".join(x.get("name", "") for x in lst or [])).strip(", ")
+
+
+def discogs_release(artist, title, label, year, token):
+    """The release a track came out on, from Discogs. Only accepted when the track is really on the
+    release's tracklist (title close, artist close). Returns {} when nothing sure was found."""
+    import urllib.parse as up
+    if not token:
+        return {}
+    first_artist = re.split(r",|&| feat\.?| ft\.?| x | vs\.? ", artist or "", flags=re.I)[0].strip()
+    want_t = _ttl(title)
+    want_a = _norm(first_artist)
+    seen, cands = set(), []
+    tclean = re.sub(r"[(\[].*?[)\]]", " ", title or "").strip()
+    for q in ({"track": tclean, "artist": first_artist}, {"q": first_artist + " " + tclean}):
+        q.update(type="release", per_page=10, token=token)
+        _polite()
+        try:
+            d = json.loads(_get("https://api.discogs.com/database/search?" + up.urlencode(q)))
+        except Exception:
+            continue
+        for r in d.get("results", []):
+            if r.get("id") in seen:
+                continue
+            seen.add(r.get("id"))
+            ra = _norm(r.get("title", "").split(" - ", 1)[0])
+            lab = [_norm(x) for x in r.get("label") or []]
+            score = (2 if label and _norm(label) in lab else 0) + (1 if year and str(r.get("year", "")) == str(year)[:4] else 0) \
+                + (1 if want_a and (want_a in ra or _close(want_a, ra) > 0.8 or ra in ("various", "various artists")) else 0)
+            cands.append((score, -(int(r.get("year") or 9999)), r))
+        if any(c[0] >= 2 for c in cands):
+            break
+    cands.sort(key=lambda c: (c[0], c[1]), reverse=True)
+    for score, _, r in cands[:4]:
+        _polite()
+        try:
+            rel = json.loads(_get(f"https://api.discogs.com/releases/{r['id']}?token={up.quote(token)}"))
+        except Exception:
+            continue
+        tracks = [t for t in rel.get("tracklist") or [] if t.get("type_", "track") == "track"]
+        rel_art = _discogs_artists(rel.get("artists"))
+        ok = False
+        for t in tracks:
+            if _close(_ttl(t.get("title")), want_t) < 0.85:
+                continue
+            ta = _norm(_discogs_artists(t.get("artists")) or rel_art)
+            if not want_a or want_a in ta or _close(want_a, ta) > 0.75 or any(_close(want_a, _norm(x)) > 0.8 for x in re.split(r",|&", ta)):
+                ok = True
+                break
+        if not ok:
+            continue
+        fm = rel.get("formats") or [{}]
+        desc = [x for x in (fm[0].get("descriptions") or [])]
+        kind = next((x for x in desc if x in ("LP", "EP", "Single", "Compilation", "Album", "Mini-Album", "Maxi-Single")), "")
+        return {"id": rel.get("id"), "title": rel.get("title", ""), "artist": rel_art or artist, "year": str(rel.get("year") or ""),
+                "label": ((rel.get("labels") or [{}])[0].get("name") or "").strip(),
+                "catno": ((rel.get("labels") or [{}])[0].get("catno") or "").strip(),
+                "ntracks": len(tracks), "format": ", ".join([fm[0].get("name", "")] + desc).strip(", "), "kind": kind,
+                "url": rel.get("uri") or f"https://www.discogs.com/release/{rel.get('id')}",
+                "tracks": [t.get("title", "") for t in tracks]}
+    return {}
+
+
 def _alb_core(s):
     s = _norm(re.sub(r"[(\[].*?[)\]]", " ", s or ""))
     return re.sub(r"\s+(ep|lp|single)$", "", s).strip()

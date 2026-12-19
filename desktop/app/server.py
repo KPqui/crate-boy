@@ -988,6 +988,39 @@ def mark_arrived(data):
                 a["status"] = "part"
 
 
+RELEASES = DATA / "releases.json"        # Track-ID track key -> Discogs release (or {} = nothing sure found)
+RELJOB = {"busy": False, "done": 0, "total": 0}
+
+
+def release_lookup(keys):
+    """Background: find the release of each Track-ID-only track on Discogs (about 2-3 requests per track)."""
+    tok = settings().get("discogs_token", "")
+    if not tok or RELJOB["busy"] or not keys:
+        return
+    RELJOB.update(busy=True, done=0, total=len(keys))
+
+    def run():
+        try:
+            for k in keys:
+                n = T.names().get(k)
+                if n:
+                    try:
+                        r = I.discogs_release(n["artist"], n["title"], n.get("label", ""), n.get("released", ""), tok)
+                        r["checked"] = time.strftime("%Y-%m-%d")
+                    except Exception as ex:
+                        log("discogs release lookup failed", n.get("artist"), n.get("title"), ex)
+                        r = None
+                    if r is not None:
+                        cache = E.load_json(RELEASES, {})
+                        cache[k] = r
+                        E.save_json(RELEASES, cache)
+                RELJOB["done"] += 1
+        finally:
+            RELJOB["busy"] = False
+            log("discogs release lookup done", RELJOB["done"])
+    threading.Thread(target=run, daemon=True).start()
+
+
 def trackid_wants(lib, tidal, idx):
     """Track-ID is the main source: every sure ID from club / web set recordings that the TIDAL list doesn't
     have (Bandcamp- or Discogs-only tracks) becomes its own row, so nothing is missed."""
@@ -995,7 +1028,8 @@ def trackid_wants(lib, tidal, idx):
     out = []
     for k, n in T.names().items():
         hits = idx.get(k) or []
-        if k in have or not any(h["kind"] != "mine" for h in hits):
+        weak = n.get("weak") and not hits
+        if k in have or (not weak and not any(h["kind"] != "mine" for h in hits)):
             continue                                   # already in the TIDAL list / only from your own sets
         t, same = E.find_exact(lib, n["artist"], n["title"]) if lib else (None, False)
         own = ("yes" if same else "version") if t is not None else ""
@@ -1007,8 +1041,41 @@ def trackid_wants(lib, tidal, idx):
                                 "coll": f'{t.get("Artist")} - {t.get("Name")}' if t is not None else "",
                                 "stars": E.xml_to_stars(t.get("Rating")) if t is not None else None}],
                     "in_coll": 0, "owned": 1 if own == "yes" else 0,
-                    "status": "have" if own == "yes" else ("part" if own else "dig"),
+                    "status": "have" if own == "yes" else ("maybe" if weak else ("part" if own else "dig")),
+                    "weak_recs": n.get("recs", []) if weak else [],
                     "q": re.sub(r"\s+", " ", re.sub(r"[(\[].*?[)\]]", " ", n["artist"] + " " + n["title"])).strip()})
+    # group by the Discogs release each track came out on (only verified matches), or join a TIDAL album row
+    rel = E.load_json(RELEASES, {})
+    grouped, by_id = [], {}
+    for a in out:
+        r = rel.get(a["key"][4:]) or {}
+        if not r.get("id") or a["status"] == "maybe":
+            grouped.append(a)
+            continue
+        tid_row = next((x for x in tidal if _rel_norm(x["album"]) == _rel_norm(r["title"]) and
+                        (x["va"] or any(E._sim(p, q) >= 0.8 for p in E._artists(x["artist"]) for q in E._artists(r["artist"])))), None)
+        if tid_row is not None:                         # the TIDAL list has that release: add the track there
+            tid_row["tracks"] += a["tracks"]
+            if tid_row["status"] == "have" and a["tracks"][0]["own"] != "yes":
+                tid_row["status"] = "part"              # a heard track you don't own yet: never hide it under HAVE
+            continue
+        g = by_id.get(r["id"])
+        if g is None:
+            va = E.norm(r["artist"]) in ("various", "various artists")
+            g = by_id[r["id"]] = dict(a, key="dg:" + str(r["id"]), album=r["title"], artist="Various Artists" if va else r["artist"],
+                                      va=va, type=(r.get("kind") or "release").upper(), year=r.get("year") or a["year"],
+                                      ntracks=str(r.get("ntracks") or ""), url=r.get("url", ""), src="discogs",
+                                      label=" ".join(x for x in (r.get("label", ""), r.get("catno", "")) if x),
+                                      format=r.get("format", ""), tracks=[], owned=0,
+                                      q=re.sub(r"\s+", " ", ("" if va else r["artist"] + " ") + r["title"]).strip())
+            grouped.append(g)
+        g["tracks"] += a["tracks"]
+        g["owned"] += a["owned"]
+        g["first"] = min(g["first"], a["first"])
+    for g in by_id.values():                            # status of a grouped release from its heard tracks
+        own = [t["own"] for t in g["tracks"]]
+        g["status"] = "have" if all(o == "yes" for o in own) else ("part" if any(own) else "dig")
+    out = grouped
     ticks = E.load_json(WANTS_TICKS, {})
     for a in out:
         a["got_on"] = ticks.get(a["key"], "")
@@ -1027,8 +1094,11 @@ def wants():
     lib = library()
     ticks = E.load_json(WANTS_TICKS, {})
     idx = T.load(out_dir, dj_table()) if out_dir else {}
+    rel_m = RELEASES.stat().st_mtime if RELEASES.exists() else 0
+    if RELJOB["busy"]:
+        rel_m = WANTS_CACHE.get("rel_m", rel_m)        # don't rebuild for every finished lookup, only at the end
     sig = (str(p), p.stat().st_mtime if p else 0, lib.path.name if lib else "", lib.mtime if lib else 0,
-           json.dumps(ticks, sort_keys=True), id(idx), len(idx))
+           json.dumps(ticks, sort_keys=True), id(idx), len(idx), rel_m)
     if WANTS_CACHE["sig"] != sig:
         data = E.build_wants(lib, p, ticks) if p else []
         data += trackid_wants(lib, data, idx)
@@ -1041,15 +1111,19 @@ def wants():
             a["love"], a["love_artist"] = love.get(best, (0, ""))
         for a in data:
             a["status0"], a["got0"] = a["status"], a.get("got_on", "")
-        WANTS_CACHE.update(sig=sig, data=data)
+        WANTS_CACHE.update(sig=sig, data=data, rel_m=rel_m)
+        done = E.load_json(RELEASES, {})
+        todo = [a["key"][4:] for a in data if a.get("src") == "trackid" and a["status"] != "maybe" and a["key"][4:] not in done]
+        release_lookup(todo)
     try:
         mark_arrived(WANTS_CACHE["data"])
     except Exception:
         log("wants: arrived check failed", traceback.format_exc())
-    n_tid = sum(1 for a in WANTS_CACHE["data"] if a.get("src") == "trackid")
+    n_tid = sum(len(a["tracks"]) for a in WANTS_CACHE["data"] if a.get("src") in ("trackid", "discogs"))
     return {"albums": WANTS_CACHE["data"], "source": ("Track-ID" + (f" ({n_tid} not on TIDAL)" if n_tid else "")) + (" + " + p.name if p else ""),
             "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)) if p else time.strftime("%d.%m.%Y %H:%M"),
-            "collection": lib.path.name if lib else ""}
+            "collection": lib.path.name if lib else "", "lookup": dict(RELJOB),
+            "has_discogs": bool(settings().get("discogs_token"))}
 
 
 # ---------------------------------------------------------------- intake (new albums -> FLAC master + MP3 mirror)
