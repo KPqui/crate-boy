@@ -940,10 +940,31 @@ def _rel_norm(s):
     return re.sub(r"\s+(ep|lp|single)$", "", E.norm(s)).strip()
 
 
+ARR = {"busy": False, "data": None}
+
+
+def arrived_refresh():
+    """Read the drop folder + filed albums in the background (a big drop folder takes a while the first time),
+    so WANTS opens right away and fills in GOT / PART when this is done."""
+    if ARR["busy"]:
+        return
+    ARR["busy"] = True
+
+    def run():
+        try:
+            ARR["data"] = arrived_albums()
+        except Exception:
+            log("wants: reading the drop folder failed", traceback.format_exc())
+        finally:
+            ARR["busy"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
 def mark_arrived(data):
     """Wants you already got: the release (or every track you heard from it) is in the drop folder or was filed.
     Complete (enough audio files for the whole release) -> GOT by itself, no ticking needed."""
-    arr = arrived_albums()
+    arr = [dict(x) for x in ARR["data"] or []]
+    arrived_refresh()
     if not arr:
         for a in data:
             a.pop("arrived", None)
@@ -998,7 +1019,7 @@ def wants_why(key):
     an = _rel_norm(a["album"])
     heard = [_rel_norm(t["title"]) for t in a["tracks"]]
     rows = []
-    for x in arrived_albums():
+    for x in ARR["data"] or []:
         xn = _rel_norm(x.get("album") or "")
         titles = {_rel_norm(t) for _, t in x.get("tracks") or [] if t}
         pairs = {(_rel_norm(ar), _rel_norm(t)) for ar, t in x.get("tracks") or []}
@@ -1149,6 +1170,7 @@ def wants():
     return {"albums": WANTS_CACHE["data"], "source": ("Track-ID" + (f" ({n_tid} not on TIDAL)" if n_tid else "")) + (" + " + p.name if p else ""),
             "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)) if p else time.strftime("%d.%m.%Y %H:%M"),
             "collection": lib.path.name if lib else "", "lookup": dict(RELJOB),
+            "arrived_busy": ARR["busy"] and ARR["data"] is None,
             "has_discogs": bool(settings().get("discogs_token"))}
 
 

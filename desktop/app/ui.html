@@ -1036,9 +1036,9 @@ function renderWants(){
   const L=$("w-list");
   if(W.error&&!W.albums.length){L.innerHTML=`<div class="box">${esc(W.error)}<br><span class="muted">Ask Claude to export your TIDAL "All Nights" playlist with albums.</span></div>`;$("w-sum").textContent="";$("w-more").style.display="none";return}
   const A=W.albums,c={dig:0,part:0,got:0,have:0,maybe:0};A.forEach(a=>c[a.status]=(c[a.status]||0)+1);
-  const LK=W.lookup||{};clearTimeout(wPoll);if(LK.busy&&view==="wants")wPoll=setTimeout(()=>loadWants(true),8000);
+  const LK=W.lookup||{};clearTimeout(wPoll);if((LK.busy||W.arrived_busy)&&view==="wants")wPoll=setTimeout(()=>loadWants(true),W.arrived_busy?3000:8000);
   $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE · ${c.maybe} MAYBE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`+
-    (LK.busy?`<br><b>🔎 Finding the releases of your Track-ID tracks on Discogs: ${LK.done}/${LK.total}…</b>`:"")+
+    (W.arrived_busy?`<br><b>📥 Checking your drop folder for wants you already got…</b>`:"")+(LK.busy?`<br><b>🔎 Finding the releases of your Track-ID tracks on Discogs: ${LK.done}/${LK.total}…</b>`:"")+
     (!W.has_discogs&&A.some(a=>a.src==="trackid")?`<br><span class="muted">Add your Discogs token in INTAKE (setup) so the Track-ID tracks get their release names.</span>`:"");
   const q=$("w-q").value.trim().toLowerCase();
   let rows=A.filter(a=>(wF==="all"||a.status===wF)&&(!q||(a.album+" "+a.artist+" "+a.tracks.map(t=>t.artist+" "+t.title).join(" ")).toLowerCase().includes(q)));
