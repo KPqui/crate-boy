@@ -516,7 +516,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="idj" id="w-dj"></div>
         <div class="wbar">
           <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
-          <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="all">ALL</button></span>
+          <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="maybe" title="tracks Shazam caught only once: not sure, but kept so nothing good gets lost">MAYBE</button><button data-v="all">ALL</button></span>
           <span class="seg" id="w-s"><button data-v="list">PLAYLIST</button><button data-v="played" class="on" title="independent DJs first (a b2b night counts once), then deep digs (5+ years old, still played more than once), loved artists, one DJ playing it in several sets, tracks heard, club, newest">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
           <button class="btn sm" onclick="loadWants(true)">REFRESH</button>
         </div>
@@ -1011,7 +1011,7 @@ poll();setInterval(poll,2500);loadWishes();
 addEventListener("pagehide",()=>{try{navigator.sendBeacon("/api/bye","{}")}catch(e){}});
 
 /* ======================================================= wants (digging list) */
-let W=null,wF="dig",wS="played",wLimit=150;
+let W=null,wF="dig",wS="played",wLimit=150,wPoll=null;
 async function loadWants(force){
   if(W&&!force){renderWants();return}
   const r=await fetch("/api/wants");W=await r.json().catch(()=>({albums:[],error:"Could not load the dig list"}));renderWants()}
@@ -1029,14 +1029,17 @@ function playedTxt(f){if(!f||!(f.djs||[]).length)return"";const dj=f.djs.filter(
 function wLinks(a){const q=encodeURIComponent(a.q);
   return `<a class="btn sm" target="_blank" href="https://bandcamp.com/search?q=${q}&item_type=a">BANDCAMP</a>`+
     `<a class="btn sm" target="_blank" href="https://www.discogs.com/search/?q=${q}&type=all">DISCOGS</a>`+
-    (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">${a.src==="trackid"?"SHAZAM":"TIDAL"}</a>`:"")}
+    (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">${a.src==="trackid"?"SHAZAM":a.src==="discogs"?"THIS RELEASE":"TIDAL"}</a>`:"")}
 let wDJ=new Set();function wToggleDJ(d){d===""?wDJ.clear():wDJ.has(d)?wDJ.delete(d):wDJ.add(d);renderWants()}
 function renderWants(){
   if(!W)return;
   const L=$("w-list");
   if(W.error&&!W.albums.length){L.innerHTML=`<div class="box">${esc(W.error)}<br><span class="muted">Ask Claude to export your TIDAL "All Nights" playlist with albums.</span></div>`;$("w-sum").textContent="";$("w-more").style.display="none";return}
-  const A=W.albums,c={dig:0,part:0,got:0,have:0};A.forEach(a=>c[a.status]++);
-  $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`;
+  const A=W.albums,c={dig:0,part:0,got:0,have:0,maybe:0};A.forEach(a=>c[a.status]=(c[a.status]||0)+1);
+  const LK=W.lookup||{};clearTimeout(wPoll);if(LK.busy&&view==="wants")wPoll=setTimeout(()=>loadWants(true),8000);
+  $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE · ${c.maybe} MAYBE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`+
+    (LK.busy?`<br><b>🔎 Finding the releases of your Track-ID tracks on Discogs: ${LK.done}/${LK.total}…</b>`:"")+
+    (!W.has_discogs&&A.some(a=>a.src==="trackid")?`<br><span class="muted">Add your Discogs token in INTAKE (setup) so the Track-ID tracks get their release names.</span>`:"");
   const q=$("w-q").value.trim().toLowerCase();
   let rows=A.filter(a=>(wF==="all"||a.status===wF)&&(!q||(a.album+" "+a.artist+" "+a.tracks.map(t=>t.artist+" "+t.title).join(" ")).toLowerCase().includes(q)));
   const dc={};rows.forEach(a=>((a.found||{}).djs||[]).forEach(d=>dc[d]=(dc[d]||0)+1));[...wDJ].forEach(d=>{if(!dc[d])wDJ.delete(d)});
@@ -1049,7 +1052,7 @@ function renderWants(){
   L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
     return `<div class="wa ${a.status}">
       <div><div class="t"><b>${esc(a.album)}</b></div>
-        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.label?" · "+esc(a.label):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${deep(a)?` · <b>⛏ DEEP DIG: ${wAge(a)} years old, still played</b>`:""}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.arrived?` · <b>📥 ${esc(a.arrived.where)}: ${a.arrived.files}${a.ntracks?"/"+esc(a.ntracks):""} files${a.arrived.complete?" ✓":""}</b>`:a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
+        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.label?" · "+esc(a.label):""}${a.format?" · "+esc(a.format):""}${(a.weak_recs||[]).length?" · <b>Shazam caught it once in: "+esc(a.weak_recs.slice(0,3).join(", "))+"</b>":""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${deep(a)?` · <b>⛏ DEEP DIG: ${wAge(a)} years old, still played</b>`:""}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.arrived?` · <b>📥 ${esc(a.arrived.where)}: ${a.arrived.files}${a.ntracks?"/"+esc(a.ntracks):""} files${a.arrived.complete?" ✓":""}</b>`:a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
       <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
         <button class="btn sm" onclick="wCopy(${i})">COPY</button>
         <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>

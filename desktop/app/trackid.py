@@ -110,12 +110,18 @@ def load(out_dir, table=None):
                         continue
                     # single Shazam hits ("check" with 1 hit, "odd") are often phantoms that show up in many
                     # nights (an old trance hit in every set): only sure IDs count as "played by".
-                    if not (st in ("locked", "list") or (st == "check" and hits >= 2)):
-                        continue
+                    strong = st in ("locked", "list") or (st == "check" and hits >= 2)
                     k = key(a, t)
-                    if k not in names or (r.get("label") and not names[k].get("label")):
+                    if k not in names or (strong and names[k].get("weak")) or (r.get("label") and not names[k].get("label")):
+                        old = names.get(k) or {}
                         names[k] = {"artist": a, "title": t, "label": (r.get("label") or "").strip(),
-                                    "released": (r.get("released") or "").strip(), "url": (r.get("url") or "").strip()}
+                                    "released": (r.get("released") or "").strip(), "url": (r.get("url") or "").strip(),
+                                    "weak": not strong and old.get("weak", True), "recs": old.get("recs", [])}
+                    if rec not in names[k]["recs"]:
+                        names[k]["recs"].append(rec)
+                    if not strong:
+                        # single Shazam hits are kept apart (MAYBE in WANTS), never thrown away: some are real finds
+                        continue
                     hits = idx.setdefault(k, [])
                     if not any(h["rec"] == rec for h in hits):
                         hits.append({"rec": rec, "kind": kind, "djs": djs, "date": f.stat().st_mtime, "sure": st == "locked"})
