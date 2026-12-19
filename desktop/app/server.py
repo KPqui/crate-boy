@@ -898,6 +898,91 @@ def artist_love(lib):
     return out
 
 
+_FOLDER_TAGS = {}
+
+
+def _folder_album(d):
+    """Album info from the audio files of one filed MP3 folder (cached by folder mtime)."""
+    d = Path(d)
+    try:
+        sig = (str(d), d.stat().st_mtime)
+    except OSError:
+        return None
+    if sig not in _FOLDER_TAGS:
+        files = sorted(f for f in d.rglob("*") if f.is_file() and f.suffix.lower() in I.AUDIO)
+        tags = [I.read_tags(f) for f in files[:60]]
+        first = lambda k: collections.Counter(t[k] for t in tags if t.get(k)).most_common(1)[0][0] if any(t.get(k) for t in tags) else ""
+        _FOLDER_TAGS[sig] = {"album": first("album") or d.name, "artist": first("albumartist") or first("artist"),
+                             "files": len(files), "tracks": [(t.get("artist") or "", t.get("title") or "") for t in tags if t.get("title")]}
+    return _FOLDER_TAGS[sig]
+
+
+def arrived_albums():
+    """Albums that came in but may not be in the collection export yet: waiting in the drop folder, or filed."""
+    out = []
+    st = intake_paths()
+    if st.get("drop"):
+        for a in I.scan(st["drop"]):
+            out.append(dict(a, where="in your drop folder"))
+    for e in intake_log()[-200:]:
+        info = _folder_album(e.get("mp3") or "") if e.get("mp3") else None
+        if info:
+            out.append(dict(info, where="filed " + (e.get("t") or "")[:10]))
+    return out
+
+
+_VERSIONY = re.compile(r"(?i)\b(remix|mix|edit|version|dub|vip|rework|live|instrumental|refix|bootleg)\b")
+
+
+def _rel_norm(s):
+    """Release / track name for matching: drops [cat no] / (2024) / (FLAC) / - EP, keeps (X Remix) etc."""
+    s = re.sub(r"[(\[]([^)\]]*)[)\]]", lambda m: " " + m.group(1) + " " if _VERSIONY.search(m.group(1)) else " ", s or "")
+    return re.sub(r"\s+(ep|lp|single)$", "", E.norm(s)).strip()
+
+
+def mark_arrived(data):
+    """Wants you already got: the release (or every track you heard from it) is in the drop folder or was filed.
+    Complete (enough audio files for the whole release) -> GOT by itself, no ticking needed."""
+    arr = arrived_albums()
+    if not arr:
+        for a in data:
+            a.pop("arrived", None)
+        return
+    for x in arr:
+        x["_an"] = _rel_norm(x.get("album") or "")
+        x["_ar"] = E._artists(x.get("artist") or "")
+        x["_tk"] = [(E._artists(ar), _rel_norm(ti)) for ar, ti in x.get("tracks") or []]
+    for a in data:
+        a["status"], a["got_on"] = a.get("status0", a["status"]), a.get("got0", a.get("got_on", ""))
+        a.pop("arrived", None)
+        if a["status"] == "have":
+            continue
+        an, aa = _rel_norm(a["album"]), E._artists(a["artist"])
+        heard = [(E._artists(t["artist"]), _rel_norm(t["title"])) for t in a["tracks"]]
+        best = None
+        for x in arr:
+            same_alb = bool(an) and x["_an"] == an and (a["va"] or not x["_ar"] or
+                                                       any(E._sim(p, q) >= 0.8 for p in aa for q in x["_ar"]))
+            hit = sum(1 for ha, ht in heard if any(ht and ht == xt and (not ha or not xa or any(E._sim(p, q) >= 0.8 for p in ha for q in xa))
+                                                     for xa, xt in x["_tk"]))
+            if not same_alb and not (heard and hit == len(heard)):
+                continue
+            try:
+                full = int(a.get("ntracks") or 0)
+            except ValueError:
+                full = 0
+            complete = x["files"] >= full if full else (heard and hit == len(heard))
+            cand = {"where": x["where"], "files": x["files"], "complete": bool(complete), "heard": hit}
+            if best is None or (cand["complete"], cand["heard"]) > (best["complete"], best["heard"]):
+                best = cand
+        if best:
+            a["arrived"] = best
+            if best["complete"]:                      # whole release there: wanted no more
+                a["status"], a["got_on"] = "got", best["where"]
+            elif a["status"] == "dig":                # only some of it: shows under PART with the 📥 note
+                a["status"] = "part"
+
+
 def wants():
     p = wants_csv()
     if p is None:
@@ -915,7 +1000,13 @@ def wants():
             names.discard("various artists")
             best = max(names, key=lambda x: love.get(x, (0, ""))[0], default="")
             a["love"], a["love_artist"] = love.get(best, (0, ""))
+        for a in data:
+            a["status0"], a["got0"] = a["status"], a.get("got_on", "")
         WANTS_CACHE.update(sig=sig, data=data)
+    try:
+        mark_arrived(WANTS_CACHE["data"])
+    except Exception:
+        log("wants: arrived check failed", traceback.format_exc())
     return {"albums": WANTS_CACHE["data"], "source": p.name,
             "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)),
             "collection": lib.path.name if lib else ""}
