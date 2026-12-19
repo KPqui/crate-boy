@@ -76,7 +76,7 @@ def key(artist, title):
     return a + "|" + _base(title)
 
 
-_CACHE = {"sig": None, "idx": {}}
+_CACHE = {"sig": None, "idx": {}, "names": {}}
 
 
 def load(out_dir, table=None):
@@ -94,7 +94,7 @@ def load(out_dir, table=None):
     sig = (tuple((str(f), f.stat().st_mtime) for f, _, _ in files), repr(sorted((table or {}).items())))
     if _CACHE["sig"] == sig:
         return _CACHE["idx"]
-    idx = {}
+    idx, names = {}, {}
     for f, kind, rec in files:
         djs = djs_for(rec, kind, table)
         try:
@@ -112,13 +112,22 @@ def load(out_dir, table=None):
                     # nights (an old trance hit in every set): only sure IDs count as "played by".
                     if not (st in ("locked", "list") or (st == "check" and hits >= 2)):
                         continue
-                    hits = idx.setdefault(key(a, t), [])
+                    k = key(a, t)
+                    if k not in names or (r.get("label") and not names[k].get("label")):
+                        names[k] = {"artist": a, "title": t, "label": (r.get("label") or "").strip(),
+                                    "released": (r.get("released") or "").strip(), "url": (r.get("url") or "").strip()}
+                    hits = idx.setdefault(k, [])
                     if not any(h["rec"] == rec for h in hits):
                         hits.append({"rec": rec, "kind": kind, "djs": djs, "date": f.stat().st_mtime, "sure": st == "locked"})
         except OSError:
             continue
-    _CACHE.update(sig=sig, idx=idx)
+    _CACHE.update(sig=sig, idx=idx, names=names)
     return idx
+
+
+def names():
+    """{track key: {artist, title, label, released, url}} of every sure ID from the last load()."""
+    return _CACHE["names"]
 
 
 def found_for(tracks, idx):

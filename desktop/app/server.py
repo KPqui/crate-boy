@@ -976,7 +976,7 @@ def mark_arrived(data):
             n = x["files"]
             if len(x["_tk"]) == n:
                 n = len({t for _, t in x["_tk"] if t})
-            complete = bool(full) and n >= full
+            complete = (bool(full) and n >= full) or (a.get("src") == "trackid" and hit >= 1)
             cand = {"where": x["where"], "files": n, "complete": complete, "heard": hit}
             if best is None or (cand["complete"], cand["heard"]) > (best["complete"], best["heard"]):
                 best = cand
@@ -988,16 +988,50 @@ def mark_arrived(data):
                 a["status"] = "part"
 
 
+def trackid_wants(lib, tidal, idx):
+    """Track-ID is the main source: every sure ID from club / web set recordings that the TIDAL list doesn't
+    have (Bandcamp- or Discogs-only tracks) becomes its own row, so nothing is missed."""
+    have = {T.key(t["artist"], t["title"]) for a in tidal for t in a["tracks"]}
+    out = []
+    for k, n in T.names().items():
+        hits = idx.get(k) or []
+        if k in have or not any(h["kind"] != "mine" for h in hits):
+            continue                                   # already in the TIDAL list / only from your own sets
+        t, same = E.find_exact(lib, n["artist"], n["title"]) if lib else (None, False)
+        own = ("yes" if same else "version") if t is not None else ""
+        year = (n.get("released") or "")[:4]
+        out.append({"key": "tid:" + k, "album": n["title"], "artist": n["artist"], "va": False, "type": "TRACK ID",
+                    "year": year if year.isdigit() else "", "ntracks": "", "url": n.get("url", ""), "src": "trackid",
+                    "label": n.get("label", ""), "first": 100000 + len(out),
+                    "tracks": [{"artist": n["artist"], "title": n["title"], "own": own,
+                                "coll": f'{t.get("Artist")} - {t.get("Name")}' if t is not None else "",
+                                "stars": E.xml_to_stars(t.get("Rating")) if t is not None else None}],
+                    "in_coll": 0, "owned": 1 if own == "yes" else 0,
+                    "status": "have" if own == "yes" else ("part" if own else "dig"),
+                    "q": re.sub(r"\s+", " ", re.sub(r"[(\[].*?[)\]]", " ", n["artist"] + " " + n["title"])).strip()})
+    ticks = E.load_json(WANTS_TICKS, {})
+    for a in out:
+        a["got_on"] = ticks.get(a["key"], "")
+        if a["got_on"] and a["status"] != "have":
+            a["status"] = "got"
+    return out
+
+
 def wants():
+    """Dig list. Track-ID (every sure ID from club and web set recordings) is the main source; the TIDAL
+    playlist export, when there is one, adds album names, track counts and links."""
     p = wants_csv()
-    if p is None:
-        return {"albums": [], "source": "", "error": "No TIDAL album list found yet (tidal_all_nights_albums.csv)."}
+    out_dir = trackid_out()
+    if p is None and not out_dir:
+        return {"albums": [], "source": "", "error": "No Track-ID results or TIDAL album list found yet."}
     lib = library()
     ticks = E.load_json(WANTS_TICKS, {})
-    sig = (str(p), p.stat().st_mtime, lib.path.name if lib else "", lib.mtime if lib else 0, json.dumps(ticks, sort_keys=True))
+    idx = T.load(out_dir, dj_table()) if out_dir else {}
+    sig = (str(p), p.stat().st_mtime if p else 0, lib.path.name if lib else "", lib.mtime if lib else 0,
+           json.dumps(ticks, sort_keys=True), id(idx), len(idx))
     if WANTS_CACHE["sig"] != sig:
-        data = E.build_wants(lib, p, ticks)
-        idx = T.load(trackid_out(), dj_table()) if trackid_out() else {}
+        data = E.build_wants(lib, p, ticks) if p else []
+        data += trackid_wants(lib, data, idx)
         love = artist_love(lib)
         for a in data:
             a["found"] = T.found_for([(t["artist"], t["title"]) for t in a["tracks"]], idx)
@@ -1012,8 +1046,9 @@ def wants():
         mark_arrived(WANTS_CACHE["data"])
     except Exception:
         log("wants: arrived check failed", traceback.format_exc())
-    return {"albums": WANTS_CACHE["data"], "source": p.name,
-            "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)),
+    n_tid = sum(1 for a in WANTS_CACHE["data"] if a.get("src") == "trackid")
+    return {"albums": WANTS_CACHE["data"], "source": ("Track-ID" + (f" ({n_tid} not on TIDAL)" if n_tid else "")) + (" + " + p.name if p else ""),
+            "updated": time.strftime("%d.%m.%Y %H:%M", time.localtime(p.stat().st_mtime)) if p else time.strftime("%d.%m.%Y %H:%M"),
             "collection": lib.path.name if lib else ""}
 
 
