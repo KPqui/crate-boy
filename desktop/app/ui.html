@@ -1029,7 +1029,7 @@ function playedTxt(f){if(!f||!(f.djs||[]).length)return"";const dj=f.djs.filter(
 function wLinks(a){const q=encodeURIComponent(a.q);
   return `<a class="btn sm" target="_blank" href="https://bandcamp.com/search?q=${q}&item_type=a">BANDCAMP</a>`+
     `<a class="btn sm" target="_blank" href="https://www.discogs.com/search/?q=${q}&type=all">DISCOGS</a>`+
-    (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">TIDAL</a>`:"")}
+    (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">${a.src==="trackid"?"SHAZAM":"TIDAL"}</a>`:"")}
 let wDJ=new Set();function wToggleDJ(d){d===""?wDJ.clear():wDJ.has(d)?wDJ.delete(d):wDJ.add(d);renderWants()}
 function renderWants(){
   if(!W)return;
@@ -1049,7 +1049,7 @@ function renderWants(){
   L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
     return `<div class="wa ${a.status}">
       <div><div class="t"><b>${esc(a.album)}</b></div>
-        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${deep(a)?` · <b>⛏ DEEP DIG: ${wAge(a)} years old, still played</b>`:""}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.arrived?` · <b>📥 ${esc(a.arrived.where)}: ${a.arrived.files}${a.ntracks?"/"+esc(a.ntracks):""} files${a.arrived.complete?" ✓":""}</b>`:a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
+        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.label?" · "+esc(a.label):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${deep(a)?` · <b>⛏ DEEP DIG: ${wAge(a)} years old, still played</b>`:""}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.arrived?` · <b>📥 ${esc(a.arrived.where)}: ${a.arrived.files}${a.ntracks?"/"+esc(a.ntracks):""} files${a.arrived.complete?" ✓":""}</b>`:a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
       <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
         <button class="btn sm" onclick="wCopy(${i})">COPY</button>
         <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
