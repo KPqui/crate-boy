@@ -493,7 +493,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <button data-v="old" onclick="iSetF('old')" title="had it for longer / gifted">OLDER</button>
           <button data-v="later" onclick="iSetF('later')">LATER</button>
           <button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span>
-          <span class="seg" id="i-ord" style="margin-left:8px"><button data-v="prio" class="on" onclick="iSetOrd('prio')">PRIORITY</button><button data-v="played" onclick="iSetOrd('played')" title="independent DJs first (a b2b night counts once), then one DJ playing it in several sets, then tracks heard, club, newest">MOST PLAYED</button></span></div>
+          <span class="seg" id="i-ord" style="margin-left:8px"><button data-v="prio" class="on" onclick="iSetOrd('prio')">PRIORITY</button><button data-v="played" onclick="iSetOrd('played')" title="independent DJs first (a b2b night counts once), then deep digs (5+ years old, still played more than once), loved artists, one DJ playing it in several sets, tracks heard, club, newest">MOST PLAYED</button></span></div>
         <div class="idj" id="i-dj"></div>
         <div class="igrid"><div>
         <div class="ihead" id="i-head"><span></span><span>ALBUM</span><span>GENRE TAGS<br><span class="muted" style="font-family:var(--vt);font-size:14px">written into the files (Rekordbox reads these)</span></span><span>GENRE FOLDER<br><span class="muted" style="font-family:var(--vt);font-size:14px">where the album gets filed</span></span></div>
@@ -517,7 +517,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="wbar">
           <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
           <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="all">ALL</button></span>
-          <span class="seg" id="w-s"><button data-v="list">PLAYLIST</button><button data-v="played" class="on" title="independent DJs first (a b2b night counts once), then one DJ playing it in several sets, then tracks heard, club, newest">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
+          <span class="seg" id="w-s"><button data-v="list">PLAYLIST</button><button data-v="played" class="on" title="independent DJs first (a b2b night counts once), then deep digs (5+ years old, still played more than once), loved artists, one DJ playing it in several sets, tracks heard, club, newest">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
           <button class="btn sm" onclick="loadWants(true)">REFRESH</button>
         </div>
         <div class="wsum" id="w-sum"></div>
@@ -1019,7 +1019,10 @@ function wHeard(a){return a.tracks.length}
 // priority: independent DJs (a b2b night counts once) > one DJ playing it in several sets > several tracks of the release
 // heard > heard in a club (pocket) > most recent night
 // + artists you already rate 4-5 stars in your collection (right after independent DJs), sure IDs before shaky ones
-function plays(a){const f=a.found||{};return [f.indep||0,(a.love||0)>=2?1:0,f.repeat||0,f.n||0,a.love||0,f.sure||0,f.club||0,f.last||0]}
+// DEEP DIG: a release 5+ years old that still got played more than once (several DJs, or one DJ in several sets)
+function wAge(a){const y=parseInt(a.year)||0;return y?new Date().getFullYear()-y:0}
+function deep(a){const f=a.found||{};return wAge(a)>=5&&Math.max(f.indep||0,f.repeat||0)>=2}
+function plays(a){const f=a.found||{},d=deep(a);return [f.indep||0,d?1:0,(a.love||0)>=2?1:0,f.repeat||0,f.n||0,d?wAge(a):0,a.love||0,f.sure||0,f.club||0,f.last||0]}
 function byPlays(x,y){const a=plays(x),b=plays(y);for(let i=0;i<a.length;i++)if(b[i]!==a[i])return b[i]-a[i];return 0}
 function playedTxt(f){if(!f||!(f.djs||[]).length)return"";const dj=f.djs.filter(d=>d!=="my sets");
   return " · <b>played by "+esc(dj.join(", ")||f.djs.join(", "))+"</b>"+(f.indep>1?` · ${f.indep} independent DJs`:"")+(f.repeat_dj?` · ${esc(f.repeat_dj)} ${f.repeat}×`:"")+((f.recs||[]).length>1?` · ${f.recs.length} sets`:"")+(f.n>1?` · ${f.n} tracks`:"")}
@@ -1046,7 +1049,7 @@ function renderWants(){
   L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
     return `<div class="wa ${a.status}">
       <div><div class="t"><b>${esc(a.album)}</b></div>
-        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
+        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${deep(a)?` · <b>⛏ DEEP DIG: ${wAge(a)} years old, still played</b>`:""}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
       <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
         <button class="btn sm" onclick="wCopy(${i})">COPY</button>
         <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
