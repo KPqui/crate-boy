@@ -1733,8 +1733,9 @@ def gear_retrack(d):
     return {"ok": True, "name": mp3.stem, "tracks": len(tracks)}
 
 
-def gear_bring(d):
-    """Recording from the card + tracklist from a stick -> Track-ID's IN\\my sets. The card and stick are only read."""
+def gear_bring(d, wait=False):
+    """Recording from the card + tracklist from a stick -> Track-ID's IN\\my sets. The card and stick are only read.
+    wait=True (GO) runs it right here and returns the result instead of starting a background job."""
     if GEAR["busy"]:
         return {"error": "Already bringing a set in."}
     take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
@@ -1806,8 +1807,248 @@ def gear_bring(d):
             GEAR["busy"] = False
             GEAR["step"] = ""
 
+    if wait:
+        job()
+        if GEAR["error"]:
+            return {"error": GEAR["error"]}
+        return dict(GEAR["result"] or {}, ok=True, mp3=str(mp3))
     threading.Thread(target=job, daemon=True).start()
     return {"ok": True, "name": mp3.stem}
+
+
+# ---------------------------------------------------------------- GO: every new recording in, Track-ID by itself
+GO = {"running": False, "items": [], "started": "", "finished": ""}
+GO_MIN_SECS = 15 * 60          # shorter recordings are tests or sound checks: GO leaves them out
+SO808_URL = "http://127.0.0.1:8808/"
+
+
+def so808_dir():
+    return myset_dir().parent.parent
+
+
+def _go_name(take, tracks):
+    """The set's name, the way FUSE builds it: date - BPM range - style words - length ramp up/wind down."""
+    tail = " ".join(x for x in (DV.nice_len(take.get("secs")), DV.arc_word(tracks) if tracks else "") if x)
+    style = DV.style_words(tracks) if tracks else ""
+    bpm = DV.bpm_range(tracks) if tracks else ""
+    return _winname(" - ".join(x for x in (take.get("day") or dt.date.today().strftime("%d.%m.%Y"), bpm,
+                                           style or ("" if bpm else "set"), tail) if x))
+
+
+def _analysed(name):
+    o = trackid_out()
+    return bool(o) and (o / "my sets" / f"{name}_trackid" / "tracklist.csv").is_file()
+
+
+def _go_pending_trackid():
+    """Sets Crate Boy brought in that Track-ID has not analysed yet (still in my sets, no tracklist in OUT)."""
+    out = []
+    for rec in E.load_json(SETS_IN, {}).values():
+        mp3 = Path(rec.get("mp3", ""))
+        if rec.get("name") and not _analysed(rec["name"]) and mp3.is_file() and mp3.parent == myset_dir():
+            out.append({"name": rec["name"], "mp3": str(mp3), "list": mp3.with_suffix(".csv").is_file()})
+    return out
+
+
+def go_plan():
+    """What GO would do right now: the new recordings on the card (with the stick list each one got) and
+    the brought-in sets still waiting for Track-ID. Nothing is changed by asking."""
+    g = gear_state()
+    skip = set(settings().get("go_skip", []))
+    new = []
+    for r in g["recorders"]:
+        for t in r["takes"]:
+            if t.get("brought") or (t.get("secs") or 0) < GO_MIN_SECS:
+                continue
+            sg = t.get("suggest") or []
+            d = {}
+            if sg:
+                d.update(root=sg[0]["root"], hid=sg[0]["id"])
+            if len(sg) > 1:
+                d.update(root2=sg[1]["root"], hid2=sg[1]["id"])
+            tracks, _, err = _pick_tracks(d) if sg else ([], [], "")
+            new.append({"take": t["id"], "key": _take_key(t), "rec": t["name"], "length": t.get("length", ""), "when": t.get("when", ""),
+                        "day": t.get("day", ""), "lists": sg, "sure": bool(sg) and all(x.get("sure") for x in sg),
+                        "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")),
+                        "name": _go_name(t, tracks), "on": t["id"] not in skip and _take_key(t) not in skip and bool(sg),
+                        "note": err or ("" if sg else "no stick list fits: Track-ID would have to use Shazam")})
+    new.sort(key=lambda x: x["rec"])
+    return {"new": new, "trackid": _go_pending_trackid(), "dest_ok": g["dest_ok"], "dest": g["dest"],
+            "cards": len(g["recorders"]), "sticks": len(g["sticks"]), "busy": GEAR["busy"],
+            "so808": (so808_dir() / "app" / "trackid.py").is_file(), "go": go_state(),
+            "chips": {"cards": [{"root": r["root"], "n": len(r["takes"])} for r in g["recorders"]],
+                      "sticks": [{"root": x["root"], "label": x.get("label", ""), "n": len(x["histories"]), "error": x.get("error", "")}
+                                 for x in g["sticks"]]}}
+
+
+def go_state():
+    return {k: GO[k] for k in ("running", "items", "started", "finished")}
+
+
+def _go_item(**kw):
+    it = dict(state="waiting", msg="", **kw)
+    GO["items"].append(it)
+    return it
+
+
+def _so808_call(path, body=None, timeout=3):
+    import urllib.request
+    req = urllib.request.Request(SO808_URL + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"}, method="GET" if body is None else "POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8") or "{}")
+
+
+def _so808_python():
+    """The Python Track-ID itself runs on (SO808.bat uses the py launcher)."""
+    if sys.platform == "win32" and shutil.which("py"):
+        return ["py", "-3"]
+    return [shutil.which("python3") or shutil.which("python") or sys.executable]
+
+
+def run_trackid(mp3, it, no_shazam):
+    """Track-ID on one set in my sets. If Pocket Track-ID is open, it runs there (its window shows it);
+    otherwise Crate Boy starts Track-ID's engine itself, hidden. Returns "" when done, else what went wrong."""
+    mp3 = Path(mp3)
+    rel = f"my sets/{mp3.name}"
+    for _ in range(240):                           # Track-ID busy with another batch: wait up to ~2 h for it
+        try:
+            r = _so808_call("api/start", {"files": [rel], "no_shazam": no_shazam})
+        except Exception as ex:
+            code = getattr(ex, "code", None)
+            if code == 409:
+                it.update(msg="waiting for Pocket Track-ID to finish what it is doing")
+                time.sleep(30)
+                continue
+            if code:
+                try:
+                    return "Pocket Track-ID said: " + json.loads(ex.read().decode()).get("error", str(ex))
+                except Exception:
+                    return f"Pocket Track-ID said: {ex}"
+            r = None                                  # not running: start the engine ourselves
+        if r and r.get("ok"):
+            it.update(msg="running in Pocket Track-ID")
+            t0 = time.time()
+            while time.time() - t0 < 6 * 3600:
+                time.sleep(5)
+                try:
+                    st = _so808_call("api/state")
+                except Exception:
+                    break                             # window closed mid-way: fall back to checking the files
+                f = next((x for x in st.get("files", []) if x.get("name") == rel), None)
+                busy = st.get("running") or (st.get("side") or {}).get("running")
+                if f and f.get("done") and not (busy and st.get("current") == mp3.name):
+                    return ""
+                if not busy and time.time() - t0 > 20:
+                    return "" if (f and f.get("done")) else "Track-ID stopped before it finished"
+            return "" if _analysed(mp3.stem) else "Track-ID did not finish"
+        break
+    eng = so808_dir() / "app" / "trackid.py"
+    if not eng.is_file():
+        return f"Track-ID was not found ({eng})"
+    cmd = _so808_python() + ["-u", str(eng), str(mp3), "--out", str(so808_dir() / "OUT")] + (["--no-shazam"] if no_shazam else [])
+    env = {**os.environ, "SO808_EVENTS": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    log("go: track-id", " ".join(cmd))
+    p = subprocess.Popen(cmd, cwd=str(eng.parent), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, **kw)
+    last, err = "", ""
+    for raw in p.stdout:
+        line = raw.decode("utf-8", "replace").strip()
+        if line.startswith("@@"):
+            try:
+                ev = json.loads(line[2:])
+            except ValueError:
+                continue
+            if ev.get("ev") == "phase":
+                it.update(msg=ev.get("text", "").capitalize())
+            elif ev.get("ev") == "window" and ev.get("total"):
+                it.update(msg=f"Shazam {ev.get('done', 0)}/{ev['total']}")
+            elif ev.get("ev") in ("error", "fatal"):
+                err = ev.get("text", "")
+        elif line:
+            last = line
+    code = p.wait()
+    if code == 0 and not err and _analysed(mp3.stem):
+        return ""
+    log("go: track-id failed", code, err or last)
+    return err or last or f"Track-ID stopped (code {code})"
+
+
+def go_start(d):
+    """GO: bring in the picked recordings one after another (stick list, name, master, tidy, check), and
+    start Track-ID on each as soon as it is in, plus on brought-in sets still waiting for it."""
+    if GO["running"]:
+        return {"error": "GO is already running."}
+    if GEAR["busy"]:
+        return {"error": "A set is being brought in by hand right now. Try again when it is done."}
+    plan = go_plan()
+    pick = set(d.get("takes") or [])
+    st = settings()
+    skip = set(st.get("go_skip", []))
+    for n in plan["new"]:                         # remember what you leave out, so it stays out next time
+        (skip.discard if n["take"] in pick else skip.add)(n["key"])
+        skip.discard(n["take"])
+    st["go_skip"] = sorted(skip)
+    E.save_json(DATA / "settings.json", st)
+    todo = [n for n in plan["new"] if n["take"] in pick]
+    names = d.get("names") or {}
+    for n in todo:                                # a name you changed on the GO list wins
+        if str(names.get(n["take"]) or "").strip():
+            n["name"] = _winname(str(names[n["take"]]))
+    if not todo and not plan["trackid"]:
+        return {"error": "Nothing new to bring in."}
+    if todo and not plan["dest_ok"]:
+        return {"error": f"Track-ID's folder was not found: {plan['dest']}"}
+    GO.update(running=True, items=[], started=time.strftime("%H:%M"), finished="")
+    items = [(_go_item(kind="set", name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
+    tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"]) for p in plan["trackid"]]
+    q = __import__("queue").Queue()
+    for it in tid_items:
+        q.put((it, it["mp3"], it["list"]))
+
+    def tid_worker():
+        while True:
+            job = q.get()
+            if job is None:
+                return
+            it, mp3, has_list = job
+            it.update(state="trackid", msg="starting Track-ID" + ("" if has_list else " (with Shazam: no stick list)"))
+            try:
+                err = run_trackid(mp3, it, no_shazam=has_list)
+            except Exception as ex:
+                log("go: track-id error", traceback.format_exc())
+                err = str(ex)
+            it.update(state="error" if err else "ready", msg=err or "ready in PLAY")
+
+    def bring_all():
+        tw = threading.Thread(target=tid_worker, daemon=True)
+        tw.start()
+        try:
+            for it, n in items:
+                it.update(state="bringing", msg="bringing in")
+                sg = n["lists"]
+                req = {"take": n["take"], "name": n["name"], "master": True, "trim": True,
+                       "root": sg[0]["root"] if sg else "", "hid": sg[0]["id"] if sg else "",
+                       "root2": sg[1]["root"] if len(sg) > 1 else "", "hid2": sg[1]["id"] if len(sg) > 1 else ""}
+                try:
+                    r = gear_bring(req, wait=True)
+                except Exception as ex:
+                    log("go: bring error", traceback.format_exc())
+                    r = {"error": str(ex)}
+                if r.get("error"):
+                    it.update(state="error", msg=r["error"])
+                    continue
+                qc = r.get("check") or {}
+                it.update(name=r.get("name", it["name"]), check=qc, state="trackid", msg="in my sets, Track-ID is next")
+                q.put((it, r["mp3"], bool(r.get("tracks"))))
+        finally:
+            q.put(None)
+            tw.join()
+            GO.update(running=False, finished=time.strftime("%H:%M"))
+            log("go: done", [(i["name"], i["state"]) for i in GO["items"]])
+
+    threading.Thread(target=bring_all, daemon=True).start()
+    return go_state()
 
 
 # ---------------------------------------------------------------- PLAY: a set on the PC, lights + phone follow
@@ -2135,9 +2376,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"intake": {"busy": INTAKE["busy"], "done": len(INTAKE["done"]), "queue": len(INTAKE["queue"]),
                                              "now": (INTAKE["now"] or "").replace("\\", "/").split("/")[-1], "step": INTAKE["step"]},
                                   "lookup": dict(RELJOB), "arrived": ARR["busy"],
-                                  "gear": {k: GEAR[k] for k in ("busy", "step", "done", "total", "name")}})
+                                  "gear": {k: GEAR[k] for k in ("busy", "step", "done", "total", "name")},
+                                  "go": {"running": GO["running"], "n": len(GO["items"]),
+                                         "left": sum(1 for i in GO["items"] if i["state"] not in ("ready", "error"))}})
             if u.path == "/api/gear":
                 return self.send(gear_state())
+            if u.path == "/api/go":
+                return self.send(go_plan())
+            if u.path == "/api/go/state":
+                return self.send(go_state())
             if u.path == "/api/play/clock":
                 return self.send(play_clock())
             if u.path == "/api/play/cmd":
@@ -2549,6 +2796,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(gear_retrack(d))
             if u.path == "/api/gear/bring":
                 return self.send(gear_bring(d))
+            if u.path == "/api/go":
+                return self.send(go_start(d))
             if u.path == "/api/wants/tick":
                 ticks = E.load_json(WANTS_TICKS, {})
                 if d.get("got"):
