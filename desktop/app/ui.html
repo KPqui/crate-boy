@@ -719,11 +719,11 @@ async function fzTake(id,auto){FZ.take=id;FZ.edited=false;const t=fzTakeObj();
   const sg=(t&&t.suggest||[])[0];FZ.hist=sg?sg.root+"|"+sg.id:"";
   document.querySelectorAll("#fz-takes button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
   await fzHist(FZ.hist)}
-async function fzHist(v){FZ.hist=v;FZ.tracks=[];FZ.bpm="";
-  if(v){const [root,id]=v.split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||""}catch(e){}}
+async function fzHist(v){FZ.hist=v;FZ.tracks=[];FZ.bpm="";FZ.style="";
+  if(v){const [root,id]=v.split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||"";FZ.style=r.style||""}catch(e){}}
   fzRender()}
-function fzAuto(){const t=fzTakeObj()||{},d=new Date(),dd=String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear();
-  return [dd,FZ.word||"set",FZ.bpm,t.length].filter(Boolean).join(" - ")}
+function fzAuto(){const t=fzTakeObj()||{},d=new Date(),dd=t.day||(String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear());
+  return [dd,FZ.word,FZ.bpm,FZ.style||(!FZ.word&&!FZ.bpm?"set":""),t.length].filter(Boolean).join(" - ")}
 function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
   const g=FZ.g,sug=new Set((t.suggest||[]).map(s=>s.root+"|"+s.id));
   const opts=g.sticks.flatMap(s=>s.histories.slice().reverse().map(h=>{const v=s.root+"|"+h.id;
@@ -736,7 +736,7 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
    <br><small class="muted">★ = newest history that fits this recording's length. Each stick only knows the tracks loaded from it.</small></p>
    ${FZ.tracks.length?`<div class="fzlist">${FZ.tracks.map(x=>`<div class="${x.stars?"":"u"}">${x.n}. ${esc(x.artist)} - ${esc(x.title)}${x.stars?" · "+"★".repeat(x.stars):" · to rate"}</div>`).join("")}</div>`:""}
    <p class="fz" style="margin:10px 0 4px">NAME IN TRACK-ID</p>
-   <input id="fz-word" placeholder="what was it? e.g. Random Rate #4" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
+   <input id="fz-word" placeholder="optional: the night's name, e.g. Random Rate #4" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
    <input id="fz-name" value="${esc(FZ.name)}" oninput="FZ.name=this.value;FZ.edited=true" style="width:100%">
    <p class="fz" style="margin:10px 0 4px">START + END <button class="btn sm" onclick="fzPreview()" ${busy?"disabled":""}>SHOW CUTS</button></p>
    <div id="fz-wave"></div>

@@ -354,3 +354,21 @@ def csv_text(tracks):
                     t.get("genre", ""), t.get("bpm") or "", t.get("key", ""),
                     f"{L // 60}:{L % 60:02d}" if L else "", t.get("stars") or 0])
     return f.getvalue()
+
+
+STYLES = ["techno", "breaks", "dub", "bass", "jungle", "d&b", "drum & bass", "garage", "house", "ambient", "idm", "electro",
+          "dubstep", "grime", "footwork", "trance", "tribal", "minimal", "disco", "acid", "hardcore", "downtempo", "reggae"]
+
+
+def style_words(tracks, most=3):
+    """What the set was, from the tracks' genre tags, in KP's naming style ("techno, breaks, dub")."""
+    from collections import Counter
+    c = Counter()
+    for t in tracks:
+        g = (t.get("genre") or "").lower()
+        hit = {s for s in STYLES if re.search(r"(?<![a-z])" + re.escape(s) + r"(?![a-z])", g)}
+        if "drum & bass" in hit:
+            hit = (hit - {"drum & bass"}) | {"d&b"}
+        c.update(hit)
+    n = max(1, len(tracks))
+    return ", ".join(s for s, k in c.most_common(most) if k / n >= 0.15)

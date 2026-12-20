@@ -1433,9 +1433,24 @@ def _fits(h, secs):
     return h["n"] >= 5 and (not secs or 0.6 * secs <= h["total"] <= 4 * secs)
 
 
+GEAR_SEEN = DATA / "gear_seen.json"
+
+
+def take_day(t, seen):
+    """The H6 clock is wrong, so the set's date = the day the card was first plugged in with this recording
+    (before noon counts as the night before: you played late and plugged it in next morning)."""
+    k = _take_key(t)
+    if k not in seen:
+        seen[k] = dt.datetime.now().isoformat(timespec="minutes")
+    when = dt.datetime.fromisoformat(seen[k])
+    return (when - dt.timedelta(days=1) if when.hour < 12 else when).strftime("%d.%m.%Y")
+
+
 def gear_state():
     sticks, recs = DV.scan()
     done = E.load_json(SETS_IN, {})
+    seen = E.load_json(GEAR_SEEN, {})
+    n_seen = len(seen)
     out_s = []
     for s in sticks:
         if s.get("error"):
@@ -1446,12 +1461,14 @@ def gear_state():
     for r in recs:
         takes = []
         for i, t in enumerate(r.get("takes", [])):
-            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")))
+            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=take_day(t, seen))
             if i == 0:   # newest take: the newest history that fits its length, on each stick
                 t["suggest"] = [{"root": s["root"], "id": h["id"]} for s in out_s
                                 for h in [next((h for h in reversed(s["histories"]) if _fits(h, t.get("secs"))), None)] if h]
             takes.append(t)
         out_r.append({"root": r["root"], "label": r.get("label", ""), "takes": takes, "error": r.get("error", "")})
+    if len(seen) != n_seen:
+        E.save_json(GEAR_SEEN, seen)
     return {"sticks": out_s, "recorders": out_r, "dest": str(myset_dir()), "dest_ok": myset_dir().is_dir(),
             "job": {k: v for k, v in GEAR.items()}}
 
@@ -1468,7 +1485,7 @@ def gear_history(root, hid):
     if not s:
         return {"error": "That stick is not plugged in any more."}
     tr = DV.history_tracks(s, int(hid))
-    return {"tracks": tr, "bpm": DV.bpm_range(tr)}
+    return {"tracks": tr, "bpm": DV.bpm_range(tr), "style": DV.style_words(tr)}
 
 
 def gear_name(take, tracks, word=""):
