@@ -55,7 +55,8 @@ body.sz-full .screen{margin:0;height:100vh}
 .fullexit{display:none;position:fixed;right:8px;bottom:8px;z-index:50;font-size:8px;padding:5px 7px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);opacity:.7}
 body.sz-full .fullexit{display:block}
 /* ---------- tabs = crate dividers ---------- */
-.tabs{display:flex;gap:4px;padding:8px 8px 0;background:var(--g2);border-bottom:3px solid var(--g0)}
+.tabs{display:flex;gap:4px;padding:8px 8px 0;background:var(--g2);border-bottom:3px solid var(--g0);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.tabs>*{flex-shrink:0}
 .tab{font-family:var(--px);font-size:11px;padding:9px 14px 7px;background:var(--g3);color:var(--g1);border:3px solid var(--g0);
   border-bottom:none;position:relative;top:3px;clip-path:polygon(0 6px,6px 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)}
 .tab.on{background:var(--g0);color:var(--g3)}
@@ -778,6 +779,10 @@ function hlRender(){const h=HL.h,el=$("health");if(!h||!el)return;const G=(GOP.p
    ${h.so808_old?`<p class="fz" style="color:#9b1e3c">Pocket Track-ID is ${esc(h.so808)}: close it and open it again so it updates.</p>`:""}
    ${bad.length?`<div class="golist">${bad.map(x=>`<div class="gorow ${x.bad.length?"error":""}"><div class="gn"><b>${esc(x.name)}</b><small>${[...x.bad.map(b=>"✕ "+b),...x.warn.map(w=>"? "+w)].map(esc).join("<br>")}</small></div></div>`).join("")}</div>`:
      `<p class="fz muted" style="font-size:17px">Every set's list, date, heard minutes and Track-ID result check out.</p>`}</div>`}
+
+/* tabs too wide for the window: the mouse wheel (and shift + wheel) scrolls them sideways; the open tab stays in view */
+$("tabs").addEventListener("wheel",e=>{const t=$("tabs");if(t.scrollWidth<=t.clientWidth)return;e.preventDefault();t.scrollLeft+=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY},{passive:false});
+document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>b.scrollIntoView({block:"nearest",inline:"nearest"})));
 
 /* ======================================================= LIVE RATING: the phone's couch page on DESK and SORT while PLAY runs */
 let LR={hide:false};
