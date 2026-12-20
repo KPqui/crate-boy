@@ -144,7 +144,11 @@ label{font:7px var(--px)}
 .gline{flex:1.6;min-width:0;font-size:18px;line-height:1;overflow-wrap:anywhere;padding:6px 7px;border:3px solid var(--g0);background:#a8c816;min-height:36px;display:flex;align-items:center}
 .gline.empty{opacity:.75}
 .gline.kept{border-style:dashed}
-.gline.check{background:var(--berry);color:#fff;border-color:var(--berry)}
+.gq{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-height:34px}
+.gq::-webkit-scrollbar{display:none}
+.gq div{flex:none;font-size:19px;line-height:1;padding:6px 8px 4px;border:3px solid var(--g0);background:var(--g3);white-space:nowrap;user-select:none}
+.gq div.add{border-style:dashed}
+.gq div.u{background:var(--g1);color:var(--g3)}
 #gp{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}
 #gp.on{display:flex}
 .gp-in{width:100%;height:84dvh;background:var(--g3);border-top:4px solid var(--g0);display:flex;flex-direction:column;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:6px}
@@ -210,6 +214,7 @@ label{font:7px var(--px)}
     <div class="trow tfind"><input id="tp-title" autocomplete="off" placeholder="TITLE · a few letters"><input id="tp-artist" autocomplete="off" placeholder="ARTIST"><button class="btn sm" id="tp-tx" title="clear title and artist">✕</button>
       <div id="tp-sug"></div></div>
     <div class="trow"><div class="gline" id="tp-gline"></div><input id="tp-misc" autocomplete="off" placeholder="MISC"></div>
+    <div class="gq" id="tp-gq"></div>
     <div class="trow e"><div class="chips ec" id="tp-eadd"></div>
       <span class="seg"><button id="tp-arc" class="on">-</button><button id="tp-both">&amp;</button></span></div>
     <div class="seq" id="tp-eseq"></div>
@@ -285,6 +290,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

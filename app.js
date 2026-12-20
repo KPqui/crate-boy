@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.0.1";
+const APP_VERSION = "2.1";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -421,10 +421,9 @@ function tpKnow(open){
     LIB.tracks.find(x => lnorm(x.title) === lnorm($("#tp-title").value) && (!$("#tp-artist").value || x.n.includes(lnorm($("#tp-artist").value))));
   TP.had = t ? t.stars : 0;
   const key = lnorm($("#tp-title").value) + "|" + lnorm($("#tp-artist").value);
-  if (!GP.touched && key !== GP.key){ GP.orig = t ? t.genre : ""; GP.items = gpParse(GP.orig); GP.checked = false; }
+  if (!GP.touched && key !== GP.key){ GP.orig = t ? t.genre : ""; GP.items = gpParse(GP.orig); GP.checked = false; GP.undo = null; }
   GP.key = key;
   gpLine(); if (S.legend) renderTap();
-  if (open && !GP.checked) gpOpen();          // you picked a track: its genre check comes first
 }
 
 /* ---- genre picker: Genre, then its descriptors, then + GENRE or DONE. Your own words, most used first. */
@@ -448,13 +447,33 @@ function gpVocab(){
 function gpLine(){
   const e = $("#tp-gline"); if (!e) return;
   const s = gpStr(GP.items);
-  const check = !GP.checked && !!$("#tp-title").value.trim();      // genre is checked first, then stars and feel
-  e.textContent = (check ? "CHECK ▸ " : "") + (s || "GENRE ▸ tap");
-  e.classList.toggle("check", check);
-  e.classList.toggle("empty", !s && !check); e.classList.toggle("kept", !!s && !gpSpec() && !check);
+  e.textContent = s || "GENRE ▸ tap to search";
+  e.classList.toggle("empty", !s); e.classList.toggle("kept", !!s && !gpSpec());
+  gqRender();
 }
+/* quick genre row on the page itself: descriptors for the last genre, then what usually goes with it */
+function gqRender(){
+  const e = $("#tp-gq"); if (!e) return;
+  const V = gpVocab(), it = GP.items, last = it[it.length - 1], out = [];
+  if (GP.touched && GP.undo) out.push(`<div class="u" onclick="gqUndo()">↶</div>`);
+  if (!last) V.slice().sort((a, b) => (b.f - a.f) || (b.n - a.n)).slice(0, 10).forEach(x => out.push(`<div onclick="gqG('${esc(x.g).replace(/'/g, "\'")}')">${esc(x.g)}</div>`));
+  else {
+    const v = V.find(x => x.g.toLowerCase() === last.g.toLowerCase());
+    ((v && v.d) || []).map(x => x[0]).filter(d => !last.d.includes(d)).slice(0, 6)
+      .forEach(d => out.push(`<div onclick="gqD('${esc(d).replace(/'/g, "\'")}')">/${esc(d)}</div>`));
+    const taken = new Set(it.map(x => x.g.toLowerCase())), sc = new Map();
+    for (const x of it){ const w = V.find(y => y.g.toLowerCase() === x.g.toLowerCase()); for (const [g, n] of (w && w.w) || []) if (!taken.has(g.toLowerCase())) sc.set(g, (sc.get(g) || 0) + n); }
+    [...sc.keys()].sort((a, b) => sc.get(b) - sc.get(a)).slice(0, 5)
+      .forEach(g => out.push(`<div class="add" onclick="gqG('${esc(g).replace(/'/g, "\'")}')">+ ${esc(g)}</div>`));
+  }
+  e.innerHTML = out.join(""); e.scrollLeft = 0;
+}
+function gqSave(){ GP.undo = JSON.stringify(GP.items); GP.touched = true; }
+function gqG(g){ gqSave(); GP.items.push({ g, d: [] }); buzz(10); gpLine(); }
+function gqD(d){ gqSave(); GP.items[GP.items.length - 1].d.push(d); buzz(10); gpLine(); }
+function gqUndo(){ GP.items = JSON.parse(GP.undo); GP.undo = null; buzz(10); gpLine(); }
 function gpOpen(){ GP.cur = -1; GP.step = "g"; GP.az = ""; $("#gp-q").value = ""; $("#gp").classList.add("on"); gpRender(); }
-function gpClose(){ $("#gp").classList.remove("on"); GP.checked = true; gpLine(); if (S.legend) renderTap(); }
+function gpClose(){ $("#gp").classList.remove("on"); GP.undo = null; gpLine(); if (S.legend) renderTap(); }
 const gpMatch = (name, q) => !q || lnorm(name).split(" ").some(w => w.startsWith(q)) || (q.length >= 3 && lnorm(name).includes(q));
 function gpRender(){
   const V = gpVocab(), q = lnorm($("#gp-q").value), cur = GP.items[GP.cur];
@@ -522,7 +541,7 @@ function gpFirst(){ const [x] = GP.items.splice(GP.cur, 1); GP.items.unshift(x);
 function gpDrop(){ GP.items.splice(GP.cur, 1); GP.touched = true; GP.cur = -1; GP.step = "g"; gpRender(); }
 function gpAZ(l){ GP.az = GP.az === l ? "" : l; $("#gp-q").value = ""; gpRender(); }
 function gpMore(){ GP.cur = -1; GP.step = "g"; GP.az = ""; $("#gp-q").value = ""; gpRender(); }
-function gpReset(){ Object.assign(GP, { items: [], orig: "", touched: false, checked: false, cur: -1, step: "g", az: "" }); gpLine(); }
+function gpReset(){ Object.assign(GP, { items: [], orig: "", touched: false, checked: false, undo: null, cur: -1, step: "g", az: "" }); gpLine(); }
 $("#tp-gline").onclick = gpOpen;
 $("#gp-done").onclick = gpClose; $("#gp-more").onclick = gpMore;
 $("#gp").addEventListener("click", e => { if (e.target.id === "gp") gpClose(); });
