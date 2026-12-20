@@ -1592,6 +1592,7 @@ def _fits(h, secs):
 
 GEAR_SEEN = DATA / "gear_seen.json"
 GEAR_PINS = DATA / "gear_pins.json"
+H6_CLOCK = DATA / "h6_clock.json"      # last known clock offset (days), kept for after the card is cleared
 
 
 def gear_pins():
@@ -1745,6 +1746,11 @@ def gear_state():
     for r in recs:
         takes = []
         off = clock_offset(r.get("takes", []), done)
+        clk = E.load_json(H6_CLOCK, {})
+        if off is not None and clk.get("off") != off:
+            E.save_json(H6_CLOCK, {"off": off, "on": time.strftime("%Y-%m-%d %H:%M")})
+        elif off is None and clk.get("off") is not None:
+            off = clk["off"]                # card cleared: the H6 clock is still off by the same amount
         raw = r.get("takes", [])
         day_of = {t["id"]: (pins.get(_take_key(t)) or {}).get("day") or take_day(t, seen, off) for t in raw}
         good = [s for s in sticks if not s.get("error")]
@@ -2179,11 +2185,11 @@ def _go_pending_trackid():
     return out
 
 
-def go_plan():
+def go_plan(g=None):
     """What GO would do right now: the new recordings on the card (a night the H6 split into several recordings
     comes in as one set), sets whose list or date you pinned differently from how they came in (FIX), and the
     brought-in sets still waiting for Track-ID. Nothing is changed by asking."""
-    g = gear_state()
+    g = g or gear_state()
     st = settings()
     skip = set(st.get("go_skip", []))
     me = st.get("dj_name") or "Kizpe"
@@ -2444,6 +2450,179 @@ def go_start(d):
 
     threading.Thread(target=bring_all, daemon=True).start()
     return go_state()
+
+
+# ---------------------------------------------------------------- CARD: clear the H6 card after GO
+CARD = {"busy": False, "step": "", "done": 0, "total": 0, "result": None, "error": ""}
+CARD_LOG = DATA / "card_cleared.json"
+
+
+def raw_dir():
+    return Path(settings().get("raw_dir") or (OUT / "raw sets"))
+
+
+def _take_files(t):
+    """What clearing one recording deletes: its whole ZOOMnnnn folder (MULTI: stereo mix, inputs, project file),
+    or the single WAV (STEREO mode). None if the path does not look like an H6 recording."""
+    w = Path(t["wav"])
+    if t.get("mode") == "multi":
+        d = w.parent
+        if re.fullmatch(r"ZOOM\d+", d.name, re.I) and d.parent.name.upper().startswith("FOLDER") and d.parent.parent.name.upper() == "MULTI":
+            return d
+        return None
+    if re.match(r"ZOOM\d+", w.name, re.I) and w.suffix.lower() == ".wav" and w.parent.name.upper().startswith("FOLDER"):
+        return w
+    return None
+
+
+def _set_safe(rec):
+    """A brought-in set is safe once its MP3 is in my sets and long enough to be the whole set."""
+    try:
+        mp3 = Path((rec or {}).get("mp3", ""))
+        return mp3.is_file() and mp3.stat().st_size > 1_000_000
+    except OSError:
+        return False
+
+
+def card_plan(g=None):
+    """Recordings on the H6 card that can go: brought in by GO (their MP3 is safe in my sets) and not waiting for a
+    FIX, plus short bits and recordings you never brought in (offered unticked, nothing of them exists elsewhere).
+    Nothing is changed by asking."""
+    g = g or gear_state()
+    plan = go_plan(g)
+    waiting = set()
+    for x in plan["new"]:
+        if x["kind"] != "listen" and x["on"]:
+            waiting.update([x["take"]] + x["more"])
+    keep_def = bool(settings().get("card_keep_raw", False))
+    rows = []
+    for r in g["recorders"]:
+        for t in r["takes"]:
+            if t["id"] in waiting or _take_files(t) is None:
+                continue
+            rec = t.get("brought")
+            gb = round((t.get("bytes") or 0) / 1e9, 2)
+            row = {"take": t["id"], "key": _take_key(t), "rec": t["name"], "root": r["root"], "length": t.get("length", ""),
+                   "gb": gb, "day": t.get("day", ""), "set": "", "brought": False}
+            if rec:
+                if not _set_safe(rec):
+                    continue                 # brought in but the MP3 is gone: keep the recording
+                row.update(set=rec.get("name", ""), brought=True, on=True, keep=keep_def,
+                           note="in my sets as MP3")
+            else:
+                short = (t.get("secs") or 0) < GO_MIN_SECS
+                row.update(on=False, keep=not short,
+                           note="short bit, never brought in" if short else "never brought in: only on this card")
+            rows.append(row)
+    rows.sort(key=lambda x: (not x["brought"], x["rec"]))
+    free = None
+    try:
+        rd = raw_dir()
+        probe = rd if rd.is_dir() else rd.parent
+        free = round(shutil.disk_usage(probe).free / 1e9, 1)
+    except OSError:
+        pass
+    return {"rows": rows, "raw_dir": str(raw_dir()), "free_gb": free, "job": dict(CARD),
+            "go_busy": GO["running"] or GEAR["busy"], "waiting": len(waiting)}
+
+
+def _copy_verified(src, dst, step):
+    """Copy src to dst (via .part), size checked. Returns dst."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    part = dst.with_name(dst.name + ".part")
+    size = src.stat().st_size
+    with open(src, "rb") as fi, open(part, "wb") as fo:
+        got = 0
+        while True:
+            b = fi.read(8 << 20)
+            if not b:
+                break
+            fo.write(b)
+            got += len(b)
+            step(got, size)
+        fo.flush()
+        os.fsync(fo.fileno())
+    if part.stat().st_size != size:
+        part.unlink()
+        raise OSError(f"copy of {src.name} came out the wrong size")
+    part.replace(dst)
+    return dst
+
+
+def card_clear(d):
+    """Clear the ticked recordings from the H6 card. For each: check again that it is the same recording and (if
+    brought in) that its MP3 is safe; copy the untouched WAV to raw sets first when KEEP RAW is ticked (size
+    checked); only then delete it from the card. Every deletion is written to card_cleared.json and the log."""
+    if CARD["busy"]:
+        return {"error": "The card is being cleared already."}
+    if GO["running"] or GEAR["busy"]:
+        return {"error": "GO is still bringing sets in. Clear the card when it is done."}
+    want = list(dict.fromkeys(d.get("clear") or []))
+    keep = set(d.get("keep") or [])
+    if not want:
+        return {"error": "Nothing ticked."}
+    plan = card_plan()
+    rows = {r["take"]: r for r in plan["rows"]}
+    bad = [x for x in want if x not in rows]
+    if bad:
+        return {"error": "The card changed since you looked. Have a look again."}
+    need = sum(rows[x]["gb"] for x in want if x in keep)
+    if need and plan["free_gb"] is not None and plan["free_gb"] < need + 2:
+        return {"error": f"Not enough space on this PC for the raw WAVs ({need:.1f} GB needed, {plan['free_gb']} GB free)."}
+    st = settings()
+    if any(rows[x]["brought"] for x in want):
+        st["card_keep_raw"] = any(rows[x]["brought"] and x in keep for x in want)
+        E.save_json(DATA / "settings.json", st)
+    takes = {t["id"]: t for r in DV.scan()[1] for t in r.get("takes", [])}
+    CARD.update(busy=True, step="CLEARING CARD", done=0, total=len(want), result=None, error="")
+
+    def work():
+        cleared, kept, problems = [], [], []
+        hist = E.load_json(CARD_LOG, [])
+        try:
+            for i, tid in enumerate(want):
+                row, t = rows[tid], takes.get(tid)
+                CARD.update(done=i, step=f"CLEARING {row['rec']}")
+                try:
+                    if not t or _take_key(t) != row["key"]:
+                        raise OSError("not on the card any more, or changed")
+                    if row["brought"] and not _set_safe(E.load_json(SETS_IN, {}).get(row["key"])):
+                        raise OSError("its MP3 is not in my sets any more, so it stays on the card")
+                    target = _take_files(t)
+                    if target is None:
+                        raise OSError("does not look like an H6 recording, left alone")
+                    copy = ""
+                    if tid in keep:
+                        base = re.sub(r'[<>:"/\\|?*]', "-", row["set"] or f"{row['day']} - {row['rec']}").strip()
+                        parts = [x for x in want if x in keep and rows[x]["set"] and rows[x]["set"] == row["set"]]
+                        if len(parts) > 1:
+                            base += f" ({parts.index(tid) + 1} of {len(parts)})"
+                        dst = raw_dir() / f"{base}.wav"
+                        if dst.exists() and dst.stat().st_size != Path(t["wav"]).stat().st_size:
+                            dst = dst.with_name(f"{base} - {row['rec']}.wav")
+                        CARD.update(step=f"KEEPING RAW {row['rec']}")
+                        if not (dst.exists() and dst.stat().st_size == Path(t["wav"]).stat().st_size):
+                            _copy_verified(Path(t["wav"]), dst, lambda got, size: CARD.update(done=i + got / max(1, size) * 0.9))
+                        copy = str(dst)
+                        kept.append(copy)
+                    if target.is_dir():
+                        shutil.rmtree(target)
+                    else:
+                        target.unlink()
+                    cleared.append(row["rec"])
+                    hist.append({"on": time.strftime("%Y-%m-%d %H:%M"), "take": row["key"], "path": str(target), "set": row["set"],
+                                 "raw": copy, "brought": row["brought"]})
+                    E.save_json(CARD_LOG, hist)
+                    log("card: cleared", str(target), "raw kept as " + copy if copy else "")
+                except Exception as ex:
+                    problems.append(f"{row['rec']}: {ex}")
+                    log("card: kept", row["rec"], str(ex))
+        finally:
+            CARD.update(busy=False, step="", done=len(want),
+                        result={"cleared": cleared, "kept": kept, "problems": problems, "at": time.strftime("%H:%M")})
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"ok": True, "job": dict(CARD)}
 
 
 # ---------------------------------------------------------------- BACK: ratings into Rekordbox, sticks refreshed
@@ -2727,12 +2906,7 @@ class CouchH(BaseHTTPRequestHandler):
         if p in ("/", "/index.html"):
             return self._send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
         if p == "/clock":
-            c = play_clock()
-            s = play_set(c["set"]) if c.get("set") else None
-            return self._send({"state": c["state"], "set": c["set"], "pos_s": c["pos_s"], "at_ms": c["at_ms"],
-                               "now_ms": _now_ms(), "seq": c["seq"],
-                               "tracks": [{k: t.get(k) for k in ("t", "artist", "title", "stars", "rate")}
-                                          for t in (s["tracks"] if s else [])]})
+            return self._send(couch_clock())
         self._send({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -2744,21 +2918,36 @@ class CouchH(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
         except ValueError:
             return self._send({"error": "bad"}, 400)
-        if p == "/rate":
-            r = d.get("rating")
-            if not (isinstance(r, int) and 1 <= r <= 5) or not d.get("title"):
-                return self._send({"error": "bad"}, 400)
-            phone_process(None, {"kind": "tap", "title": str(d["title"])[:200], "artist": str(d.get("artist", ""))[:200],
-                                 "rating": r, "misc": "", "comment": "",
-                                 "recordedAt": dt.datetime.now().astimezone().isoformat()})
-            log("couch: rated", d.get("title"), r)
-            return self._send({"ok": True})
-        if p == "/control":
-            if d.get("cmd") in ("toggle", "next", "prev"):
-                COUCH["cmds"].append(d["cmd"])
-                del COUCH["cmds"][:-5]
-            return self._send({"ok": True})
+        if p in ("/rate", "/control"):
+            r = couch_post(p, d)
+            return self._send(r, 400 if r.get("error") else 200)
         self._send({"error": "not found"}, 404)
+
+
+def couch_clock():
+    c = play_clock()
+    s = play_set(c["set"]) if c.get("set") else None
+    return {"state": c["state"], "set": c["set"], "pos_s": c["pos_s"], "at_ms": c["at_ms"], "now_ms": _now_ms(), "seq": c["seq"],
+            "tracks": [{k: t.get(k) for k in ("t", "artist", "title", "stars", "rate")} for t in (s["tracks"] if s else [])]}
+
+
+def couch_post(p, d):
+    """Taps from the couch page: on the phone (home network) or inside Crate Boy itself (LIVE RATING on DESK/SORT)."""
+    if p == "/rate":
+        r = d.get("rating")
+        if not (isinstance(r, int) and 1 <= r <= 5) or not d.get("title"):
+            return {"error": "bad"}
+        phone_process(None, {"kind": "tap", "title": str(d["title"])[:200], "artist": str(d.get("artist", ""))[:200],
+                             "rating": r, "misc": "", "comment": "",
+                             "recordedAt": dt.datetime.now().astimezone().isoformat()})
+        log("couch: rated", d.get("title"), r)
+        return {"ok": True}
+    if p == "/control":
+        if d.get("cmd") in ("toggle", "next", "prev"):
+            COUCH["cmds"].append(d["cmd"])
+            del COUCH["cmds"][:-5]
+        return {"ok": True}
+    return {"error": "not found"}
 
 
 def couch_start():
@@ -2865,12 +3054,19 @@ class H(BaseHTTPRequestHandler):
                                              "now": (INTAKE["now"] or "").replace("\\", "/").split("/")[-1], "step": INTAKE["step"]},
                                   "lookup": dict(RELJOB), "arrived": ARR["busy"],
                                   "gear": {k: GEAR[k] for k in ("busy", "step", "done", "total", "name")},
+                                  "card": {k: CARD[k] for k in ("busy", "step", "done", "total")},
                                   "go": {"running": GO["running"], "n": len(GO["items"]),
                                          "left": sum(1 for i in GO["items"] if i["state"] not in ("ready", "error"))}})
             if u.path == "/api/gear":
                 return self.send(gear_state())
             if u.path == "/api/go":
                 return self.send(go_plan())
+            if u.path == "/api/card":
+                return self.send(card_plan())
+            if u.path in ("/couch", "/couch/"):
+                return self.send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
+            if u.path == "/couch/clock":
+                return self.send(couch_clock())
             if u.path == "/api/go/state":
                 return self.send(go_state())
             if u.path == "/api/back":
@@ -3288,6 +3484,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(gear_bring(d))
             if u.path == "/api/go":
                 return self.send(go_start(d))
+            if u.path == "/api/card":
+                return self.send(card_clear(d))
+            if u.path in ("/couch/rate", "/couch/control"):
+                return self.send(couch_post(u.path[6:], d))
             if u.path == "/api/back/burn":
                 return self.send(rb_burn())
             if u.path == "/api/back/mark":

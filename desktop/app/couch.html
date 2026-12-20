@@ -15,7 +15,7 @@ h1{font-size:15px;letter-spacing:2px;margin:0 0 8px}
 .pop .x{margin-top:8px;display:flex;gap:8px}.pop .x button{flex:1;font-size:16px;padding:8px;border:2px solid var(--g3);background:none;color:var(--g3)}
 .muted{opacity:.7;font-size:15px}
 </style></head><body>
-<h1>CRATE BOY · COUCH</h1>
+<h1 id="h1">CRATE BOY · COUCH</h1>
 <div class="now" id="now">Waiting for PLAY on the PC…</div>
 <div class="bar"><i id="bar" style="width:0"></i></div>
 <div class="ctl"><button id="b-prev">⏮</button><button id="b-play">⏯</button><button id="b-next">⏭</button></div>
@@ -52,10 +52,11 @@ function pop(i,manual){popFor=i;const t=TR[i];$("pop-t").innerHTML=`How is <b>${
 function hidePop(){$("pop").style.display="none";popFor=-1;$("pop").dataset.manual=""}
 document.querySelectorAll("#pop .s button").forEach(b=>b.onclick=async()=>{const t=TR[popFor];if(!t)return;const r=+b.dataset.r;
   try{const x=await fetch("rate?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t.title,artist:t.artist,rating:r,set:SET,at:t.t})});
-    if(!x.ok)throw 0;done[key(t)]=r;localStorage.setItem("cb-couch-done",JSON.stringify(done));hidePop();render()}catch(e){alert("Could not reach Crate Boy, try again.")}});
+    if(!x.ok)throw 0;done[key(t)]=r;localStorage.setItem("cb-couch-done",JSON.stringify(done));hidePop();render()}catch(e){$("pop-t").textContent="Could not reach Crate Boy, tap again."}});
 $("pop-later").onclick=()=>{later[popFor]=1;hidePop()};$("pop-no").onclick=()=>{later[popFor]=1;hidePop()};
 $("tl").onclick=e=>{const d=e.target.closest("[data-i]");if(d){const i=+d.dataset.i;if(TR[i].rate||TR[i].stars)pop(i,true)}};
 async function ctl(c){try{await fetch("control?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:c})});setTimeout(poll,600)}catch(e){}}
 $("b-play").onclick=()=>ctl("toggle");$("b-prev").onclick=()=>ctl("prev");$("b-next").onclick=()=>ctl("next");
+if(new URLSearchParams(location.search).get("in")){$("h1").style.display="none";document.body.style.padding="8px 8px 120px"}
 poll();setInterval(poll,1500);setInterval(tick,250);
 </script></body></html>

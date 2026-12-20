@@ -266,6 +266,14 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .gorow.ready{background:var(--g0);color:var(--g3)}.gorow.ready small{opacity:.85}
 .gorow.error{border-color:#9b1e3c}.gorow.error .gs{color:#9b1e3c}
 .godone{font-family:var(--px);font-size:16px;margin:6px 0 4px}
+#lr{display:none;border:4px solid var(--g0);margin:0 0 14px;background:var(--g3)}
+#lr.on{display:block}
+#lr .lrh{display:flex;align-items:center;gap:10px;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:11px;padding:6px 10px}
+#lr .lrh span{flex:1}#lr .lrh button{font-family:var(--px);font-size:10px;background:none;color:var(--g3);border:2px solid var(--g3);padding:3px 8px;cursor:pointer}
+#lr iframe{display:block;width:100%;height:360px;border:0}
+.cd{margin-top:22px;border-top:4px dotted var(--g1);padding-top:12px}
+.cd .kr{flex:0 0 auto;font-family:var(--px);font-size:10px;display:flex;gap:6px;align-items:center;padding-top:4px;cursor:pointer}
+.cd .kr input{width:20px;height:20px}
 .bk{margin-top:22px;border-top:3px solid var(--g0);padding-top:12px}
 .bkstep{display:flex;gap:12px;align-items:flex-start;border:3px solid var(--g0);background:var(--g3);padding:10px 12px;font-size:20px;margin:8px 0}
 .bkstep .n{font-family:var(--px);font-size:16px;flex:0 0 34px;text-align:center;padding-top:2px}
@@ -582,6 +590,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
       <div class="view" id="v-fuse">
         <div class="fzgear" id="fz-gear"></div>
         <div id="go"></div>
+        <div id="card"></div>
         <div id="back"></div>
         <details class="gohand" id="fz-hand" ontoggle="if(this.open)loadFuse()"><summary>BY HAND · one recording at a time, with every option</summary>
         <div class="row">
@@ -662,6 +671,10 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 </div>
 
 <script>
+/* screens are redrawn from polls every few seconds: an unchanged redraw is skipped, so nothing jumps, flickers or loses focus */
+(()=>{const D=Object.getOwnPropertyDescriptor(Element.prototype,"innerHTML");
+  Object.defineProperty(Element.prototype,"innerHTML",{configurable:true,get(){return D.get.call(this)},
+    set(v){v=String(v);if(this._cbH===v&&this._cbN===this.childNodes.length&&this.isConnected)return;D.set.call(this,v);this._cbH=v;this._cbN=this.childNodes.length}})})();
 /* ======================================================= data */
 const ENERGY="ALMHP", VIBE="WDIFUSCGQ@TY", ELEM="$XV§", ROLE="OBRE";
 let SHORT={}, SYN={};   // from your private legend.json
@@ -682,26 +695,27 @@ let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setT
 const LB={n:0,srv:null,tick:0,poll:null};
 const _fetch=window.fetch.bind(window);
 // background polls stay quiet: only things you asked for show LOADING (otherwise the bar twitches every few seconds)
-const QUIET=["/api/busy","/api/go","/api/back","/api/gear","/api/play/clock","/api/play/cmd","/api/play/report","/api/play/couch"];
+const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/clock","/api/play/cmd","/api/play/report","/api/play/couch"];
 window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.includes("/audio")||(QUIET.some(q=>u===q||u.startsWith(q+"?"))&&!(o&&o.method==="POST"&&u!=="/api/play/report")));
-  if(!quiet){LB.n++;lbDraw()}
+  if(!quiet){if(!LB.n++)LB.since=Date.now()}
   try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
 function lbState(){const S=LB.srv||{},I=S.intake||{},K=S.lookup||{},G=S.gear||{};
   if(G.busy)return{t:`${G.step||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`,f:G.total?G.done/G.total:null};
+  if(S.card&&S.card.busy)return{t:`${S.card.step||"CLEARING CARD"}`,f:S.card.total?S.card.done/S.card.total:null};
   if(S.go&&S.go.running)return{t:`GO · TRACK-ID · ${S.go.left} LEFT`,f:null};
   if(I.busy||I.queue){const tot=I.done+I.queue+1;return{t:`FILING ${I.done+1}/${tot} · ${I.now||""}`,f:(I.done+.5)/tot}}
   if(K.busy)return{t:`DISCOGS ${K.done}/${K.total}`,f:K.total?K.done/K.total:0};
   if(S.arrived)return{t:"CHECKING DROP FOLDER",f:null};
-  if(LB.n>0)return{t:"LOADING",f:null};
+  if(LB.n>0&&Date.now()-LB.since>400)return{t:"LOADING",f:null};   // quick answers never flash the bar
   return null}
 function lbDraw(){const st=lbState(),el=$("lb");if(!el)return;
   $("lb-idle").style.display=st?"none":"";el.style.display=st?"flex":"none";if(!st)return;
   const N=20;let on;
   if(st.f===null){const p=LB.tick%(N+3);on=k=>k>=p-3&&k<p}else{const m=Math.round(st.f*N);on=k=>k<m||(k===m&&LB.tick%2)}
   $("lb-t").textContent=st.t;$("lb-cells").innerHTML=Array.from({length:N},(_,k)=>`<i class="${on(k)?"on":""}"></i>`).join("")}
-setInterval(()=>{LB.tick++;if(lbState())lbDraw()},160);
+setInterval(()=>{LB.tick++;if(lbState()||LB.n||$("lb").style.display!=="none")lbDraw()},160);
 async function lbPoll(){try{LB.srv=await _fetch("/api/busy").then(r=>r.json())}catch(e){}
-  lbDraw();const S=LB.srv||{};const active=(S.go||{}).running||(S.intake||{}).busy||(S.intake||{}).queue||(S.lookup||{}).busy||S.arrived||(S.gear||{}).busy;
+  lbDraw();const S=LB.srv||{};const active=(S.go||{}).running||(S.intake||{}).busy||(S.intake||{}).queue||(S.lookup||{}).busy||S.arrived||(S.gear||{}).busy||(S.card||{}).busy;
   LB.poll=setTimeout(lbPoll,active?1500:6000)}
 lbPoll();
 async function api(url,body){
@@ -721,8 +735,8 @@ async function goLoad(){clearTimeout(GOP.t);let p;try{p=await api("/api/go")}cat
     (c.sticks.length?c.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""}${s.error?" · can't read":" · "+s.n+" HISTORIES"}</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
     (p.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
   for(const n of p.new)if(!(n.take in GOP.pick))GOP.pick[n.take]=n.on;
-  goRender();bkLoad();
-  if(view==="fuse")GOP.t=setTimeout(goLoad,p.go.running?2000:6000)}
+  goRender();bkLoad();cdLoad();
+  if(view==="fuse")GOP.t=setTimeout(goLoad,p.go.running||(CD.p&&CD.p.job&&CD.p.job.busy)?2000:6000)}
 function goStateTxt(it){const G=(LB.srv&&LB.srv.gear)||{};
   if(it.state==="bringing")return`${({LISTENING:"LISTENING",MASTERING:"MASTERING",COPYING:"COPYING",CHECKING:"CHECKING",JOINING:"JOINING","LISTENING CHECK":"LISTENING CHECK"})[G.step]||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`;
   return({waiting:"WAITING",trackid:"TRACK-ID",ready:"✓ READY",error:"⚠ PROBLEM"})[it.state]||it.state.toUpperCase()}
@@ -751,6 +765,41 @@ async function goStart(){const p=GOP.plan;if(!p)return;const takes=p.new.filter(
   try{const r=await api("/api/go",{takes,names});beep(SFX.keep);GOP.plan.go=r;GOP.names={};goRender();clearTimeout(LB.poll);lbPoll();goLoad()}catch(e){}}
 function goPlay(n){localStorage.setItem("cb-play-set",n);PLY.set=null;show("play")}
 function goClear(){GOP.dismissed=GOP.plan.go.finished;goRender()}
+
+/* ======================================================= LIVE RATING: the phone's couch page on DESK and SORT while PLAY runs */
+let LR={hide:false};
+function lrPlace(){if(view==="play")LR.hide=false;const A=$("pl-audio"),on=!!(PLY.set&&A&&A.currentTime>0)&&(view==="desk"||view==="sort")&&!LR.hide;
+  let box=$("lr");if(!box){box=document.createElement("div");box.id="lr";
+    box.innerHTML=`<div class="lrh"><span>🎧 LIVE RATING · WHAT PLAY IS PLAYING NOW</span><button onclick="LR.hide=true;lrPlace()">HIDE</button></div><iframe title="live rating"></iframe>`}
+  if(on){const v=$("v-"+view);if(box.parentNode!==v)v.prepend(box);const f=box.querySelector("iframe");if(!f.src)f.src="/couch/?in=1"}
+  box.classList.toggle("on",on)}
+setInterval(lrPlace,1000);
+
+/* ======================================================= CARD: clear the H6 card once GO has it all */
+let CD={p:null,on:{},keep:{},sure:false,seen:""};
+async function cdLoad(){try{CD.p=await api("/api/card")}catch(e){return}
+  for(const r of CD.p.rows){if(!(r.take in CD.on))CD.on[r.take]=r.on;if(!(r.take in CD.keep))CD.keep[r.take]=r.keep}
+  cdRender()}
+function cdRender(){const p=CD.p,el=$("card");if(!p||!el)return;const j=p.job||{};const G=GOP.plan&&GOP.plan.go||{};
+  if(j.busy){el.innerHTML=`<div class="cd"><div class="godone">${esc(j.step||"CLEARING CARD")} · ${j.done|0}/${j.total}</div><p class="fz muted">Leave the card in until this says done.</p></div>`;return}
+  const res=j.result&&j.result.at!==CD.seen?j.result:null;
+  const head=res?`<div class="godone">✓ CARD CLEARED ${esc(res.at)} · ${res.cleared.length} RECORDING${res.cleared.length===1?"":"S"}</div>
+    ${res.kept.length?`<p class="fz">Raw WAV kept: ${res.kept.map(k=>esc(k.split(/[\\/]/).pop())).join(" · ")}</p>`:""}
+    ${res.problems.length?`<p class="fz" style="color:#9b1e3c">Left on the card: ${res.problems.map(esc).join(" · ")}</p>`:""}
+    <button class="btn" onclick="CD.seen=CD.p.job.result.at;cdRender()">OK</button>`:"";
+  if(G.running||p.go_busy||!p.rows.length){el.innerHTML=head?`<div class="cd">${head}</div>`:"";return}
+  const on=p.rows.filter(r=>CD.on[r.take]),gb=on.reduce((a,r)=>a+r.gb,0),kgb=on.filter(r=>CD.keep[r.take]).reduce((a,r)=>a+r.gb,0);
+  const nb=p.rows.filter(r=>r.brought).length;
+  el.innerHTML=`<div class="cd">${head}<div class="godone">H6 CARD · ${nb} RECORDING${nb===1?"":"S"} ALREADY IN</div>
+   <p class="fz" style="font-size:19px">Clear them so your next set starts on an empty card. Your sets are safe as MP3s in my sets. Tick <b>KEEP RAW</b> to put the untouched WAV on this PC first (${esc(p.raw_dir)}${p.free_gb!=null?`, ${p.free_gb} GB free`:""}).</p>
+   <div class="golist">${p.rows.map(r=>`<div class="gorow ${CD.on[r.take]?"":"off"}"><input type="checkbox" ${CD.on[r.take]?"checked":""} onchange="CD.on[this.dataset.t]=this.checked;CD.sure=false;cdRender()" data-t="${esc(r.take)}" title="clear it from the card">
+     <div class="gn"><b>${esc(r.set||r.rec)}</b><small>${esc(r.rec)} · ${esc(r.length)} · ${r.gb} GB · ${esc(r.note)}</small></div>
+     <label class="kr"><input type="checkbox" ${CD.keep[r.take]?"checked":""} onchange="CD.keep[this.dataset.t]=this.checked;CD.sure=false;cdRender()" data-t="${esc(r.take)}">KEEP RAW</label></div>`).join("")}</div>
+   ${on.length?(CD.sure?`<button class="gobtn" onclick="cdClear()">SURE? CLEAR ${on.length}<small>DELETES ${gb.toFixed(1)} GB FROM THE CARD${kgb?` · ${kgb.toFixed(1)} GB KEPT FIRST`:""}</small></button> <button class="btn" style="margin-left:12px" onclick="CD.sure=false;cdRender()">CANCEL</button>`:
+     `<button class="btn" onclick="CD.sure=true;cdRender()">CLEAR ${on.length} FROM THE CARD…</button>`):""}
+   ${p.waiting?`<p class="fz muted" style="font-size:17px">${p.waiting} recording${p.waiting===1?" is":"s are"} still waiting for GO and stay${p.waiting===1?"s":""} on the card.</p>`:""}</div>`}
+async function cdClear(){const p=CD.p;const clear=p.rows.filter(r=>CD.on[r.take]).map(r=>r.take),keep=clear.filter(t=>CD.keep[t]);
+  CD.sure=false;try{await api("/api/card",{clear,keep});beep(SFX.keep);clearTimeout(LB.poll);lbPoll();cdLoad()}catch(e){cdLoad()}}
 
 /* ======================================================= BACK: ratings into Rekordbox, sticks refreshed */
 let BK={s:null,burning:false};
