@@ -590,6 +590,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
       <div class="view" id="v-fuse">
         <div class="fzgear" id="fz-gear"></div>
         <div id="go"></div>
+        <div id="health"></div>
         <div id="card"></div>
         <div id="back"></div>
         <details class="gohand" id="fz-hand" ontoggle="if(this.open)loadFuse()"><summary>BY HAND · one recording at a time, with every option</summary>
@@ -735,7 +736,7 @@ async function goLoad(){clearTimeout(GOP.t);let p;try{p=await api("/api/go")}cat
     (c.sticks.length?c.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""}${s.error?" · can't read":" · "+s.n+" HISTORIES"}</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
     (p.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
   for(const n of p.new)if(!(n.take in GOP.pick))GOP.pick[n.take]=n.on;
-  goRender();bkLoad();cdLoad();
+  goRender();bkLoad();cdLoad();hlLoad();
   if(view==="fuse")GOP.t=setTimeout(goLoad,p.go.running||(CD.p&&CD.p.job&&CD.p.job.busy)?2000:6000)}
 function goStateTxt(it){const G=(LB.srv&&LB.srv.gear)||{};
   if(it.state==="bringing")return`${({LISTENING:"LISTENING",MASTERING:"MASTERING",COPYING:"COPYING",CHECKING:"CHECKING",JOINING:"JOINING","LISTENING CHECK":"LISTENING CHECK"})[G.step]||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`;
@@ -765,6 +766,18 @@ async function goStart(){const p=GOP.plan;if(!p)return;const takes=p.new.filter(
   try{const r=await api("/api/go",{takes,names});beep(SFX.keep);GOP.plan.go=r;GOP.names={};goRender();clearTimeout(LB.poll);lbPoll();goLoad()}catch(e){}}
 function goPlay(n){localStorage.setItem("cb-play-set",n);PLY.set=null;show("play")}
 function goClear(){GOP.dismissed=GOP.plan.go.finished;goRender()}
+
+/* ======================================================= CHECK-UP: plain checks on every set brought in */
+let HL={h:null,t:0,go:""};
+async function hlLoad(force){const G=(GOP.plan&&GOP.plan.go)||{};if(G.running)return;
+  if(!force&&HL.h&&Date.now()-HL.t<60000&&HL.go===G.finished)return;HL.t=Date.now();HL.go=G.finished;
+  try{HL.h=await api("/api/health")}catch(e){return}hlRender()}
+function hlRender(){const h=HL.h,el=$("health");if(!h||!el)return;const G=(GOP.plan&&GOP.plan.go)||{};if(G.running){el.innerHTML="";return}
+  const bad=h.sets.filter(x=>!x.ok);
+  el.innerHTML=`<div class="cd"><div class="godone">CHECK-UP · ${h.ok} RIGHT${h.warn?` · ${h.warn} TO LOOK AT`:""}${h.bad?` · ${h.bad} WRONG`:""}</div>
+   ${h.so808_old?`<p class="fz" style="color:#9b1e3c">Pocket Track-ID is ${esc(h.so808)}: close it and open it again so it updates.</p>`:""}
+   ${bad.length?`<div class="golist">${bad.map(x=>`<div class="gorow ${x.bad.length?"error":""}"><div class="gn"><b>${esc(x.name)}</b><small>${[...x.bad.map(b=>"✕ "+b),...x.warn.map(w=>"? "+w)].map(esc).join("<br>")}</small></div></div>`).join("")}</div>`:
+     `<p class="fz muted" style="font-size:17px">Every set's list, date, heard minutes and Track-ID result check out.</p>`}</div>`}
 
 /* ======================================================= LIVE RATING: the phone's couch page on DESK and SORT while PLAY runs */
 let LR={hide:false};

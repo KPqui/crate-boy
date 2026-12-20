@@ -2462,9 +2462,109 @@ def go_start(d):
             tw.join()
             GO.update(running=False, finished=time.strftime("%H:%M"))
             log("go: done", [(i["name"], i["state"]) for i in GO["items"]])
+            try:
+                h = set_health()
+                log("check-up", f"{h['ok']} ok, {h['warn']} to look at, {h['bad']} wrong",
+                    [(x["name"], x["bad"] + x["warn"]) for x in h["sets"] if not x["ok"]])
+            except Exception:
+                log("check-up failed", traceback.format_exc())
 
     threading.Thread(target=bring_all, daemon=True).start()
     return go_state()
+
+
+# ---------------------------------------------------------------- CHECK-UP: is every set really right?
+SO808_NEED = (2, 3, 4)          # Track-ID that takes Crate Boy's heard minutes
+HEALTH = DATA / "health.json"
+
+
+def _hms_s(x):
+    try:
+        p = [int(v) for v in str(x).split(":")]
+        return p[0] * 3600 + p[1] * 60 + p[2] if len(p) == 3 else p[0] * 60 + p[1]
+    except (ValueError, IndexError):
+        return None
+
+
+def so808_version():
+    try:
+        return (so808_dir() / "app" / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def set_health():
+    """Plain checks on every set brought in, so mistakes show up without listening through them:
+    list emptied, Track-ID found nothing, listening check heard too little, Track-ID not using the heard
+    minutes, date not matching your pin, starts out of order, a track count that can't be right for the length.
+    Writes health.json (Claude reads it after a GO). Nothing is changed."""
+    pins = gear_pins()
+    out_dir = trackid_out()
+    v = so808_version()
+    try:
+        old_tid = tuple(int(x) for x in v.split(".")[:3]) < SO808_NEED
+    except ValueError:
+        old_tid = False
+    sets, seen = [], set()
+    for k, rec in E.load_json(SETS_IN, {}).items():
+        mp3 = Path(rec.get("mp3", ""))
+        if str(mp3) in seen or not mp3.is_file():
+            continue
+        seen.add(str(mp3))
+        name, bad, warn = mp3.stem, [], []
+        keys = [kk for kk, r in E.load_json(SETS_IN, {}).items() if r.get("mp3") == str(mp3)]
+        pin = next((pins[kk] for kk in keys if kk in pins), None)
+        hours = max(0.1, (mp3.stat().st_size * 8 / 320000) / 3600)        # MP3 320: length from size
+        listed = rec.get("tracks") or []
+        if rec.get("hists") and not listed:
+            bad.append("the stick list is empty")
+        if pin is not None:
+            if pin.get("day") and not name.startswith(pin["day"]):
+                bad.append(f"date should be {pin['day']} (your pin)")
+            want = sorted([r, int(h)] for r, h in pin.get("hists", []))
+            if want != sorted([r, int(h)] for r, h in rec.get("hists", [])):
+                bad.append("came in with a different stick list than your pin (GO offers FIX)")
+        L = rec.get("listened") or {}
+        if L.get("unsure"):
+            warn.append(f"listening check heard only {L.get('found')} of {L.get('of')}: is the stick list right?")
+        elif L and L.get("of") and L.get("found", 0) < 0.6 * L["of"]:
+            warn.append(f"listening check heard {L.get('found')} of {L.get('of')} only")
+        if listed and not L and rec.get("hists"):
+            warn.append("no listening check yet (times are spread evenly)")
+        if listed and not (0.5 * hours * 6 <= len(listed) <= hours * 45):
+            warn.append(f"{len(listed)} tracks for {hours:.1f} h looks odd")
+        heard = [t.get("heard_at") for t in listed if t.get("heard_at") is not None]
+        if any(b < a - 1 for a, b in zip(heard, heard[1:])):
+            bad.append("heard minutes are out of order")
+        tl = (out_dir / "my sets" / f"{name}_trackid" / "tracklist.csv") if out_dir else None
+        ids = None
+        if tl and tl.is_file():
+            try:
+                with open(tl, encoding="utf-8-sig", newline="") as f:
+                    rows = list(csv.DictReader(f))
+            except (OSError, csv.Error):
+                rows = []
+            ids = sum(1 for r in rows if (r.get("artist") or "").strip() not in ("", "ID"))
+            if rows and not ids:
+                bad.append("Track-ID named no track at all (all ID - ID)")
+            elif listed and ids < 0.5 * len(listed):
+                warn.append(f"Track-ID named only {ids} of {len(listed)} listed tracks")
+            if heard:
+                by = {E.norm(t.get("title")): t["heard_at"] for t in listed if t.get("heard_at") is not None}
+                off = [abs(_hms_s(r.get("start")) - by[E.norm(r.get("title"))]) for r in rows
+                       if E.norm(r.get("title")) in by and _hms_s(r.get("start")) is not None]
+                if off and sum(1 for o in off if o > 20) > 0.3 * len(off):
+                    warn.append("Track-ID's times differ from the heard minutes" +
+                                (f" (Pocket Track-ID is {v}: restart it to update)" if old_tid else ""))
+        elif name in {x["name"] for x in _go_pending_trackid()}:
+            warn.append("Track-ID has not run yet")
+        sets.append({"name": name, "ok": not bad and not warn, "bad": bad, "warn": warn, "tracks": len(listed),
+                     "heard": len(heard), "named": ids})
+    sets.sort(key=lambda x: (x["ok"], not x["bad"], x["name"]))
+    res = {"on": time.strftime("%Y-%m-%d %H:%M"), "so808": v, "so808_old": old_tid, "sets": sets,
+           "ok": sum(1 for x in sets if x["ok"]), "bad": sum(1 for x in sets if x["bad"]), "warn": sum(1 for x in sets if x["warn"] and not x["bad"])}
+    E.save_json(HEALTH, res)
+    return res
 
 
 # ---------------------------------------------------------------- CARD: clear the H6 card after GO
@@ -3113,6 +3213,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(go_plan())
             if u.path == "/api/card":
                 return self.send(card_plan())
+            if u.path == "/api/health":
+                return self.send(set_health())
             if u.path in ("/couch", "/couch/"):
                 return self.send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/couch/clock":
