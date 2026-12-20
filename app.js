@@ -306,13 +306,13 @@ function lsFrom(){ const a = LS.active, L = a && lsAll().find(l => l.name === a.
   if (L) $("#tp-from").innerHTML = `FROM ${esc(L.name)} · ${a.i + 1}/${L.tracks.length} <button class="btn sm" onclick="lsStep(1)">SKIP ▶</button> <button class="btn sm" onclick="lsStop()">✕</button>`; }
 function lsUse(i){ const L = lsCur(); if (!L || !L.tracks[i]) return; const t = L.tracks[i];
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
-  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); tpKnow(); }
+  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); tpKnow(true); }
 function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return;
   const done = new Set(LS.done[L.name] || []); let i = a.i + d;
   while (i < L.tracks.length && done.has(i)) i++;
   if (i >= L.tracks.length){ toast("End of the list ✓"); lsStop(); return; }
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
-  $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); tpKnow(); toast("Next: " + L.tracks[i].title); }
+  $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); tpKnow(true); toast("Next: " + L.tracks[i].title); }
 function lsStop(){ LS.active = null; save("cb-list-active", null); lsFrom(); }
 function lsSent(title){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return false;
   if (plNorm(L.tracks[a.i].title) !== plNorm(title)) return false;
@@ -413,19 +413,22 @@ function sugShow(){
 function sugPick(t){
   $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; $("#tp-sug").classList.remove("on");
   document.activeElement && document.activeElement.blur && document.activeElement.blur();
-  buzz(15); tpKnow();
+  buzz(15); tpKnow(true);
 }
 /* the track in the form: its stars and genre in your collection, if known */
-function tpKnow(){
+function tpKnow(open){
   const t = LIB.by.get(lnorm($("#tp-title").value) + "|" + lnorm($("#tp-artist").value)) ||
     LIB.tracks.find(x => lnorm(x.title) === lnorm($("#tp-title").value) && (!$("#tp-artist").value || x.n.includes(lnorm($("#tp-artist").value))));
   TP.had = t ? t.stars : 0;
-  if (!GP.touched){ GP.orig = t ? t.genre : ""; GP.items = gpParse(GP.orig); }
+  const key = lnorm($("#tp-title").value) + "|" + lnorm($("#tp-artist").value);
+  if (!GP.touched && key !== GP.key){ GP.orig = t ? t.genre : ""; GP.items = gpParse(GP.orig); GP.checked = false; }
+  GP.key = key;
   gpLine(); if (S.legend) renderTap();
+  if (open && !GP.checked) gpOpen();          // you picked a track: its genre check comes first
 }
 
 /* ---- genre picker: Genre, then its descriptors, then + GENRE or DONE. Your own words, most used first. */
-const GP = { items: [], orig: "", touched: false, cur: -1, step: "g", az: "" };
+const GP = { items: [], orig: "", touched: false, checked: false, cur: -1, step: "g", az: "" };
 function gpParse(g){
   const out = [];
   for (const part of String(g || "").split(",")) for (const tok of part.split("/").map(x => x.trim()).filter(Boolean)){
@@ -445,20 +448,25 @@ function gpVocab(){
 function gpLine(){
   const e = $("#tp-gline"); if (!e) return;
   const s = gpStr(GP.items);
-  e.textContent = s || "GENRE ▸ tap";
-  e.classList.toggle("empty", !s); e.classList.toggle("kept", !!s && !gpSpec());
+  const check = !GP.checked && !!$("#tp-title").value.trim();      // genre is checked first, then stars and feel
+  e.textContent = (check ? "CHECK ▸ " : "") + (s || "GENRE ▸ tap");
+  e.classList.toggle("check", check);
+  e.classList.toggle("empty", !s && !check); e.classList.toggle("kept", !!s && !gpSpec() && !check);
 }
 function gpOpen(){ GP.cur = -1; GP.step = "g"; GP.az = ""; $("#gp-q").value = ""; $("#gp").classList.add("on"); gpRender(); }
-function gpClose(){ $("#gp").classList.remove("on"); gpLine(); if (S.legend) renderTap(); }
+function gpClose(){ $("#gp").classList.remove("on"); GP.checked = true; gpLine(); if (S.legend) renderTap(); }
 const gpMatch = (name, q) => !q || lnorm(name).split(" ").some(w => w.startsWith(q)) || (q.length >= 3 && lnorm(name).includes(q));
 function gpRender(){
   const V = gpVocab(), q = lnorm($("#gp-q").value), cur = GP.items[GP.cur];
   $("#gp-built").innerHTML = GP.items.length ? GP.items.map((x, i) => `<span class="gb ${i === GP.cur ? "cur" : ""}" onclick="gpEdit(${i})">${esc([x.g, ...x.d].join("/"))}</span>`).join("")
     : `<span class="muted">${GP.orig ? "was: " + esc(GP.orig) : "first genre = main one"}</span>`;
   $("#gp-more").style.display = GP.step === "d" ? "" : "none";
+  const same = !gpSpec() && GP.items.length && GP.orig;
+  $("#gp-done").textContent = same ? "✓ RIGHT AS IT IS" : "DONE ✓";
   let h = "";
   if (GP.step === "g"){
     $("#gp-step").textContent = GP.items.length ? "+ GENRE" : "GENRE";
+    if (GP.items.length && !GP.touched) h += '<h4>TAP ONE ABOVE TO FIX IT · PICK BELOW TO ADD</h4>';
     const taken = new Set(GP.items.map(x => x.g.toLowerCase()));
     let list;
     if (GP.az) list = V.filter(x => lnorm(x.g)[0] === GP.az.toLowerCase()).sort((a, b) => a.g.localeCompare(b.g));
@@ -514,7 +522,7 @@ function gpFirst(){ const [x] = GP.items.splice(GP.cur, 1); GP.items.unshift(x);
 function gpDrop(){ GP.items.splice(GP.cur, 1); GP.touched = true; GP.cur = -1; GP.step = "g"; gpRender(); }
 function gpAZ(l){ GP.az = GP.az === l ? "" : l; $("#gp-q").value = ""; gpRender(); }
 function gpMore(){ GP.cur = -1; GP.step = "g"; GP.az = ""; $("#gp-q").value = ""; gpRender(); }
-function gpReset(){ Object.assign(GP, { items: [], orig: "", touched: false, cur: -1, step: "g", az: "" }); gpLine(); }
+function gpReset(){ Object.assign(GP, { items: [], orig: "", touched: false, checked: false, cur: -1, step: "g", az: "" }); gpLine(); }
 $("#tp-gline").onclick = gpOpen;
 $("#gp-done").onclick = gpClose; $("#gp-more").onclick = gpMore;
 $("#gp").addEventListener("click", e => { if (e.target.id === "gp") gpClose(); });
@@ -522,7 +530,7 @@ $("#gp-q").addEventListener("input", () => { GP.az = ""; gpRender(); });
 $("#gp-q").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const f = $("#gp-body .gc:not(.combo)"); if (f) f.click(); } });
 $("#gp-qx").onclick = () => { $("#gp-q").value = ""; gpRender(); };
 for (const k of ["#tp-title", "#tp-artist"]){
-  $(k).addEventListener("input", () => { TP.had = 0; if (!GP.touched){ GP.items = []; GP.orig = ""; gpLine(); } sugShow(); });
+  $(k).addEventListener("input", () => { TP.had = 0; if (!GP.touched){ GP.items = []; GP.orig = ""; GP.checked = false; gpLine(); } sugShow(); });
   $(k).addEventListener("focus", () => { SUGP = null; sugShow(); });
   $(k).addEventListener("blur", () => setTimeout(() => { $("#tp-sug").classList.remove("on"); tpKnow(); }, 200));
 }

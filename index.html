@@ -144,6 +144,7 @@ label{font:7px var(--px)}
 .gline{flex:1.6;min-width:0;font-size:18px;line-height:1;overflow-wrap:anywhere;padding:6px 7px;border:3px solid var(--g0);background:#a8c816;min-height:36px;display:flex;align-items:center}
 .gline.empty{opacity:.75}
 .gline.kept{border-style:dashed}
+.gline.check{background:var(--berry);color:#fff;border-color:var(--berry)}
 #gp{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}
 #gp.on{display:flex}
 .gp-in{width:100%;height:84dvh;background:var(--g3);border-top:4px solid var(--g0);display:flex;flex-direction:column;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:6px}
@@ -208,13 +209,13 @@ label{font:7px var(--px)}
     <div class="muted" id="tp-from" style="display:none"></div>
     <div class="trow tfind"><input id="tp-title" autocomplete="off" placeholder="TITLE · a few letters"><input id="tp-artist" autocomplete="off" placeholder="ARTIST"><button class="btn sm" id="tp-tx" title="clear title and artist">✕</button>
       <div id="tp-sug"></div></div>
+    <div class="trow"><div class="gline" id="tp-gline"></div><input id="tp-misc" autocomplete="off" placeholder="MISC"></div>
     <div class="stars" id="tp-stars"></div>
     <div class="trow e"><div class="chips ec" id="tp-eadd"></div>
       <span class="seg"><button id="tp-arc" class="on">-</button><button id="tp-both">&amp;</button></span></div>
     <div class="seq" id="tp-eseq"></div>
     <div class="chips g6" id="tp-vibe"></div>
     <div class="trow er"><div class="chips g3" id="tp-elem"></div><div class="chips g4" id="tp-role"></div></div>
-    <div class="trow"><div class="gline" id="tp-gline"></div><input id="tp-misc" autocomplete="off" placeholder="MISC"></div>
     <div class="trow"><div class="tagline" id="tp-line"></div><button class="btn" id="tp-clear">✕</button><button class="btn dark" id="tp-send">SEND</button></div>
     <div class="list" id="tp-recent" style="display:none"></div>
   </section>
