@@ -40,6 +40,7 @@ import intake as I  # noqa: E402
 import trackid as T  # noqa: E402
 import sync as G  # noqa: E402
 import devices as DV  # noqa: E402
+import mastering as MS  # noqa: E402
 
 PHONE = OUT / "phone"
 PHONE.mkdir(parents=True, exist_ok=True)
@@ -1475,32 +1476,15 @@ def gear_name(take, tracks, word=""):
     return " - ".join(p for p in parts if p)
 
 
-def _encode_set(src, dst, secs):
-    """The raw recording as MP3 320, like the Ableton export (mastering chain comes later)."""
-    import av
+def _master_set(src, dst, master=True, trim=True):
+    """Raw recording -> MP3 320 with KP's Ableton set chain and a tidy start/end (see mastering.py)."""
     tmp = dst.with_name(dst.name + ".part")
-    with av.open(str(src)) as inp:
-        ins = inp.streams.audio[0]
-        rate = ins.rate if ins.rate in (32000, 44100, 48000) else 44100
-        with av.open(str(tmp), "w", format="mp3") as out:
-            st = out.add_stream("libmp3lame", rate=rate)
-            st.bit_rate = 320000
-            st.layout = "stereo"
-            rs = av.AudioResampler(format="s16p", layout="stereo", rate=rate)
-            n = 0
-            for frame in inp.decode(ins):
-                n += frame.samples
-                GEAR["done"] = int(n / (ins.rate or rate))
-                frame.pts = None
-                for f in rs.resample(frame):
-                    for pkt in st.encode(f):
-                        out.mux(pkt)
-            for f in rs.resample(None):
-                for pkt in st.encode(f):
-                    out.mux(pkt)
-            for pkt in st.encode(None):
-                out.mux(pkt)
+    GEAR.update(step="LISTENING", done=0, total=100)
+    plan = MS.analyze(src, lambda f: GEAR.update(done=int(f * 15)))
+    GEAR.update(step="MASTERING" if master else "COPYING")
+    res = MS.render(src, tmp, plan, lambda f: GEAR.update(done=15 + int(f * 85)), master=master, trim=trim)
     os.replace(tmp, dst)
+    return dict(plan, out_secs=res["length"], master=master, trim=trim)
 
 
 def gear_bring(d):
@@ -1527,19 +1511,19 @@ def gear_bring(d):
         k += 1
 
     def job():
-        GEAR.update(busy=True, step="COPYING", done=0, total=int(take.get("secs") or 0), name=mp3.stem, error="", result=None)
+        GEAR.update(busy=True, step="LISTENING", done=0, total=100, name=mp3.stem, error="", result=None)
         try:
             if tracks:
                 mp3.with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
-            _encode_set(take["wav"], mp3, take.get("secs"))
+            how = _master_set(take["wav"], mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False)
             rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3),
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "",
                    "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
-                              for t in tracks], "mastered": False}
+                              for t in tracks], "mastered": how["master"], "plan": how}
             done = E.load_json(SETS_IN, {})
             done[_take_key(take)] = rec
             E.save_json(SETS_IN, done)
-            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks)}
+            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks), "plan": how}
             log("gear: brought in", mp3.name, len(tracks), "tracks")
         except Exception as ex:
             log("gear error", traceback.format_exc())
