@@ -1579,6 +1579,13 @@ def _fits(h, secs):
 
 
 GEAR_SEEN = DATA / "gear_seen.json"
+GEAR_PINS = DATA / "gear_pins.json"
+
+
+def gear_pins():
+    """Pairings KP confirmed himself: {"ZOOM0013|835172352": {"hists": [["H:\\", 63], ["E:\\", 8]],
+    "day": "19.12.2026", "b2b": ""}}. hists [] = this recording has no stick list. They beat every guess."""
+    return E.load_json(GEAR_PINS, {})
 
 
 def clock_offset(takes, done):
@@ -1610,7 +1617,9 @@ def take_day(t, seen, off=None):
     """The set's date: the recorder's own clock corrected by clock_offset(); without any known date, the day the
     card was first plugged in with this recording (before noon counts as the night before)."""
     if off is not None and t.get("clock"):
-        return (dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%d.%m.%Y")
+        # sets start late: a start before noon (also one pushed past midnight by the clock's hour drift) is the night before
+        when = dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)
+        return (when - dt.timedelta(days=1) if when.hour < 12 else when).strftime("%d.%m.%Y")
     k = _take_key(t)
     if k not in seen:
         seen[k] = dt.datetime.now().isoformat(timespec="minutes")
@@ -1636,8 +1645,10 @@ def gear_anchors(sticks, takes, day_of, span_of=None):
     by_day = collections.defaultdict(list)
     for t in takes:
         by_day[day_of[t["id"]]].append(t["id"])
-        for r, h in (done.get(_take_key(t)) or {}).get("hists", []):
-            fixed[t["id"]].add((r, int(h)))
+        rec = done.get(_take_key(t)) or {}
+        if rec.get("sure"):          # only pairings that were certain when brought in (GO's guesses were not)
+            for r, h in rec.get("hists", []):
+                fixed[t["id"]].add((r, int(h)))
     hist = [(s["root"], h["id"], DV.history_tracks(s, h["id"])) for s in sticks for h in DV.history_list(s) if h["n"] >= 3]
 
     def pin(day, root, hid):
@@ -1718,11 +1729,12 @@ def gear_state():
             continue
         out_s.append({"root": s["root"], "label": s.get("label", ""), "histories": DV.history_list(s)})
     out_r = []
+    pins = gear_pins()
     for r in recs:
         takes = []
         off = clock_offset(r.get("takes", []), done)
         raw = r.get("takes", [])
-        day_of = {t["id"]: take_day(t, seen, off) for t in raw}
+        day_of = {t["id"]: (pins.get(_take_key(t)) or {}).get("day") or take_day(t, seen, off) for t in raw}
         good = [s for s in sticks if not s.get("error")]
         try:
             # sticks with the most histories first: the main stick leads, a "to rate" stick can add to a night
@@ -1731,8 +1743,19 @@ def gear_state():
                                dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off, seconds=t.get("secs") or 0))
                     if off is not None and t.get("clock") else None)
             hl = [(s["root"], DV.history_list(s)) for s in good]
-            # known pairings first; if they contradict each other, fall back to lengths only
-            chain = DV.chain_match(raw, hl, gear_anchors(good, raw, day_of, span)) or DV.chain_match(raw, hl)
+            roots = {s["root"] for s in good}
+            pinned = {t["id"]: [(r, int(h)) for r, h in pins[_take_key(t)]["hists"] if r in roots]
+                      for t in raw if _take_key(t) in pins}
+            anc = gear_anchors(good, raw, day_of, span)
+            for tid, hs in pinned.items():
+                anc[tid] = hs
+            # known pairings first; if they contradict each other, your pins alone; last, lengths only (never sure)
+            chain = DV.chain_match(raw, hl, anc) or (DV.chain_match(raw, hl, pinned) if pinned else {})
+            if not chain:
+                chain = {k: [dict(x, sure=False) for x in v] for k, v in DV.chain_match(raw, hl).items()}
+                log("gear: matching fell back to lengths only")
+            for tid, hs in pinned.items():
+                chain[tid] = [{"root": r, "id": h, "sure": True, "pinned": True} for r, h in hs]
         except Exception:
             log("gear: matching histories failed", traceback.format_exc())
             chain = {}
@@ -1740,7 +1763,10 @@ def gear_state():
             t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=day_of[t["id"]],
                      when=(dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%a %d.%m. %H:%M") if off is not None and t.get("clock") else "")
             t["suggest"] = chain.get(t["id"], [])
-            if not t["suggest"] and i == 0:   # no chain (no clock): the newest history that fits its length
+            pin = pins.get(_take_key(t))
+            if pin is not None:
+                t["pin"] = pin
+            if not t["suggest"] and i == 0 and pin is None:   # no chain (no clock): the newest history that fits its length
                 t["suggest"] = [{"root": s["root"], "id": h["id"], "sure": False} for s in out_s
                                 for h in [next((h for h in reversed(s["histories"]) if _fits(h, t.get("secs"))), None)] if h]
             takes.append(t)
@@ -1877,14 +1903,45 @@ def gear_retrack(d):
     return {"ok": True, "name": mp3.stem, "tracks": len(tracks)}
 
 
+def _join_takes(parts, dst):
+    """Several recordings of one night, end to end, into one lossless file (Wave64: no 4 GB limit)."""
+    import av
+    total = sum(t.get("secs") or 0 for t in parts) or 1
+    done = 0.0
+    GEAR.update(step="JOINING", done=0, total=100)
+    with av.open(str(parts[0]["wav"])) as c0:
+        rate = c0.streams.audio[0].rate
+    rs = av.AudioResampler(format="flt", layout="stereo", rate=rate)
+    with av.open(str(dst), "w", format="w64") as out:
+        st = out.add_stream("pcm_f32le", rate=rate)
+        st.layout = "stereo"
+        for t in parts:
+            with av.open(str(t["wav"])) as c:
+                for fr in c.decode(c.streams.audio[0]):
+                    for f in rs.resample(fr):
+                        f.pts = None
+                        for pk in st.encode(f):
+                            out.mux(pk)
+                        done += f.samples / rate
+                    GEAR["done"] = int(100 * min(1.0, done / total))
+        for pk in st.encode(None):
+            out.mux(pk)
+    return str(dst)
+
+
 def gear_bring(d, wait=False):
     """Recording from the card + tracklist from a stick -> Track-ID's IN\\my sets. The card and stick are only read.
     wait=True (GO) runs it right here and returns the result instead of starting a background job."""
     if GEAR["busy"]:
         return {"error": "Already bringing a set in."}
-    take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
+    alltakes = {t["id"]: t for r in DV.scan()[1] for t in r.get("takes", [])}
+    take = alltakes.get(d.get("take"))
     if not take:
         return {"error": "That recording is not on a plugged-in card any more."}
+    more = [alltakes.get(i) for i in d.get("more") or []]     # one night the H6 split into several recordings
+    if None in more:
+        return {"error": "A recording of that night is not on a plugged-in card any more."}
+    parts = sorted([take] + more, key=lambda t: (t.get("folder", ""), t.get("num", 0)))
     tracks, hists, err = _pick_tracks(d)
     if err:
         return {"error": err}
@@ -1901,8 +1958,10 @@ def gear_bring(d, wait=False):
     dest = myset_dir()
     if not dest.is_dir():
         return {"error": f"Track-ID's folder was not found: {dest}"}
-    old = E.load_json(SETS_IN, {}).get(_take_key(take))
-    if d.get("replace") and old and Path(old.get("mp3", "")).is_file():
+    olds = [E.load_json(SETS_IN, {}).get(_take_key(t)) for t in parts]
+    for old in olds:
+        if not (d.get("replace") and old and Path(old.get("mp3", "")).is_file()):
+            continue
         # make it again in place of the earlier one; the earlier MP3 and list are kept as .old next to it
         om = Path(old["mp3"])
         for f, ext in ((om, ".mp3.old"), (om.with_suffix(".csv"), ".csv.old")):
@@ -1926,16 +1985,19 @@ def gear_bring(d, wait=False):
             if tracks:
                 mp3.with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
             num = lambda v: float(v) if v not in (None, "") else None
-            how = _master_set(take["wav"], mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False,
+            src = take["wav"] if len(parts) == 1 else _join_takes(parts, DATA / "join.tmp.w64")
+            how = _master_set(src, mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False,
                               cut_in=num(d.get("cut_in")), cut_out=num(d.get("cut_out")))
             GEAR.update(step="CHECKING", done=95, total=100)
-            qc = set_check(take["wav"], mp3, how)
-            rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3), "check": qc,
+            qc = set_check(src, mp3, how)
+            rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": " + ".join(t["name"] for t in parts), "mp3": str(mp3), "check": qc,
+                   "sure": bool(d.get("sure")), "day": d.get("day", ""),
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", "hists": hists,
                    "b2b": partner, "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed")}
                               for t in tracks], "mastered": how["master"], "plan": how}
             done = E.load_json(SETS_IN, {})
-            done[_take_key(take)] = rec
+            for t in parts:
+                done[_take_key(t)] = rec
             E.save_json(SETS_IN, done)
             GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks), "plan": how, "check": qc}
             log("gear: brought in", mp3.name, len(tracks), "tracks")
@@ -1950,6 +2012,11 @@ def gear_bring(d, wait=False):
         finally:
             GEAR["busy"] = False
             GEAR["step"] = ""
+            if len(parts) > 1:
+                try:
+                    (DATA / "join.tmp.w64").unlink()
+                except OSError:
+                    pass
 
     if wait:
         job()
@@ -1995,29 +2062,62 @@ def _go_pending_trackid():
 
 
 def go_plan():
-    """What GO would do right now: the new recordings on the card (with the stick list each one got) and
-    the brought-in sets still waiting for Track-ID. Nothing is changed by asking."""
+    """What GO would do right now: the new recordings on the card (a night the H6 split into several recordings
+    comes in as one set), sets whose list or date you pinned differently from how they came in (FIX), and the
+    brought-in sets still waiting for Track-ID. Nothing is changed by asking."""
     g = gear_state()
-    skip = set(settings().get("go_skip", []))
-    new = []
-    for r in g["recorders"]:
-        for t in r["takes"]:
-            if t.get("brought") or (t.get("secs") or 0) < GO_MIN_SECS:
-                continue
-            sg = t.get("suggest") or []
-            d = {}
-            if sg:
-                d.update(root=sg[0]["root"], hid=sg[0]["id"])
-            if len(sg) > 1:
-                d.update(root2=sg[1]["root"], hid2=sg[1]["id"])
-            tracks, _, err = _pick_tracks(d) if sg else ([], [], "")
-            new.append({"take": t["id"], "key": _take_key(t), "rec": t["name"], "length": t.get("length", ""), "when": t.get("when", ""),
-                        "day": t.get("day", ""), "lists": sg, "sure": bool(sg) and all(x.get("sure") for x in sg),
-                        "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")),
-                        "name": _go_name(t, tracks), "on": t["id"] not in skip and _take_key(t) not in skip and bool(sg),
-                        "note": err or ("" if sg else "no stick list fits: Track-ID would have to use Shazam")})
-    new.sort(key=lambda x: x["rec"])
-    return {"new": new, "trackid": _go_pending_trackid(), "dest_ok": g["dest_ok"], "dest": g["dest"],
+    st = settings()
+    skip = set(st.get("go_skip", []))
+    me = st.get("dj_name") or "Kizpe"
+    takes = [t for r in g["recorders"] for t in r["takes"]]
+    hk = lambda t: (t.get("day", ""), tuple((x["root"], int(x["id"])) for x in (t.get("suggest") or [])))
+    groups = collections.OrderedDict()
+    for t in sorted(takes, key=lambda t: (t.get("folder", ""), t.get("num", 0))):
+        k = hk(t)
+        groups.setdefault(k if k[1] else ("one", t["id"]), []).append(t)
+    items = []
+    for k, ts in groups.items():
+        fresh = [t for t in ts if not t.get("brought")]
+        pinned = all(t.get("pin") is not None for t in ts)
+        redo, was = False, []
+        if pinned:
+            want_h = sorted([r, int(h)] for r, h in ts[0]["pin"].get("hists", []))
+            for t in ts:
+                b = t.get("brought")
+                if b:
+                    was.append(b.get("name", ""))
+                    if sorted([r, int(h)] for r, h in b.get("hists", [])) != want_h or not str(b.get("name", "")).startswith(t.get("day", "")):
+                        redo = True
+            if len({(t.get("brought") or {}).get("mp3") for t in ts}) > 1:
+                redo = True                       # one night that came in as separate sets
+        if not fresh and not redo:
+            continue
+        ts = ts if redo else fresh
+        secs = sum(t.get("secs") or 0 for t in ts)
+        if secs < GO_MIN_SECS:
+            continue
+        t0 = ts[0]
+        sg = t0.get("suggest") or []
+        d = {}
+        if sg:
+            d.update(root=sg[0]["root"], hid=sg[0]["id"])
+        if len(sg) > 1:
+            d.update(root2=sg[1]["root"], hid2=sg[1]["id"])
+        tracks, _, err = _pick_tracks(d) if sg else ([], [], "")
+        name = _go_name(dict(t0, secs=secs), tracks)
+        b2b = ((t0.get("pin") or {}).get("b2b") or "").strip()
+        if b2b:
+            name = name.replace(" - ", f" - {me} b2b {b2b} - ", 1)
+        sure = bool(sg) and all(x.get("sure") for x in sg)
+        items.append({"take": t0["id"], "more": [t["id"] for t in ts[1:]], "key": _take_key(t0), "rec": " + ".join(t["name"] for t in ts),
+                      "length": DV.nice_len(secs), "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
+                      "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")), "name": name, "b2b": b2b,
+                      "kind": "fix" if redo else "new", "was": sorted({w for w in was if w}), "pinned": pinned,
+                      "on": _take_key(t0) not in skip and t0["id"] not in skip and bool(sg) and (pinned or sure),
+                      "note": err or ("" if sg else "no stick list" + ("" if pinned else " fits") + ": Track-ID would have to use Shazam")})
+    items.sort(key=lambda x: x["rec"])
+    redone = {w for x in items if x["kind"] == "fix" for w in x["was"]}
+    return {"new": items, "trackid": [x for x in _go_pending_trackid() if x["name"] not in redone], "dest_ok": g["dest_ok"], "dest": g["dest"],
             "cards": len(g["recorders"]), "sticks": len(g["sticks"]), "busy": GEAR["busy"],
             "so808": (so808_dir() / "app" / "trackid.py").is_file(), "go": go_state(),
             "chips": {"cards": [{"root": r["root"], "n": len(r["takes"])} for r in g["recorders"]],
@@ -2050,14 +2150,14 @@ def _so808_python():
     return [shutil.which("python3") or shutil.which("python") or sys.executable]
 
 
-def run_trackid(mp3, it, no_shazam):
+def run_trackid(mp3, it, no_shazam, force=False):
     """Track-ID on one set in my sets. If Pocket Track-ID is open, it runs there (its window shows it);
     otherwise Crate Boy starts Track-ID's engine itself, hidden. Returns "" when done, else what went wrong."""
     mp3 = Path(mp3)
     rel = f"my sets/{mp3.name}"
     for _ in range(240):                           # Track-ID busy with another batch: wait up to ~2 h for it
         try:
-            r = _so808_call("api/start", {"files": [rel], "no_shazam": no_shazam})
+            r = _so808_call("api/start", {"files": [rel], "no_shazam": no_shazam, "force": force})
         except Exception as ex:
             code = getattr(ex, "code", None)
             if code == 409:
@@ -2090,7 +2190,7 @@ def run_trackid(mp3, it, no_shazam):
     eng = so808_dir() / "app" / "trackid.py"
     if not eng.is_file():
         return f"Track-ID was not found ({eng})"
-    cmd = _so808_python() + ["-u", str(eng), str(mp3), "--out", str(so808_dir() / "OUT")] + (["--no-shazam"] if no_shazam else [])
+    cmd = _so808_python() + ["-u", str(eng), str(mp3), "--out", str(so808_dir() / "OUT")] + (["--no-shazam"] if no_shazam else []) + (["--force"] if force else [])
     env = {**os.environ, "SO808_EVENTS": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     log("go: track-id", " ".join(cmd))
@@ -2144,21 +2244,22 @@ def go_start(d):
     if todo and not plan["dest_ok"]:
         return {"error": f"Track-ID's folder was not found: {plan['dest']}"}
     GO.update(running=True, items=[], started=time.strftime("%H:%M"), finished="")
-    items = [(_go_item(kind="set", name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
-    tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"]) for p in plan["trackid"]]
+    items = [(_go_item(kind="set", fix=n["kind"] == "fix", was=n["was"], name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
+    gone = {w for n in todo for w in n["was"]}       # sets a FIX replaces get Track-ID as the new set
+    tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"]) for p in plan["trackid"] if p["name"] not in gone]
     q = __import__("queue").Queue()
     for it in tid_items:
-        q.put((it, it["mp3"], it["list"]))
+        q.put((it, it["mp3"], it["list"], False))
 
     def tid_worker():
         while True:
             job = q.get()
             if job is None:
                 return
-            it, mp3, has_list = job
+            it, mp3, has_list, force = job
             it.update(state="trackid", msg="starting Track-ID" + ("" if has_list else " (with Shazam: no stick list)"))
             try:
-                err = run_trackid(mp3, it, no_shazam=has_list)
+                err = run_trackid(mp3, it, no_shazam=has_list, force=force and _analysed(Path(mp3).stem))
             except Exception as ex:
                 log("go: track-id error", traceback.format_exc())
                 err = str(ex)
@@ -2171,7 +2272,8 @@ def go_start(d):
             for it, n in items:
                 it.update(state="bringing", msg="bringing in")
                 sg = n["lists"]
-                req = {"take": n["take"], "name": n["name"], "master": True, "trim": True,
+                req = {"take": n["take"], "more": n["more"], "name": n["name"], "master": True, "trim": True,
+                       "sure": n["sure"] or n["pinned"], "day": n["day"], "replace": n["kind"] == "fix", "b2b": n.get("b2b", ""),
                        "root": sg[0]["root"] if sg else "", "hid": sg[0]["id"] if sg else "",
                        "root2": sg[1]["root"] if len(sg) > 1 else "", "hid2": sg[1]["id"] if len(sg) > 1 else ""}
                 try:
@@ -2184,7 +2286,7 @@ def go_start(d):
                     continue
                 qc = r.get("check") or {}
                 it.update(name=r.get("name", it["name"]), check=qc, state="trackid", msg="in my sets, Track-ID is next")
-                q.put((it, r["mp3"], bool(r.get("tracks"))))
+                q.put((it, r["mp3"], bool(r.get("tracks")), True))
         finally:
             q.put(None)
             tw.join()
