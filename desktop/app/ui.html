@@ -670,6 +670,20 @@ async function loadFuse(){clearTimeout(FZ.t);
 function fzMs(s){s=Math.round(s||0);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
 function fzPlan(p){if(!p||!p.trim)return p&&p.master?" Mastered.":"";
   return ` ${p.master?"Mastered, ":""}cut ${fzMs(p.cut_in)} at the start${p.cut_out<p.secs-1?`, ${fzMs(p.secs-p.cut_out)} at the end`:""}, fade in ${p.fade_in} s, fade out ${p.fade_out} s${p.abrupt_end?" (the recording stopped mid-track)":""}. Now ${fzLen(p.out_secs)}.`}
+function fzDraw(env,p,label){if(!env||!env.avg||!env.avg.length)return"";
+  const id="fzc"+Math.random().toString(36).slice(2);setTimeout(()=>{const c=$(id);if(!c)return;const W=c.width=c.clientWidth*2,H=c.height=140,x=c.getContext("2d"),cs=getComputedStyle(document.body),
+    g0=cs.getPropertyValue("--g0")||"#0f380f",g1=cs.getPropertyValue("--g1")||"#306230",g2=cs.getPropertyValue("--g2")||"#8bac0f";
+    const n=env.avg.length,bw=W/n,y=v=>H-(Math.max(0,v+60)/60)*H;
+    for(let i=0;i<n;i++){x.fillStyle=g2;x.fillRect(i*bw,y(env.top[i]),Math.ceil(bw),H-y(env.top[i]));x.fillStyle=g0;x.fillRect(i*bw,y(env.avg[i]),Math.ceil(bw),H-y(env.avg[i]))}
+    if(p){const X=t=>t/env.secs*W;x.fillStyle="rgba(155,30,60,.35)";
+      if(p.cut_in>0)x.fillRect(0,0,X(p.cut_in),H);if(p.cut_out<env.secs)x.fillRect(X(p.cut_out),0,W-X(p.cut_out),H);
+      x.strokeStyle="#9b1e3c";x.lineWidth=3;x.beginPath();x.moveTo(X(p.cut_in),H);x.lineTo(X(p.cut_in+p.fade_in),0);x.moveTo(X(p.cut_out-p.fade_out),0);x.lineTo(X(p.cut_out),H);x.stroke()}},0);
+  return `<div class="fz" style="margin:4px 0 2px">${label}</div><canvas id="${id}" style="width:100%;height:70px;border:3px solid var(--g0);background:var(--g3)"></canvas>`}
+async function fzWave(){const t=fzTakeObj(),el=$("fz-wave");if(!t||!el)return;
+  try{const r=await api("/api/gear/preview?take="+encodeURIComponent(t.id));const b=r.before;
+    el.innerHTML=b&&b.env?fzDraw(b.env,b,`BEFORE · red = cut, slopes = fades ·${fzPlan(Object.assign({trim:true,out_secs:b.cut_out-b.cut_in},b))}`)+(r.after?fzDraw(r.after,null,"AFTER (mastered)"):""):`<span class="muted fz">Press SHOW CUTS to see where it would cut and fade (takes a short listen, the card is only read).</span>`}catch(e){}}
+async function fzPreview(){const t=fzTakeObj();if(!t)return;try{await api("/api/gear/preview",{take:t.id});clearTimeout(LB.poll);lbPoll();
+  const w=async()=>{const j=await api("/api/gear");if(j.job&&j.job.busy){$("fz-wave").innerHTML=`<span class="muted fz">Listening … ${j.job.done}%</span>`;return setTimeout(w,1500)}fzWave()};setTimeout(w,800)}catch(e){}}
 function fzTakeObj(){const g=FZ.g;return g?g.recorders.flatMap(r=>r.takes).find(t=>t.id===FZ.take):null}
 async function fzTake(id,auto){FZ.take=id;FZ.edited=false;const t=fzTakeObj();
   const sg=(t&&t.suggest||[])[0];FZ.hist=sg?sg.root+"|"+sg.id:"";
@@ -694,10 +708,12 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
    <p class="fz" style="margin:10px 0 4px">NAME IN TRACK-ID</p>
    <input id="fz-word" placeholder="what was it? e.g. Random Rate #4" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
    <input id="fz-name" value="${esc(FZ.name)}" oninput="FZ.name=this.value;FZ.edited=true" style="width:100%">
+   <p class="fz" style="margin:10px 0 4px">START + END <button class="btn sm" onclick="fzPreview()" ${busy?"disabled":""}>SHOW CUTS</button></p>
+   <div id="fz-wave"></div>
    <p class="fz" style="margin:10px 0 0"><label><input type="checkbox" ${FZ.master?"checked":""} onchange="FZ.master=this.checked"> MASTER with your Ableton set chain</label><br>
    <label><input type="checkbox" ${FZ.trim?"checked":""} onchange="FZ.trim=this.checked"> TIDY START + END (cut the quiet bits, fade where it sounds better)</label></p>
    <div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn dark" onclick="fzBring()" ${busy||!g.dest_ok?"disabled":""}>BRING IN ▶</button>
-   <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Makes an MP3 320 in Track-ID's my sets with the tracklist next to it. The recording on the card and the stick are only read, never changed."}</span></div>`}
+   <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Makes an MP3 320 in Track-ID's my sets with the tracklist next to it. The recording on the card and the stick are only read, never changed."}</span></div>`;fzWave()}
 async function fzBring(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
   const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
   try{const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim});

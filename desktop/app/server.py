@@ -1412,6 +1412,7 @@ def intake_worker():
 # ---------------------------------------------------------------- http
 # ---------------------------------------------------------------- gear: XDJ sticks + H6 card (read only)
 SETS_IN = DATA / "sets_in.json"
+PREVIEW = {}   # take id -> analysis plan (with the BEFORE picture)
 GEAR = {"busy": False, "step": "", "done": 0, "total": 0, "name": "", "error": "", "result": None}
 
 
@@ -1480,11 +1481,34 @@ def _master_set(src, dst, master=True, trim=True):
     """Raw recording -> MP3 320 with KP's Ableton set chain and a tidy start/end (see mastering.py)."""
     tmp = dst.with_name(dst.name + ".part")
     GEAR.update(step="LISTENING", done=0, total=100)
-    plan = MS.analyze(src, lambda f: GEAR.update(done=int(f * 15)))
+    plan = PREVIEW.get(str(src)) or MS.analyze(src, lambda f: GEAR.update(done=int(f * 15)))
+    PREVIEW[str(src)] = plan
     GEAR.update(step="MASTERING" if master else "COPYING")
     res = MS.render(src, tmp, plan, lambda f: GEAR.update(done=15 + int(f * 85)), master=master, trim=trim)
     os.replace(tmp, dst)
-    return dict(plan, out_secs=res["length"], master=master, trim=trim)
+    return dict(plan, out_secs=res["length"], master=master, trim=trim, env_after=res["env"])
+
+
+def gear_preview(take_id):
+    """Listen through a recording (read only) and say where it would cut and fade, with a level picture."""
+    if GEAR["busy"]:
+        return {"error": "Busy bringing a set in, try again in a moment."}
+    take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == take_id), None)
+    if not take:
+        return {"error": "That recording is not on a plugged-in card any more."}
+
+    def job():
+        GEAR.update(busy=True, step="LISTENING", done=0, total=100, name=take["name"], error="", result=None)
+        try:
+            PREVIEW[take["wav"]] = MS.analyze(take["wav"], lambda f: GEAR.update(done=int(f * 100)))
+        except Exception as ex:
+            log("gear preview error", traceback.format_exc())
+            GEAR["error"] = str(ex)
+        finally:
+            GEAR.update(busy=False, step="")
+
+    threading.Thread(target=job, daemon=True).start()
+    return {"ok": True}
 
 
 def gear_bring(d):
@@ -1625,6 +1649,12 @@ class H(BaseHTTPRequestHandler):
                                   "gear": {k: GEAR[k] for k in ("busy", "step", "done", "total", "name")}})
             if u.path == "/api/gear":
                 return self.send(gear_state())
+            if u.path == "/api/gear/preview":
+                done = E.load_json(SETS_IN, {})
+                tk = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == q.get("take")), None)
+                rec = done.get(_take_key(tk)) if tk else None
+                return self.send({"before": PREVIEW.get(q.get("take", "")) or (rec or {}).get("plan"),
+                                  "after": ((rec or {}).get("plan") or {}).get("env_after")})
             if u.path == "/api/gear/history":
                 return self.send(gear_history(q.get("root", ""), q.get("id", "0")))
             if u.path == "/api/wants/why":
@@ -1987,6 +2017,8 @@ class H(BaseHTTPRequestHandler):
                                       encoding="utf-8")
                 log("intake undo", hit[0]["src"])
                 return self.send(intake_state())
+            if u.path == "/api/gear/preview":
+                return self.send(gear_preview(d.get("take", "")))
             if u.path == "/api/gear/bring":
                 return self.send(gear_bring(d))
             if u.path == "/api/wants/tick":

@@ -28,6 +28,20 @@ def _db(p):
     return 10 * math.log10(max(p, 1e-12))
 
 
+def envelope(power, secs, bins=600):
+    """Level picture for the UI: per bin the average and the loudest 0.1 s, in dB (-60..0)."""
+    p = np.asarray(power, dtype=np.float64)
+    if not len(p):
+        return {"secs": secs, "avg": [], "top": []}
+    edges = np.linspace(0, len(p), min(bins, len(p)) + 1).astype(int)
+    avg, top = [], []
+    for a, b in zip(edges, edges[1:]):
+        seg = p[a:max(b, a + 1)]
+        avg.append(round(max(-60.0, _db(float(seg.mean()))), 1))
+        top.append(round(max(-60.0, _db(float(seg.max()))), 1))
+    return {"secs": round(secs, 1), "avg": avg, "top": top}
+
+
 def analyze(path, progress=None):
     """One quick pass over the recording: level every 0.1 s -> loudness, peak, where the music is."""
     import av
@@ -88,7 +102,7 @@ def analyze(path, progress=None):
     abrupt = lvl_at(secs - 1.5) > loud - 15          # recording stopped while the music was still on
     cut_out = secs if abrupt else min(secs, end + 0.5)
     fade_out = 8.0 if abrupt else (3.0 if lvl_at(cut_out - 3) > loud - 30 else 0.5)
-    return {"secs": round(secs, 1), "rate": rate, "loud_db": round(loud, 1), "peak_db": round(_db(peak * peak), 1),
+    return {"env": envelope(lv, secs), "secs": round(secs, 1), "rate": rate, "loud_db": round(loud, 1), "peak_db": round(_db(peak * peak), 1),
             "cut_in": round(cut_in, 1), "cut_out": round(cut_out, 1), "fade_in": fade_in, "fade_out": fade_out,
             "abrupt_end": bool(abrupt), "gain_db": round(max(-6.0, min(15.0, TARGET_DB - loud)), 1)}
 
@@ -165,10 +179,13 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
                         f = sink.pull()
                     except (av.BlockingIOError, av.EOFError):
                         return
+                    arr = f.to_ndarray().astype(np.float32) / 32768.0
+                    opow.append((f.samples, float((arr * arr).mean()) if arr.size else 0.0))
                     f.pts = None
                     for pkt in st.encode(f):
                         out.mux(pkt)
 
+            opow = []    # (samples, power) of what comes out, for the AFTER picture
             pos = 0      # samples read from the recording
             outn = 0     # samples sent into the chain
             i0 = int(t0 * rate)
@@ -197,4 +214,12 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
             drain()
             for pkt in st.encode(None):
                 out.mux(pkt)
-    return {"length": round(outn / rate, 1)}
+    # AFTER picture on the same 0.1 s grid
+    blk, acc, n_acc, out_lv = int(rate * BLOCK), 0.0, 0, []
+    for n, pw in opow:
+        acc += pw * n
+        n_acc += n
+        while n_acc >= blk:
+            out_lv.append(acc / n_acc)
+            acc, n_acc = 0.0, 0
+    return {"length": round(outn / rate, 1), "env": envelope(out_lv, outn / rate)}
