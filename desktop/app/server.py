@@ -1943,9 +1943,16 @@ def listen_check(mp3, tracks):
             dropped.append(f"{t.get('artist', '')} - {t.get('title', '')}")
         else:
             keep.append(dict(t, heard_at=r["start"], heard_sure=r.get("sure", False)))
+    found = sum(1 for t in keep if t.get("heard_at") is not None)
+    if found < max(1, 0.4 * len(chk)):
+        # heard too little to trust (wrong list for this recording, or a recording it can't follow): the stick list
+        # stays exactly as it was, nothing is dropped, and Track-ID spreads it as before
+        log("listening check unsure", Path(mp3).name, f"only {found}/{len(chk)} heard: list kept as it was", "not heard:", dropped)
+        log("listening check detail", [(t.get("title", "")[:24], r["start"], r.get("end"), r["score"], r["ratio"]) for t, r in zip(chk, res)])
+        return [dict(t, heard_at=None) for t in tracks], {"found": found, "of": len(chk), "dropped": [], "unsure": True,
+                                                         "on": time.strftime("%Y-%m-%d %H:%M"), "v": LISTEN_V}
     for i, t in enumerate(keep):
         t["n"] = i + 1
-    found = sum(1 for t in keep if t.get("heard_at") is not None)
     summ = {"found": found, "of": len(chk), "dropped": dropped, "on": time.strftime("%Y-%m-%d %H:%M"), "v": LISTEN_V}
     log("listening check", Path(mp3).name, f"{found}/{len(chk)} heard", "not heard:", dropped)
     log("listening check detail", [(t.get("title", "")[:24], r["start"], r.get("end"), r["score"], r["ratio"]) for t, r in zip(chk, res)])
@@ -2251,7 +2258,10 @@ def go_plan(g=None):
         pin = pins.get(k)
         if pin is not None and sorted([r, int(h)] for r, h in pin.get("hists", [])) != sorted([r, int(h)] for r, h in rec.get("hists", [])):
             continue                     # came in with a list you pinned differently: FIX remakes it, no point listening to the wrong one
-        if k in busy_keys or mp3 in seen_mp3 or (rec.get("listened") or {}).get("v", 1) >= LISTEN_V or not rec.get("hists") or not Path(mp3).is_file():
+        L = rec.get("listened") or {}
+        # checked by 2.25/2.26.0 but almost nothing heard: that check emptied the list, so it is offered again to bring it back
+        emptied = bool(L) and not L.get("unsure") and L.get("found", 0) < max(1, 0.4 * L.get("of", 0))
+        if k in busy_keys or mp3 in seen_mp3 or (L.get("v", 1) >= LISTEN_V and not emptied) or not rec.get("hists") or not Path(mp3).is_file():
             continue
         seen_mp3.add(mp3)
         if not roots:
