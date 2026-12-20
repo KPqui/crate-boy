@@ -530,7 +530,7 @@ def send_tracklists(link):
         lists = []
     if not sets and not lists:
         return
-    text = json.dumps({"sets": sets, "lists": lists}, ensure_ascii=False)
+    text = json.dumps({"sets": sets, "lists": lists, "couch": couch_url() if COUCH["srv"] else ""}, ensure_ascii=False)
     import hashlib
     h = hashlib.sha1(text.encode("utf-8")).hexdigest()
     mark = DATA / "tracklists_sent.txt"
@@ -1696,6 +1696,119 @@ def play_test_range(name):
     return {"from": round(a, 3), "to": round(b, 3), "track": best.get("track")}
 
 
+
+
+# ---------------------------------------------------------------- COUCH: the phone follows PLAY over home Wi-Fi
+# A second, tiny server that only knows: the page, the clock + tracklist, a star rating, play/pause/skip.
+# Every request needs the pairing key from the link; nothing else of Crate Boy is reachable from the network.
+COUCH_PORT = PORT + 1
+COUCH = {"srv": None, "cmds": [], "err": ""}
+
+
+def couch_key():
+    st = settings()
+    if not st.get("couch_key"):
+        st["couch_key"] = uuid.uuid4().hex[:12]
+        E.save_json(DATA / "settings.json", st)
+    return st["couch_key"]
+
+
+def lan_ip():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))      # no packet is sent; this only picks the Wi-Fi/LAN address
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def couch_url():
+    return f"http://{lan_ip()}:{COUCH_PORT}/?k={couch_key()}"
+
+
+class CouchH(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, obj, code=200, ctype="application/json"):
+        b = obj if isinstance(obj, bytes) else json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _ok(self):
+        q = parse_qs(urlparse(self.path).query)
+        return q.get("k", [""])[0] == couch_key()
+
+    def do_GET(self):
+        if not self._ok():
+            return self._send({"error": "wrong key"}, 403)
+        p = urlparse(self.path).path
+        if p in ("/", "/index.html"):
+            return self._send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
+        if p == "/clock":
+            c = play_clock()
+            s = play_set(c["set"]) if c.get("set") else None
+            return self._send({"state": c["state"], "set": c["set"], "pos_s": c["pos_s"], "at_ms": c["at_ms"],
+                               "now_ms": _now_ms(), "seq": c["seq"],
+                               "tracks": [{k: t.get(k) for k in ("t", "artist", "title", "stars", "rate")}
+                                          for t in (s["tracks"] if s else [])]})
+        self._send({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if not self._ok():
+            return self._send({"error": "wrong key"}, 403)
+        p = urlparse(self.path).path
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            d = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+        except ValueError:
+            return self._send({"error": "bad"}, 400)
+        if p == "/rate":
+            r = d.get("rating")
+            if not (isinstance(r, int) and 1 <= r <= 5) or not d.get("title"):
+                return self._send({"error": "bad"}, 400)
+            phone_process(None, {"kind": "tap", "title": str(d["title"])[:200], "artist": str(d.get("artist", ""))[:200],
+                                 "rating": r, "misc": "", "comment": "",
+                                 "recordedAt": dt.datetime.now().astimezone().isoformat()})
+            log("couch: rated", d.get("title"), r)
+            return self._send({"ok": True})
+        if p == "/control":
+            if d.get("cmd") in ("toggle", "next", "prev"):
+                COUCH["cmds"].append(d["cmd"])
+                del COUCH["cmds"][:-5]
+            return self._send({"ok": True})
+        self._send({"error": "not found"}, 404)
+
+
+def couch_start():
+    """Open the couch page on the home network (only while PLAY is in use)."""
+    if COUCH["srv"]:
+        return True
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", COUCH_PORT), CouchH)
+    except OSError as ex:
+        COUCH["err"] = str(ex)
+        log("couch: could not open", ex)
+        return False
+    COUCH["srv"] = srv
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log("couch: open on port", COUCH_PORT)
+    return True
+
+
+def couch_stop():
+    srv, COUCH["srv"] = COUCH["srv"], None
+    if srv:
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1782,6 +1895,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(gear_state())
             if u.path == "/api/play/clock":
                 return self.send(play_clock())
+            if u.path == "/api/play/cmd":
+                cmds, COUCH["cmds"] = COUCH["cmds"], []
+                return self.send({"cmds": cmds, "couch": bool(COUCH["srv"])})
+            if u.path == "/api/play/couch":
+                return self.send({"on": bool(COUCH["srv"]), "url": couch_url() if COUCH["srv"] else "", "error": COUCH["err"]})
             if u.path == "/api/play/sets":
                 return self.send({"sets": play_sets(), "prefs": play_prefs()})
             if u.path == "/api/play/audio":
@@ -2157,6 +2275,16 @@ class H(BaseHTTPRequestHandler):
                                       encoding="utf-8")
                 log("intake undo", hit[0]["src"])
                 return self.send(intake_state())
+            if u.path == "/api/play/couch":
+                if d.get("on"):
+                    ok = couch_start()
+                    if d.get("new_key"):
+                        st = settings()
+                        st["couch_key"] = ""
+                        E.save_json(DATA / "settings.json", st)
+                    return self.send({"on": ok, "url": couch_url() if ok else "", "error": COUCH["err"]})
+                couch_stop()
+                return self.send({"on": False, "url": ""})
             if u.path == "/api/play/report":
                 return self.send(play_report(d))
             if u.path == "/api/play/lights":

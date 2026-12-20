@@ -580,6 +580,8 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <div class="col" style="flex:0 0 330px">
             <h3>LIGHTS · STROBOCOP</h3>
             <div class="pl-lights" id="pl-lights"></div>
+            <h3>PHONE · COUCH</h3>
+            <div class="pl-lights" id="pl-couch"></div>
           </div>
         </div>
       </div>
@@ -758,7 +760,7 @@ async function plLoad(){try{const r=await api("/api/play/sets");PLY.sets=r.sets;
   const v=PLY.set?PLY.set.name:(localStorage.getItem("cb-play-set")||"");
   $("pl-set").innerHTML=`<option value="">— pick a set —</option>`+PLY.sets.map(s=>`<option ${s.name===v?"selected":""} value="${esc(s.name)}">${esc(s.name)}${s.to_rate?" · "+s.to_rate+" to rate":""}${s.analysed?"":" · not analysed yet"}</option>`).join("");
   if(v&&(!PLY.set||PLY.set.name!==v))plPick(v,true);else if(PLY.set){PLY.set=PLY.sets.find(s=>s.name===PLY.set.name)||PLY.set;plRenderTl()}
-  plLights()}
+  plLights();try{COUCHS=await api("/api/play/couch")}catch(e){}plCouchDraw()}
 function plPick(name,quiet){const A=$("pl-audio");PLY.set=PLY.sets.find(s=>s.name===name)||null;PLY.cur=-1;PLY.test=null;localStorage.setItem("cb-play-set",name||"");
   if(!PLY.set){A.removeAttribute("src");A.load();$("pl-now").textContent="Pick a set.";$("pl-tl").innerHTML="";$("pl-info").textContent="";plReport("stopped");plLights();return}
   A.src="/api/play/audio?set="+encodeURIComponent(name);A.load();
@@ -793,6 +795,17 @@ function plLights(soft){const el=$("pl-lights");if(!el)return;const c=PLY.clock|
    <input id="pl-lead" type="range" min="-100" max="400" step="10" value="${P.lead_ms}" style="width:100%" oninput="$('pl-lead-v').textContent=this.value+' ms'" onchange="plPref({lead_ms:+this.value})">
    <div class="fz"><b id="pl-lead-v">${P.lead_ms} ms</b> lead</div>
    <button class="btn dark" style="margin-top:8px" onclick="plTestDone()">LOOKS RIGHT ▶ PLAY</button>`:`<p class="fz muted" style="margin:8px 0 0">Light lead: ${P.lead_ms} ms</p>`}`}
+let COUCHS={on:false,url:""};
+async function plCouch(on,newKey){try{COUCHS=await api("/api/play/couch",{on,new_key:!!newKey})}catch(e){}plCouchDraw()}
+function plCouchDraw(){const el=$("pl-couch");if(!el)return;el.classList.toggle("on",COUCHS.on);
+  el.innerHTML=COUCHS.on?`<p class="fz" style="margin:0 0 6px">Open this on your phone (same Wi-Fi as the PC):</p>
+   <div style="font-size:19px;word-break:break-all;background:var(--g0);color:var(--g3);padding:8px;user-select:all">${esc(COUCHS.url)}</div>
+   <p class="fz muted" style="margin:6px 0">It's also in Crate Boy Pocket (SET PLAYER → COUCH) after the next sync. The phone sees the tracklist and sends stars, nothing else. If Windows asks about Crate Boy and networks: Allow on private networks.</p>
+   <button class="btn sm" onclick="plCouch(false)">PHONE OFF</button> <button class="btn sm" onclick="plCouch(true,true)">NEW LINK</button>`:
+   `<p class="fz" style="margin:0 0 8px">Follow PLAY on your phone: live tracklist, ⏯ ⏭ and a rate pop-up 45 s into every track that still needs stars.</p><button class="btn" onclick="plCouch(true)">PHONE ON</button>${COUCHS.error?`<p class="fz">Could not open: ${esc(COUCHS.error)}</p>`:""}`}
+setInterval(async()=>{if(!PLY.set)return;try{const r=await _fetch("/api/play/cmd").then(r=>r.json());const A=$("pl-audio"),T=PLY.set.tracks;
+  for(const c of r.cmds||[]){if(c==="toggle"){if(A.paused)A.play().catch(()=>{});else A.pause()}
+    else if(T.length){const i=Math.max(0,Math.min(T.length-1,PLY.cur+(c==="next"?1:-1)));plSeek(i)}}}catch(e){}},1000);
 async function plPref(o){try{PLY.prefs=await api("/api/play/prefs",o)}catch(e){}plLights()}
 async function plTest(){const A=$("pl-audio");if(PLY.test){PLY.test=null;A.pause();plReport("paused",true);plLights();return}
   try{const r=await api("/api/play/test?set="+encodeURIComponent(PLY.set.name));PLY.test=r;A.currentTime=r.from;await A.play().catch(()=>{});plReport("test",true);plLights()}catch(e){}}

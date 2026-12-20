@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "1.8";
+const APP_VERSION = "1.9";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -232,6 +232,10 @@ async function tpSend(){
   buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); lsSent(title); if (PL.set && !LS.active) plTick(true);
 }
 
+/* ------------------------------------------------------------ COUCH: Crate Boy on the PC plays, this opens its follow page (home Wi-Fi) */
+function couchBtn(){ const u = load("cb-couch") || "", b = $("#couch-go"); if (!b) return;
+  b.style.display = /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+:\d+\/\?k=[0-9a-f]+$/.test(u) ? "block" : "none"; b.href = u; }
+couchBtn();
 /* ------------------------------------------------------------ set player: listen back to a set and rate along
    The audio file is opened from the phone itself (never uploaded). Tracklists of KP's own sets come from the
    private repo (tracklists.json, written by Crate Boy on the PC from the Track-ID tool). */
@@ -244,6 +248,7 @@ async function plLoadSets(){
     const j = await r.json();
     const txt = new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g, "")), c => c.charCodeAt(0)));
     const J = JSON.parse(txt); PL.sets = J.sets || []; save("cb-tracklists", PL.sets);
+    save("cb-couch", J.couch || ""); couchBtn();
     LS.lists = J.lists || []; save("cb-notelists", LS.lists); lsRender();
   } catch(e){}
   plRenderSets();
