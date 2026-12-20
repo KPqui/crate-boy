@@ -283,8 +283,15 @@ def recorder(root):
                     size = w.stat().st_size
                 except OSError:
                     continue
+                secs = wav_secs(w)
+                try:
+                    st = w.stat()
+                    # start of the recording by the H6 clock: creation time on Windows, else end minus length
+                    began = st.st_ctime if sys.platform == "win32" else st.st_mtime - (secs or 0)
+                except OSError:
+                    began = None
                 takes.append({"id": str(w), "num": num, "name": name, "file": w.name, "mode": mode.lower(), "folder": fd.name,
-                              "wav": str(w), "bytes": size, "secs": wav_secs(w)})
+                              "wav": str(w), "bytes": size, "secs": secs, "clock": began})
     if not takes:
         return None
     takes.sort(key=lambda t: (t["folder"], t["num"]), reverse=True)

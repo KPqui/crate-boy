@@ -1436,9 +1436,36 @@ def _fits(h, secs):
 GEAR_SEEN = DATA / "gear_seen.json"
 
 
-def take_day(t, seen):
-    """The H6 clock is wrong, so the set's date = the day the card was first plugged in with this recording
-    (before noon counts as the night before: you played late and plugged it in next morning)."""
+def clock_offset(takes, done):
+    """The H6 clock is years off but keeps running, so one recording with a known date fixes all of them.
+    Known dates: a WAV renamed by hand ("16.11.2026 - ...") or a set already brought in under a dated name.
+    Returns the offset in days (median of all anchors), or None."""
+    def anchors(use_brought):
+        out = []
+        for t in takes:
+            if not t.get("clock"):
+                continue
+            n = done.get(_take_key(t), {}).get("name", "") if use_brought else t.get("file", "")
+            m = re.match(r"(\d{2})\.(\d{2})\.(\d{4})", n or "")
+            if m:
+                try:
+                    real = dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+                except ValueError:
+                    continue
+                out.append((real - dt.datetime.fromtimestamp(t["clock"]).date()).days)
+        return out
+    offs = anchors(False) or anchors(True)      # a WAV you renamed yourself beats a name Crate Boy guessed
+    if not offs:
+        return None
+    offs.sort()
+    return offs[len(offs) // 2]
+
+
+def take_day(t, seen, off=None):
+    """The set's date: the recorder's own clock corrected by clock_offset(); without any known date, the day the
+    card was first plugged in with this recording (before noon counts as the night before)."""
+    if off is not None and t.get("clock"):
+        return (dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%d.%m.%Y")
     k = _take_key(t)
     if k not in seen:
         seen[k] = dt.datetime.now().isoformat(timespec="minutes")
@@ -1460,8 +1487,10 @@ def gear_state():
     out_r = []
     for r in recs:
         takes = []
+        off = clock_offset(r.get("takes", []), done)
         for i, t in enumerate(r.get("takes", [])):
-            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=take_day(t, seen))
+            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=take_day(t, seen, off),
+                     when=(dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%a %d.%m. %H:%M") if off is not None and t.get("clock") else "")
             if i == 0:   # newest take: the newest history that fits its length, on each stick
                 t["suggest"] = [{"root": s["root"], "id": h["id"]} for s in out_s
                                 for h in [next((h for h in reversed(s["histories"]) if _fits(h, t.get("secs"))), None)] if h]
