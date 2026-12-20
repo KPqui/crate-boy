@@ -354,12 +354,15 @@ def csv_text(tracks):
     import io
     f = io.StringIO()
     w = csv.writer(f)
-    w.writerow(["#", "Track Title", "Artist", "Album", "Label", "Genre", "BPM", "Key", "Time", "Rating"])
+    heard = any(t.get("heard_at") is not None for t in tracks)
+    w.writerow(["#", "Track Title", "Artist", "Album", "Label", "Genre", "BPM", "Key", "Time", "Rating"] + (["Start In Set"] if heard else []))
     for t in tracks:
         L = t.get("length") or 0
+        h = t.get("heard_at")
         w.writerow([t["n"], t.get("title", ""), t.get("artist", ""), t.get("album", ""), t.get("label", ""),
                     t.get("genre", ""), t.get("bpm") or "", t.get("key", ""),
-                    f"{L // 60}:{L % 60:02d}" if L else "", t.get("stars") or 0])
+                    f"{L // 60}:{L % 60:02d}" if L else "", t.get("stars") or 0]
+                   + ([f"{int(h) // 3600}:{int(h) % 3600 // 60:02d}:{int(h) % 60:02d}" if h is not None else ""] if heard else []))
     return f.getvalue()
 
 

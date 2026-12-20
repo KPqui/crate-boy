@@ -1,0 +1,242 @@
+"""
+Listening check: where each track of a stick history really plays in a set recording.
+
+The stick holds the very audio files that were played, so every track is looked for in the recording by its
+sound (no Shazam, nothing leaves the PC). Tracks are compared as band envelopes (about 21 frames a second,
+28 log-spaced bands), with the static EQ of the mix taken out, at a range of tempos (hand beatmatching moves
+a track a few percent). The history's play order is kept: a track loaded but never played simply isn't found.
+"""
+import numpy as np
+
+SR = 11025
+HOP = 512
+NFFT = 2048
+FPS = SR / HOP
+NB = 28
+SNIP_S = 20.0
+RATIOS = [round(0.92 + 0.01 * i, 2) for i in range(17)]      # 0.92 .. 1.08
+SNIP_AT = (0.08, 0.3, 0.5, 0.7, 0.9)
+
+
+def decode(path, sr=SR, t0=None, t1=None):
+    """Mono float32 at sr; t0/t1 in seconds (only that part)."""
+    import av
+    out = []
+    with av.open(str(path)) as c:
+        s = c.streams.audio[0]
+        if t0:
+            c.seek(int(t0 / s.time_base), stream=s)
+        rs = av.AudioResampler(format="flt", layout="mono", rate=sr)
+        got = 0
+        for fr in c.decode(s):
+            ft = float(fr.pts * s.time_base) if fr.pts is not None else None
+            for f in rs.resample(fr):
+                a = f.to_ndarray().reshape(-1)
+                if t0 and ft is not None and ft < t0:
+                    a = a[int((t0 - ft) * sr):]
+                out.append(a)
+                got += len(a)
+            if t1 is not None and got >= (t1 - (t0 or 0)) * sr:
+                break
+    x = np.concatenate(out) if out else np.zeros(0, np.float32)
+    if t1 is not None:
+        x = x[:int((t1 - (t0 or 0)) * sr)]
+    return x.astype(np.float32)
+
+
+_BANDS = None
+
+
+def _bands():
+    global _BANDS
+    if _BANDS is None:
+        f = np.fft.rfftfreq(NFFT, 1 / SR)
+        edges = np.geomspace(55, 5000, NB + 1)
+        W = np.zeros((NB, len(f)), np.float32)
+        for i in range(NB):
+            W[i, (f >= edges[i]) & (f < edges[i + 1])] = 1.0
+        W /= np.maximum(1, W.sum(1, keepdims=True))
+        _BANDS = W
+    return _BANDS
+
+
+def features(x):
+    """Band envelopes (frames x NB): log energy, slow trend removed (static EQ / gain differences cancel)."""
+    if len(x) < NFFT:
+        return np.zeros((0, NB), np.float32)
+    n = 1 + (len(x) - NFFT) // HOP
+    win = np.hanning(NFFT).astype(np.float32)
+    W = _bands()
+    out = np.empty((n, NB), np.float32)
+    for a in range(0, n, 4096):                         # in blocks: a 3 h set stays small in memory
+        b = min(n, a + 4096)
+        idx = (np.arange(a, b) * HOP)[:, None] + np.arange(NFFT)[None, :]
+        sp = np.abs(np.fft.rfft(x[idx] * win, axis=1)).astype(np.float32)
+        out[a:b] = np.log1p(1000 * (sp ** 2) @ W.T)
+    k = int(2 * FPS)                                     # remove the 2 s trend per band
+    cs = np.cumsum(np.vstack([np.zeros((1, NB), np.float32), out]), axis=0)
+    lo = np.clip(np.arange(n) - k, 0, n)
+    hi = np.clip(np.arange(n) + k + 1, 0, n)
+    out = out - (cs[hi] - cs[lo]) / (hi - lo)[:, None]
+    return out
+
+
+def _stretch(F, r):
+    """Track features as heard at tempo ratio r (r > 1: played faster, so shorter)."""
+    n = max(2, int(round(len(F) / r)))
+    src = np.linspace(0, len(F) - 1, n)
+    i = np.floor(src).astype(int)
+    j = np.minimum(i + 1, len(F) - 1)
+    w = (src - i)[:, None]
+    return F[i] * (1 - w) + F[j] * w
+
+
+class Recording:
+    """The set's features plus their FFT, ready for many look-ups."""
+
+    def __init__(self, F):
+        self.F = F
+        self.n = len(F)
+        self.L = 1 << int(np.ceil(np.log2(self.n + int(SNIP_S * FPS * 1.2) + 1)))
+        self.R = np.fft.rfft(F, n=self.L, axis=0)
+        e = np.concatenate([[0.0], np.cumsum((F.astype(np.float64) ** 2).sum(1))])
+        self.cum = e
+
+    def ncc(self, S):
+        """Normalised match of snippet S (m x NB) at every start frame of the recording."""
+        m = len(S)
+        S = S - S.mean(0, keepdims=True)
+        sn = np.sqrt((S.astype(np.float64) ** 2).sum()) + 1e-9
+        Q = np.fft.rfft(S[::-1], n=self.L, axis=0)
+        c = np.fft.irfft((self.R * Q).sum(1), n=self.L)[m - 1:m - 1 + self.n - m + 1]
+        loc = np.sqrt(np.maximum(self.cum[m:self.n + 1] - self.cum[:self.n - m + 1], 1e-9))
+        return c / (loc * sn)
+
+
+def candidates(rec, T, top=6):
+    """Possible start frames of a track (features T) in the recording: [(start_frame, score, ratio, first_part)].
+    Each snippet votes for where the track's beginning would be; votes that agree add up."""
+    m = int(SNIP_S * FPS)
+    if len(T) < m * 2:
+        return []
+    votes = []
+    for r in RATIOS:
+        Tr = _stretch(T, r)
+        for k, at in enumerate(SNIP_AT):
+            a = int(at * (len(Tr) - m))
+            c = rec.ncc(Tr[a:a + m])
+            if not len(c):
+                continue
+            # the best few peaks, kept apart by 20 s
+            sep = int(20 * FPS)
+            cc = c.copy()
+            peaks = []
+            for _ in range(4):
+                p = int(np.argmax(cc))
+                peaks.append((p, float(cc[p])))
+                cc[max(0, p - sep):p + sep] = -1
+            for j, (p, v) in enumerate(peaks[:3]):
+                if v < 0.35:
+                    break
+                margin = v - max([w for jj, (_, w) in enumerate(peaks) if jj != j] or [0.0])
+                votes.append((p - a, v, r, k, max(0.0, margin)))
+    if not votes:
+        return []
+    votes.sort(key=lambda x: x[0])
+    tol = int(4 * FPS)
+    out = []
+    for s0, _, r0, _, _ in votes:
+        grp = {}
+        for s, v, r, k, mg in votes:
+            if abs(s - s0) <= tol and abs(r - r0) <= 0.011:
+                if v + 2 * mg > sum(grp.get(k, (0.0, 0.0))):
+                    grp[k] = (v, 2 * mg)
+        if len(grp) >= 2:
+            # agreeing snippets count; a snippet that stands out clearly from its next best spot counts double
+            sc = sum(v for v, _ in grp.values()) + sum(m for _, m in grp.values())
+            out.append((s0, sc, r0, min(grp)))
+    best = []
+    for c in sorted(out, key=lambda x: -x[1]):
+        if all(abs(c[0] - b[0]) > int(30 * FPS) for b in best):
+            best.append(c)
+        if len(best) >= top:
+            break
+    return best
+
+
+def place(set_audio, tracks, progress=None, min_score=2.2):
+    """set_audio: path of the set (the MP3 as it is in Track-ID). tracks: [{"file", ...}] in play order.
+    Returns [{"i": index, "start": seconds or None, "score": float, "ratio": float}] in list order;
+    start None = not heard in the recording (loaded but not played, or the other DJ's stick)."""
+    x = decode(set_audio)
+    rec = Recording(features(x))
+    del x
+    cands, feats = [], []
+    for i, t in enumerate(tracks):
+        cs, T = [], None
+        try:
+            if t.get("file"):
+                T = features(decode(t["file"]))
+                cs = [c for c in candidates(rec, T) if c[1] >= min_score]
+                for k, c in enumerate(cs):
+                    dur = len(T) / c[2]
+                    cs[k] = c + (dur,)
+        except Exception:
+            cs = []
+        cands.append(cs)
+        feats.append(T)
+        if progress:
+            progress((i + 1) / max(1, len(tracks)))
+    # play order: pick at most one candidate per track with rising starts, most total score
+    n = len(tracks)
+    best = {}                                   # (i, last_start) -> (score, picks)
+
+    def go(i, last):
+        if i == n:
+            return (0.0, ())
+        key = (i, last)
+        if key in best:
+            return best[key]
+        res = go(i + 1, last)                   # not heard
+        for c in cands[i]:
+            if c[0] > last + int(20 * FPS):
+                sub = go(i + 1, c[0])
+                tot = c[1] + sub[0]
+                if tot > res[0]:
+                    res = (tot, ((i, c),) + sub[1])
+        best[key] = res
+        return res
+
+    import sys
+    sys.setrecursionlimit(max(10000, sys.getrecursionlimit()))
+    _, picks = go(0, -10 ** 9)
+    got = {i: c for i, c in picks}
+    out = []
+    for i in range(n):
+        c = got.get(i)
+        if not c:
+            out.append({"i": i, "start": None, "score": 0.0, "ratio": None})
+            continue
+        s, sc, r, first, dur = c
+        start = audible_from(rec, feats[i], s, r)
+        out.append({"i": i, "start": round(max(0.0, start / FPS), 1), "score": round(sc, 2), "ratio": r,
+                    "sure": sc >= 2.6})
+    return out
+
+
+def audible_from(rec, T, s, r):
+    """Where the track really comes in: the first spot, from its (virtual) beginning on, where the recording
+    follows the track for a few seconds. A track cued past its intro comes in later than s."""
+    Tr = _stretch(T, r)
+    a = max(0, -s)
+    b = min(len(Tr), rec.n - s)
+    if b - a < FPS * 8:
+        return max(0, s)
+    X = rec.F[s + a:s + b]
+    Y = Tr[a:b] - Tr[a:b].mean(0)
+    num = (X * Y).sum(1)
+    den = np.sqrt((X * X).sum(1) * (Y * Y).sum(1)) + 1e-9
+    k = int(4 * FPS)
+    sim = np.convolve(num / den, np.ones(k) / k, mode="valid")
+    hit = np.nonzero(sim > 0.3)[0]
+    return s + a + (int(hit[0]) if len(hit) else 0)

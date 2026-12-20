@@ -42,6 +42,7 @@ import sync as G  # noqa: E402
 import devices as DV  # noqa: E402
 import mastering as MS
 import quality as Q  # noqa: E402
+import listen as LS  # noqa: E402
 
 PHONE = OUT / "phone"
 PHONE.mkdir(parents=True, exist_ok=True)
@@ -1903,6 +1904,100 @@ def gear_retrack(d):
     return {"ok": True, "name": mp3.stem, "tracks": len(tracks)}
 
 
+def listen_check(mp3, tracks):
+    """Listening check: each stick track is looked for by its sound in the finished set MP3 (all on this PC).
+    Found ones get their real minute (heard_at); ones that were checked but not heard (loaded, not played) are
+    left out of the list; ones whose file couldn't be read stay in without a time."""
+    chk = [t for t in tracks if t.get("file") and Path(t["file"]).is_file()]
+    if not chk:
+        return tracks, None
+    GEAR.update(step="LISTENING CHECK", done=0, total=100)
+    res = LS.place(mp3, chk, lambda f: GEAR.update(done=int(f * 100)))
+    at = {id(t): r for t, r in zip(chk, res)}
+    keep, dropped = [], []
+    for t in tracks:
+        r = at.get(id(t))
+        if r is None:
+            keep.append(dict(t, heard_at=None))
+        elif r["start"] is None:
+            dropped.append(f"{t.get('artist', '')} - {t.get('title', '')}")
+        else:
+            keep.append(dict(t, heard_at=r["start"], heard_sure=r.get("sure", False)))
+    for i, t in enumerate(keep):
+        t["n"] = i + 1
+    found = sum(1 for t in keep if t.get("heard_at") is not None)
+    summ = {"found": found, "of": len(chk), "dropped": dropped, "on": time.strftime("%Y-%m-%d %H:%M")}
+    log("listening check", Path(mp3).name, f"{found}/{len(chk)} heard", "not heard:", dropped)
+    return keep, summ
+
+
+def _rec_tracks(tracks):
+    return [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed", "heard_at")}
+            for t in tracks]
+
+
+def _relocate(hists, tracks):
+    """Stick histories by content, not by drive letter: if a stick now sits on another letter (or the history
+    is on a copy of it), the history whose tracks match the set's list best is used."""
+    sticks = [x for x in DV.scan()[0] if not x.get("error")]
+    want = {E.norm(t.get("title")) for t in tracks if t.get("title")}
+    out = []
+    for root, hid in hists:
+        s0 = next((x for x in sticks if x["root"] == root), None)
+        if s0 and int(hid) in s0["db"]["history"]:
+            got = {E.norm(t.get("title")) for t in DV.history_tracks(s0, int(hid))}
+            if not want or len(got & want) >= 0.5 * min(len(got), len(want)):
+                out.append([root, int(hid)])
+                continue
+        best = (0, None)
+        for x in sticks:
+            for h in x["db"]["history"]:
+                got = {E.norm(t.get("title")) for t in DV.history_tracks(x, h)}
+                sc = len(got & want)
+                if sc > best[0] and sc >= 0.5 * min(len(got), len(want) or 1):
+                    best = (sc, [x["root"], h])
+        if best[1] and best[1] not in out:
+            out.append(best[1])
+    return out
+
+
+def gear_listen(rec_key):
+    """The listening check for a set brought in earlier: its stick list again (sticks plugged in), placed by ear,
+    the list next to the MP3 rewritten (old one kept as .csv.old). Returns the result or {"error"}."""
+    done = E.load_json(SETS_IN, {})
+    rec = done.get(rec_key)
+    if not rec or not Path(rec.get("mp3", "")).is_file():
+        return {"error": "That set isn't in Track-ID's my sets any more."}
+    hs = _relocate(rec.get("hists") or [], rec.get("tracks") or [])
+    d = {}
+    if hs:
+        d.update(root=hs[0][0], hid=hs[0][1])
+    if len(hs) > 1:
+        d.update(root2=hs[1][0], hid2=hs[1][1])
+    tracks, _, err = _pick_tracks(d)
+    if err or not tracks:
+        return {"error": err or "Its stick history was not found on the plugged-in sticks."}
+    mp3 = Path(rec["mp3"])
+    keep, summ = listen_check(mp3, tracks)
+    if not summ:
+        return {"error": "The stick's audio files were not found."}
+    csvf = mp3.with_suffix(".csv")
+    if csvf.exists():
+        b = mp3.with_name(mp3.stem + ".csv.old")
+        k = 2
+        while b.exists():
+            b = mp3.with_name(f"{mp3.stem}.csv.old{k}")
+            k += 1
+        csvf.rename(b)
+    csvf.write_text(DV.csv_text(keep), encoding="utf-8-sig")
+    done = E.load_json(SETS_IN, {})
+    for k2, v in done.items():
+        if v.get("mp3") == rec["mp3"]:
+            v.update(tracks=_rec_tracks(keep), listened=summ)
+    E.save_json(SETS_IN, done)
+    return {"ok": True, "mp3": str(mp3), "tracks": len(keep), "listened": summ}
+
+
 def _join_takes(parts, dst):
     """Several recordings of one night, end to end, into one lossless file (Wave64: no 4 GB limit)."""
     import av
@@ -1990,16 +2085,24 @@ def gear_bring(d, wait=False):
                               cut_in=num(d.get("cut_in")), cut_out=num(d.get("cut_out")))
             GEAR.update(step="CHECKING", done=95, total=100)
             qc = set_check(src, mp3, how)
+            heard = None
+            if tracks:
+                try:
+                    tracks2, heard = listen_check(mp3, tracks)
+                    if heard:
+                        tracks[:] = tracks2
+                        mp3.with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
+                except Exception:
+                    log("listening check failed", traceback.format_exc())
             rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": " + ".join(t["name"] for t in parts), "mp3": str(mp3), "check": qc,
-                   "sure": bool(d.get("sure")), "day": d.get("day", ""),
+                   "sure": bool(d.get("sure")), "day": d.get("day", ""), "listened": heard,
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", "hists": hists,
-                   "b2b": partner, "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed")}
-                              for t in tracks], "mastered": how["master"], "plan": how}
+                   "b2b": partner, "tracks": _rec_tracks(tracks), "mastered": how["master"], "plan": how}
             done = E.load_json(SETS_IN, {})
             for t in parts:
                 done[_take_key(t)] = rec
             E.save_json(SETS_IN, done)
-            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks), "plan": how, "check": qc}
+            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks), "plan": how, "check": qc, "listened": heard}
             log("gear: brought in", mp3.name, len(tracks), "tracks")
         except Exception as ex:
             log("gear error", traceback.format_exc())
@@ -2116,6 +2219,20 @@ def go_plan():
                       "on": _take_key(t0) not in skip and t0["id"] not in skip and bool(sg) and (pinned or sure),
                       "note": err or ("" if sg else "no stick list" + ("" if pinned else " fits") + ": Track-ID would have to use Shazam")})
     items.sort(key=lambda x: x["rec"])
+    # sets brought in before the listening check: place their tracks by ear now (sticks must be plugged in)
+    roots = {x["root"] for x in g["sticks"] if not x.get("error")}
+    busy_keys = {_take_key(t) for x in items for t in takes if t["id"] in [x["take"]] + x["more"]}
+    seen_mp3 = set()
+    for k, rec in E.load_json(SETS_IN, {}).items():
+        mp3 = rec.get("mp3", "")
+        if k in busy_keys or mp3 in seen_mp3 or rec.get("listened") or not rec.get("hists") or not Path(mp3).is_file():
+            continue
+        seen_mp3.add(mp3)
+        if not roots:
+            continue
+        items.append({"take": "listen:" + k, "more": [], "key": k, "rec": rec.get("take", ""), "length": "", "when": "", "day": "",
+                      "lists": [], "sure": True, "tracks": len(rec.get("tracks", [])), "to_rate": 0, "name": rec["name"],
+                      "b2b": "", "kind": "listen", "was": [], "pinned": False, "on": k not in skip, "note": ""})
     redone = {w for x in items if x["kind"] == "fix" for w in x["was"]}
     return {"new": items, "trackid": [x for x in _go_pending_trackid() if x["name"] not in redone], "dest_ok": g["dest_ok"], "dest": g["dest"],
             "cards": len(g["recorders"]), "sticks": len(g["sticks"]), "busy": GEAR["busy"],
@@ -2244,7 +2361,7 @@ def go_start(d):
     if todo and not plan["dest_ok"]:
         return {"error": f"Track-ID's folder was not found: {plan['dest']}"}
     GO.update(running=True, items=[], started=time.strftime("%H:%M"), finished="")
-    items = [(_go_item(kind="set", fix=n["kind"] == "fix", was=n["was"], name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
+    items = [(_go_item(kind="set", fix=n["kind"] == "fix", listen=n["kind"] == "listen", was=n["was"], name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
     gone = {w for n in todo for w in n["was"]}       # sets a FIX replaces get Track-ID as the new set
     tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"]) for p in plan["trackid"] if p["name"] not in gone]
     q = __import__("queue").Queue()
@@ -2270,6 +2387,23 @@ def go_start(d):
         tw.start()
         try:
             for it, n in items:
+                if n["kind"] == "listen":
+                    it.update(state="bringing", msg="listening check")
+                    GEAR.update(busy=True, name=n["name"])
+                    try:
+                        r = gear_listen(n["key"])
+                    except Exception as ex:
+                        log("go: listen error", traceback.format_exc())
+                        r = {"error": str(ex)}
+                    finally:
+                        GEAR.update(busy=False, step="")
+                    if r.get("error"):
+                        it.update(state="error", msg=r["error"])
+                        continue
+                    L = r["listened"]
+                    it.update(state="trackid", listened=L, msg=f"heard {L['found']} of {L['of']} tracks, Track-ID is next")
+                    q.put((it, r["mp3"], True, True))
+                    continue
                 it.update(state="bringing", msg="bringing in")
                 sg = n["lists"]
                 req = {"take": n["take"], "more": n["more"], "name": n["name"], "master": True, "trim": True,
@@ -2285,7 +2419,7 @@ def go_start(d):
                     it.update(state="error", msg=r["error"])
                     continue
                 qc = r.get("check") or {}
-                it.update(name=r.get("name", it["name"]), check=qc, state="trackid", msg="in my sets, Track-ID is next")
+                it.update(name=r.get("name", it["name"]), check=qc, state="trackid", listened=r.get("listened"), msg="in my sets, Track-ID is next")
                 q.put((it, r["mp3"], bool(r.get("tracks")), True))
         finally:
             q.put(None)
