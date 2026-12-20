@@ -2883,11 +2883,17 @@ def lights_launch():
         return
     if time.time() - LIGHTS["at"] < 6 or time.time() - LIGHTS["launched"] < 60:
         return
-    home = BASE.parent.parent / "StroboCop"
-    bat = next((home / n for n in ("StroboCop-follow.bat", "StroboCop.bat") if (home / n).is_file()), None)
+    top = BASE.parent.parent / "StroboCop"
+    # StroboCop's folder, or the folder inside it (a GitHub zip unpacks to StroboCop\strobocop-main)
+    homes = [top] + sorted((d for d in top.iterdir() if d.is_dir()), key=lambda d: -d.stat().st_mtime) if top.is_dir() else []
+    bat = next((h / n for h in homes for n in ("StroboCop-follow.bat", "StroboCop.bat", "strobocop.bat") if (h / n).is_file()), None)
     if not bat:
-        return
+        bat = next((b for h in homes for b in sorted(h.glob("*.bat")) if "strobo" in b.name.lower()), None)
     LIGHTS["launched"] = time.time()
+    if not bat:
+        log("play: StroboCop not found in", top, "(looked for StroboCop-follow.bat / StroboCop.bat, also one folder down)")
+        return
+    home = bat.parent
     try:
         subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(home), creationflags=0x08000000)   # no console window
         log("play: started StroboCop", bat.name)
