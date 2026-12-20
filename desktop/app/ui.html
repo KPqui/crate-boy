@@ -683,7 +683,7 @@ function toast(t,ms=2600){const e=$("toast");e.textContent=t;e.style.display="bl
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 
 /* ======================================================= FUSE: bring a set in (card + sticks are only read) */
-let FZ={master:true,trim:true,g:null,take:null,hist:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
+let FZ={b2b:false,partner:"",master:true,trim:true,g:null,take:null,hist:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
 function fzLen(s){if(!s)return"?";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${String(m).padStart(2,"0")}m`:`${m} min`}
 function fzDrive(r){return String(r||"").replace(/[\\/]+$/,"")}
 async function loadFuse(){clearTimeout(FZ.t);
@@ -723,7 +723,8 @@ async function fzHist(v){FZ.hist=v;FZ.tracks=[];FZ.bpm="";FZ.style="";
   if(v){const [root,id]=v.split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||"";FZ.style=r.style||""}catch(e){}}
   fzRender()}
 function fzAuto(){const t=fzTakeObj()||{},d=new Date(),dd=t.day||(String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear());
-  return [dd,FZ.word,FZ.bpm,FZ.style||(!FZ.word&&!FZ.bpm?"set":""),t.length].filter(Boolean).join(" - ")}
+  const me=FZ.me||(FZ.g&&FZ.g.me)||"me",b2b=FZ.b2b&&FZ.partner.trim()?`${me} b2b ${FZ.partner.trim()}`:"";
+  return [dd,b2b,FZ.word,FZ.bpm,FZ.style||(!FZ.word&&!FZ.bpm?"set":""),t.length].filter(Boolean).join(" - ")}
 function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
   const g=FZ.g,sug=new Set((t.suggest||[]).map(s=>s.root+"|"+s.id));
   const opts=g.sticks.flatMap(s=>s.histories.slice().reverse().map(h=>{const v=s.root+"|"+h.id;
@@ -736,7 +737,11 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
    <br><small class="muted">★ = newest history that fits this recording's length. Each stick only knows the tracks loaded from it.</small></p>
    ${FZ.tracks.length?`<div class="fzlist">${FZ.tracks.map(x=>`<div class="${x.stars?"":"u"}">${x.n}. ${esc(x.artist)} - ${esc(x.title)}${x.stars?" · "+"★".repeat(x.stars):" · to rate"}</div>`).join("")}</div>`:""}
    <p class="fz" style="margin:10px 0 4px">NAME IN TRACK-ID</p>
-   <input id="fz-word" placeholder="optional: the night's name, e.g. Random Rate #4" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
+   <input id="fz-word" placeholder="optional: the night's name" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
+   <label class="fz" style="display:block;margin:2px 0 6px"><input type="checkbox" ${FZ.b2b?"checked":""} onchange="FZ.b2b=this.checked;fzRender()"> B2B</label>
+   ${FZ.b2b?`<input id="fz-b2b" list="fz-partners" placeholder="b2b with who?" value="${esc(FZ.partner)}" oninput="FZ.partner=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
+   ${g.me?"":`<input placeholder="your DJ name (asked once)" value="${esc(FZ.me||"")}" oninput="FZ.me=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">`}
+   <datalist id="fz-partners">${(g.b2b_partners||[]).map(p=>`<option value="${esc(p)}">`).join("")}</datalist>`:""}
    <input id="fz-name" value="${esc(FZ.name)}" oninput="FZ.name=this.value;FZ.edited=true" style="width:100%">
    <p class="fz" style="margin:10px 0 4px">START + END <button class="btn sm" onclick="fzPreview()" ${busy?"disabled":""}>SHOW CUTS</button></p>
    <div id="fz-wave"></div>
@@ -746,7 +751,7 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
    <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Makes an MP3 320 in Track-ID's my sets with the tracklist next to it. The recording on the card and the stick are only read, never changed."}</span></div>`;fzWave()}
 async function fzBring(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
   const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
-  try{const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim});
+  try{const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim,b2b:FZ.b2b?FZ.partner.trim():"",me:FZ.me||""});
     beep(SFX.tick);toast("Bringing in "+r.name);clearTimeout(LB.poll);lbPoll();fzWait(r.name)}catch(e){}}
 async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||{};
   if(job.busy){$("fz-msg")&&($("fz-msg").textContent=`${({LISTENING:"Listening to",MASTERING:"Mastering",COPYING:"Copying"})[job.step]||"Bringing in"} ${name} … ${job.total?Math.round(100*job.done/job.total):0}%`);return setTimeout(()=>fzWait(name),2000)}

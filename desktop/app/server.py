@@ -1469,7 +1469,7 @@ def gear_state():
         out_r.append({"root": r["root"], "label": r.get("label", ""), "takes": takes, "error": r.get("error", "")})
     if len(seen) != n_seen:
         E.save_json(GEAR_SEEN, seen)
-    return {"sticks": out_s, "recorders": out_r, "dest": str(myset_dir()), "dest_ok": myset_dir().is_dir(),
+    return {"me": settings().get("dj_name", ""), "b2b_partners": settings().get("b2b_partners", []), "sticks": out_s, "recorders": out_r, "dest": str(myset_dir()), "dest_ok": myset_dir().is_dir(),
             "job": {k: v for k, v in GEAR.items()}}
 
 
@@ -1542,6 +1542,15 @@ def gear_bring(d):
             return {"error": "That stick is not plugged in any more."}
         tracks = DV.history_tracks(s, int(d["hid"]))
     name = _winname(d.get("name") or gear_name(take, tracks))
+    partner = re.sub(r"\s+", " ", str(d.get("b2b") or "")).strip()[:60]
+    if d.get("me"):
+        st = settings()
+        st["dj_name"] = str(d["me"]).strip()[:40]
+        E.save_json(DATA / "settings.json", st)
+    if partner:     # remember b2b partners for next time (most recent first)
+        st = settings()
+        st["b2b_partners"] = [partner] + [p for p in st.get("b2b_partners", []) if p.lower() != partner.lower()][:19]
+        E.save_json(DATA / "settings.json", st)
     dest = myset_dir()
     if not dest.is_dir():
         return {"error": f"Track-ID's folder was not found: {dest}"}
@@ -1559,7 +1568,7 @@ def gear_bring(d):
             how = _master_set(take["wav"], mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False)
             rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3),
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "",
-                   "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
+                   "b2b": partner, "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
                               for t in tracks], "mastered": how["master"], "plan": how}
             done = E.load_json(SETS_IN, {})
             done[_take_key(take)] = rec
