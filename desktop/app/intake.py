@@ -22,6 +22,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
+import quality as Q
+
 LOSSLESS = {".flac", ".wav", ".aif", ".aiff"}
 AUDIO = LOSSLESS | {".mp3"}
 COVER_NAMES = ("cover", "folder", "front", "artwork")
@@ -430,7 +432,7 @@ def set_genre(p, genre):
 
 
 def encode_mp3(src, dst):
-    """Any audio -> MP3 320 kbps CBR, 44.1/48 kHz kept, stereo. Uses PyAV (ffmpeg + LAME)."""
+    """Any audio -> MP3 320 kbps CBR, 44.1/48 kHz kept, stereo, LAME -q 0. Uses PyAV (ffmpeg + LAME)."""
     import av
     with av.open(str(src)) as inp:
         ins = inp.streams.audio[0]
@@ -439,8 +441,9 @@ def encode_mp3(src, dst):
             st = out.add_stream("libmp3lame", rate=rate)
             st.bit_rate = 320000
             st.layout = "stereo"
-            st.codec_context.options = {"b": "320k", "abr": "0"}
-            rs = av.AudioResampler(format="s16p", layout="stereo", rate=rate)
+            # LAME's slowest, most careful mode (-q 0), fed in float so nothing is rounded to 16 bit first
+            st.codec_context.options = {"b": "320k", "abr": "0", "compression_level": "0"}
+            rs = av.AudioResampler(format="fltp", layout="stereo", rate=rate)
             for frame in inp.decode(ins):
                 frame.pts = None
                 for f in rs.resample(frame):
@@ -572,13 +575,23 @@ def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, pr
                 else:
                     set_genre(to, genre)
             else:
-                encode_mp3(f, to)
                 made.append(to)
+                for attempt in (1, 2):      # listen to the MP3 against the original; one fresh try if it fails
+                    progress(f"mp3 {i + 1}/{len(audio)}" + (" (again)" if attempt > 1 else ""), f.name)
+                    encode_mp3(f, to)
+                    progress(f"check {i + 1}/{len(audio)}", f.name)
+                    qc = Q.check_track(f, to)
+                    if qc["ok"]:
+                        break
+                    to.unlink()
+                else:
+                    raise RuntimeError(f"{f.name}: the MP3 didn't come out clean ({'; '.join(qc['problems'][:3])})")
                 if tag_mp3(to, td[f]["tags"] if f in td else read_tags(f), genre, cover) != genre:
                     raise RuntimeError(f"MP3 tags didn't stick: {to.name}")
+                continue
             a, b = decoded_seconds(f), decoded_seconds(to)
             if abs(a - b) > 0.5:
-                raise RuntimeError(f"Length differs after converting {f.name}: {a:.1f}s vs {b:.1f}s")
+                raise RuntimeError(f"Length differs after copying {f.name}: {a:.1f}s vs {b:.1f}s")
         if cover[0]:
             cf = mdst / ("cover.png" if cover[1] == "image/png" else "cover.jpg")
             if not cf.exists():

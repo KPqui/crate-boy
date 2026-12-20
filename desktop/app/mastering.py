@@ -165,7 +165,7 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
             f = g.add("afade", f"t=out:st={max(0.0, length - plan['fade_out']):.2f}:d={plan['fade_out']}")
             node.link_to(f)
             node = f
-        fmt = g.add("aformat", f"sample_fmts=s16p:channel_layouts=stereo:sample_rates={rate}")
+        fmt = g.add("aformat", f"sample_fmts=fltp:channel_layouts=stereo:sample_rates={rate}")
         node.link_to(fmt)
         sink = g.add("abuffersink")
         fmt.link_to(sink)
@@ -176,6 +176,7 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
             st = out.add_stream("libmp3lame", rate=rate)
             st.bit_rate = 320000
             st.layout = "stereo"
+            st.codec_context.options = {"b": "320k", "abr": "0"}
 
             def drain():
                 while True:
@@ -183,7 +184,7 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
                         f = sink.pull()
                     except (av.BlockingIOError, av.EOFError):
                         return
-                    arr = f.to_ndarray().astype(np.float32) / 32768.0
+                    arr = f.to_ndarray().astype(np.float32)
                     opow.append((f.samples, float((arr * arr).mean()) if arr.size else 0.0))
                     f.pts = None
                     for pkt in st.encode(f):

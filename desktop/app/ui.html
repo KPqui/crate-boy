@@ -717,6 +717,9 @@ async function fzPreview(){const t=fzTakeObj();if(!t)return;try{await api("/api/
   const w=async()=>{const j=await api("/api/gear");if(j.job&&j.job.busy){$("fz-wave").innerHTML=`<span class="muted fz">Listening … ${j.job.done}%</span>`;return setTimeout(w,1500)}fzWave()};setTimeout(w,800)}catch(e){}}
 function fzSugTxt(t){const sg=t.suggest||[];if(!sg.length)return "<br>no stick history fits";
   return "<br>list: "+sg.map(x=>{const st=(FZ.g.sticks.find(s=>s.root===x.root)||{histories:[]}),h=st.histories.find(h=>h.id===x.id);return esc(fzDrive(x.root))+" "+esc(h?h.name.replace("HISTORY ",""):x.id)+(x.sure?" ★★":" ★")}).join(" + ")}
+function fzQc(qc){if(!qc)return"";if(qc.ok)return"Checked: plays clean, no gaps or clicks.";if(qc.ok===null)return"(The check could not run.)";
+  const h=qc.holes||[],rec=h.filter(x=>x.in_recording).length;
+  return "⚠ "+(qc.problems||[]).slice(0,4).join("; ")+(h.length?(rec===h.length?" (already in the recording on the card)":rec?` (${rec} of them already in the recording)`:" (made by the conversion: bring it in again)"):"")}
 function fzTakeObj(){const g=FZ.g;return g?g.recorders.flatMap(r=>r.takes).find(t=>t.id===FZ.take):null}
 async function fzTake(id,auto){FZ.take=id;FZ.edited=false;FZ.cin="";FZ.cout="";const t=fzTakeObj();
   const sg=(t&&t.suggest||[]);FZ.hist=sg[0]?sg[0].root+"|"+sg[0].id:"";FZ.hist2=sg[1]?sg[1].root+"|"+sg[1].id:"";
@@ -736,7 +739,7 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
   if(!FZ.edited)FZ.name=fzAuto();
   const busy=LB.srv&&LB.srv.gear&&LB.srv.gear.busy;
   $("fz-pick").innerHTML=`<h3>${esc(t.name)} · ${fzLen(t.secs)}</h3>
-   ${t.brought?`<p class="fz">✓ Already brought in as <b>${esc(t.brought.name)}</b> (${esc(t.brought.on)}).${fzPlan(t.brought.plan)} To make it again, tick "replaces" further down.</p>`:""}
+   ${t.brought?`<p class="fz">✓ Already brought in as <b>${esc(t.brought.name)}</b> (${esc(t.brought.on)}).${fzPlan(t.brought.plan)} ${fzQc(t.brought.check)} To make it again, tick "replaces" further down.</p>`:""}
    <p class="fz" style="margin:6px 0">TRACKLIST FROM THE STICK<br><select onchange="fzHist(this.value)" style="width:100%"><option value="">none: Track-ID finds the tracks by listening</option>${opts.join("")}</select>
    ${opts2.length?`<br><span style="display:block;margin-top:6px">ALSO FROM THE OTHER STICK (optional)</span><select onchange="fzHist(FZ.hist,this.value)" style="width:100%"><option value="">nothing from the other stick</option>${opts2.join("")}</select>`:""}
    <br><small class="muted">★★ = sure match, ★ = likely, picked by lining up the card's recordings with each stick's histories in play order (plus your phone notes and set lists). Each stick only knows the tracks loaded from it; in a b2b the other DJ's tracks stay gaps.</small></p>
@@ -769,9 +772,10 @@ async function fzBring(){const t=fzTakeObj();if(!t)return;const ci=fzSecs(FZ.cin
   try{const [root2,hid2]=(FZ.hist2||"|").split("|");const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",root2:FZ.hist?root2:"",hid2:FZ.hist?hid2:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim,b2b:FZ.b2b?FZ.partner.trim():"",me:FZ.me||"",cut_in:ci,cut_out:co,replace:!!(t.brought&&FZ.replace)});
     beep(SFX.tick);toast("Bringing in "+r.name);clearTimeout(LB.poll);lbPoll();fzWait(r.name)}catch(e){}}
 async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||{};
-  if(job.busy){$("fz-msg")&&($("fz-msg").textContent=`${({LISTENING:"Listening to",MASTERING:"Mastering",COPYING:"Copying"})[job.step]||"Bringing in"} ${name} … ${job.total?Math.round(100*job.done/job.total):0}%`);return setTimeout(()=>fzWait(name),2000)}
+  if(job.busy){$("fz-msg")&&($("fz-msg").textContent=`${({LISTENING:"Listening to",MASTERING:"Mastering",COPYING:"Copying",CHECKING:"Checking"})[job.step]||"Bringing in"} ${name} … ${job.total?Math.round(100*job.done/job.total):0}%`);return setTimeout(()=>fzWait(name),2000)}
   if(job.error){toast("Could not bring it in: "+job.error,6000);return}
-  toast(`✓ ${name} is in Track-ID's my sets${job.result&&job.result.tracks?" with "+job.result.tracks+" tracks":""}`,6000);FZ.last=job.result;FZ.g=j;$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
+  const qc=job.result&&job.result.check;
+  toast(`✓ ${name} is in Track-ID's my sets${job.result&&job.result.tracks?" with "+job.result.tracks+" tracks":""}. ${fzQc(qc)}`,qc&&qc.ok===false?15000:7000);FZ.last=job.result;FZ.g=j;$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
 
 /* ======================================================= PLAY: the PC plays, StroboCop + phone follow this clock */
 let PLY={sets:[],prefs:{lights:true,lead_ms:180},set:null,cur:-1,test:null,lastRep:0,clock:null};

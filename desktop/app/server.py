@@ -40,7 +40,8 @@ import intake as I  # noqa: E402
 import trackid as T  # noqa: E402
 import sync as G  # noqa: E402
 import devices as DV  # noqa: E402
-import mastering as MS  # noqa: E402
+import mastering as MS
+import quality as Q  # noqa: E402
 
 PHONE = OUT / "phone"
 PHONE.mkdir(parents=True, exist_ok=True)
@@ -1645,6 +1646,28 @@ def _master_set(src, dst, master=True, trim=True, cut_in=None, cut_out=None):
     return dict(plan, out_secs=res["length"], master=master, trim=trim, env_after=res["env"])
 
 
+def set_check(raw, mp3, how):
+    """Listen through the finished MP3: planned length, no broken data, no holes or clicks of silence. A hole
+    is then looked up in the raw recording too, to tell the card's own glitch from one made here."""
+    try:
+        qc = Q.check_set(mp3, how.get("out_secs"))
+        qc.pop("peak_db", None)
+        qc["problems"] = [p for p in qc["problems"] if not p.startswith("peak")]   # the limiter keeps -1 dB
+        found = []
+        for t, l in qc.get("holes", [])[:10]:
+            at = (how.get("cut_in") or 0.0) + t if how.get("trim") else t
+            r = Q.scan_holes(raw, t0=max(0.0, at - 2), t1=at + 2)
+            found.append({"t": t, "ms": int(l * 1000), "in_recording": bool(r["holes"])})
+        qc["holes"] = found
+        qc["ok"] = not qc["problems"]
+        qc["made_here"] = sum(1 for h in found if not h["in_recording"])
+        log("gear check", Path(mp3).name, "ok" if qc["ok"] else qc["problems"])
+        return qc
+    except Exception as ex:
+        log("gear check failed", ex)
+        return {"ok": None, "problems": [f"check could not run: {ex}"]}
+
+
 def gear_preview(take_id):
     """Listen through a recording (read only) and say where it would cut and fade, with a level picture."""
     if GEAR["busy"]:
@@ -1760,14 +1783,16 @@ def gear_bring(d):
             num = lambda v: float(v) if v not in (None, "") else None
             how = _master_set(take["wav"], mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False,
                               cut_in=num(d.get("cut_in")), cut_out=num(d.get("cut_out")))
-            rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3),
+            GEAR.update(step="CHECKING", done=95, total=100)
+            qc = set_check(take["wav"], mp3, how)
+            rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3), "check": qc,
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", "hists": hists,
                    "b2b": partner, "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed")}
                               for t in tracks], "mastered": how["master"], "plan": how}
             done = E.load_json(SETS_IN, {})
             done[_take_key(take)] = rec
             E.save_json(SETS_IN, done)
-            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks), "plan": how}
+            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks), "plan": how, "check": qc}
             log("gear: brought in", mp3.name, len(tracks), "tracks")
         except Exception as ex:
             log("gear error", traceback.format_exc())
