@@ -854,6 +854,10 @@ def export(fixes):
         path = OUT / f"crateboy_import_{stamp}.xml"
         n = E.build_import_xml(lib, updates, path, f"Crate Boy {stamp}",
                                {f"Crate Boy - fix grid {stamp}": grid})
+        try:                        # the same file under one fixed name, so Rekordbox only has to be pointed at it once
+            shutil.copyfile(path, RB_FIXED)
+        except OSError as ex:
+            log("export: fixed copy failed", ex)
     E.save_json(DATA / "pending.json", keep_pending + pend_new)
     if hist:
         with open(DATA / "history.csv", "a", encoding="utf-8", newline="") as f:
@@ -2051,6 +2055,99 @@ def go_start(d):
     return go_state()
 
 
+# ---------------------------------------------------------------- BACK: ratings into Rekordbox, sticks refreshed
+RB_FLOW = DATA / "rb_flow.json"
+RB_FIXED = OUT / "crateboy_import.xml"     # one fixed name: Rekordbox's "Imported Library" is set to it once
+RB_FRESH_H = 12                            # a collection export this recent counts as fresh
+
+
+def unburned_count():
+    """Kept cards with a track match that are not in an import file yet (what the next BURN would carry)."""
+    n = 0
+    for p in SESS.glob("*.json"):
+        s = E.load_json(p, None)
+        for c in (s or {}).get("cards", []):
+            if not c.get("exported") and c.get("status") == "keep" and c.get("match"):
+                n += 1
+    n += sum(1 for c in E.load_json(DATA / "pending.json", []) if c.get("status") == "keep" and c.get("match"))
+    return n
+
+
+def rb_master_db():
+    if sys.platform != "win32":
+        return None
+    p = Path(os.environ.get("APPDATA", "")) / "Pioneer" / "rekordbox" / "master.db"
+    return p if p.is_file() else None
+
+
+def rb_state():
+    """Where the way back stands: fresh export -> import file -> Rekordbox import -> sticks synced -> new export."""
+    f = E.load_json(RB_FLOW, {})
+    lib_p = E.find_library(IN)
+    now = time.time()
+    xm = lib_p.stat().st_mtime if lib_p else 0
+    burned, imported = f.get("burned_at", 0), f.get("imported_at", 0)
+    out = {"todo": unburned_count(), "in_dir": str(IN), "fixed": str(RB_FIXED), "set_up": bool(f.get("set_up")),
+           "export": {"name": lib_p.name if lib_p else "", "age_min": int((now - xm) / 60) if xm else None},
+           "burned": {"at": time.strftime("%d.%m. %H:%M", time.localtime(burned)) if burned else "", "n": f.get("n", 0),
+                      "playlist": f.get("playlist", "")},
+           "imported": bool(imported and imported >= burned), "sticks": [], "verified": None, "done": False,
+           "burned_age_h": round((now - burned) / 3600, 1) if burned else None}
+    out["fresh"] = bool(xm) and now - xm < RB_FRESH_H * 3600 and (not imported or xm > imported or not burned)
+    db = rb_master_db()
+    out["rb_changed"] = bool(db and xm and db.stat().st_mtime - xm > 15 * 60)   # edits in Rekordbox since the export
+    if out["imported"]:
+        for s in DV.scan()[0]:
+            try:
+                pm = (Path(s["root"]) / "PIONEER" / "rekordbox" / "export.pdb").stat().st_mtime
+            except OSError:
+                continue
+            out["sticks"].append({"root": s["root"], "label": s.get("label", ""), "synced": pm > imported})
+        out["synced_any"] = bool(f.get("synced")) or any(x["synced"] for x in out["sticks"])
+        if out["synced_any"] and not f.get("synced"):
+            f["synced"] = [x["root"] for x in out["sticks"] if x["synced"]]
+            E.save_json(RB_FLOW, f)
+        if xm > imported:                       # the new export: did the stars really land?
+            lib = library()
+            want = f.get("ratings", {})
+            got = sum(1 for tid, r in want.items() if lib and lib.by_id.get(tid) is not None
+                      and E.xml_to_stars(lib.by_id[tid].get("Rating")) == r)
+            out["verified"] = {"ok": got, "of": len(want)}
+            out["done"] = got == len(want)
+    return out
+
+
+def rb_burn():
+    """GO's way back, step 2: the import file, only from a fresh export (it copies whole tracks, cues included)."""
+    st = rb_state()
+    if not st["fresh"]:
+        return {"error": "First export the collection from Rekordbox into Crate Boy's IN (it must be fresh)."}
+    if not st["todo"]:
+        return {"error": "No new ratings to bring into Rekordbox."}
+    pend = [c for p in SESS.glob("*.json") for c in (E.load_json(p, None) or {}).get("cards", [])
+            if not c.get("exported") and c.get("status") == "keep" and c.get("match")]
+    pend += [c for c in E.load_json(DATA / "pending.json", []) if c.get("status") == "keep" and c.get("match")]
+    ratings = {c["match"]["trackid"]: int(c["rating"]) for c in pend if c.get("rating") is not None}
+    r = export([])
+    if not r.get("n"):
+        return {"error": "Nothing could be written (the tracks were not found in the export)."}
+    f = E.load_json(RB_FLOW, {})
+    f.update(burned_at=time.time(), n=r["n"], file=r["path"], playlist=f"Crate Boy {Path(r['path']).stem[-13:]}",
+             ratings=ratings, imported_at=0, synced=[])
+    E.save_json(RB_FLOW, f)
+    return dict(r, ok=True)
+
+
+def rb_mark(d):
+    f = E.load_json(RB_FLOW, {})
+    if d.get("imported"):
+        f.update(imported_at=time.time(), set_up=True, synced=[])
+    if d.get("reset"):
+        f = {"set_up": f.get("set_up", False)}
+    E.save_json(RB_FLOW, f)
+    return rb_state()
+
+
 # ---------------------------------------------------------------- PLAY: a set on the PC, lights + phone follow
 PLAY = {"state": "stopped", "set": "", "audio": "", "map": None, "pos_s": 0.0, "at_ms": 0, "rate": 1.0, "seq": 0}
 LIGHTS = {"hello": None, "at": 0.0, "launched": 0.0}
@@ -2385,6 +2482,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(go_plan())
             if u.path == "/api/go/state":
                 return self.send(go_state())
+            if u.path == "/api/back":
+                return self.send(rb_state())
             if u.path == "/api/play/clock":
                 return self.send(play_clock())
             if u.path == "/api/play/cmd":
@@ -2798,6 +2897,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(gear_bring(d))
             if u.path == "/api/go":
                 return self.send(go_start(d))
+            if u.path == "/api/back/burn":
+                return self.send(rb_burn())
+            if u.path == "/api/back/mark":
+                return self.send(rb_mark(d))
             if u.path == "/api/wants/tick":
                 ticks = E.load_json(WANTS_TICKS, {})
                 if d.get("got"):
