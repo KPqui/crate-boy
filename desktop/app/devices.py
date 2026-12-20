@@ -372,3 +372,13 @@ def style_words(tracks, most=3):
         c.update(hit)
     n = max(1, len(tracks))
     return ", ".join(s for s, k in c.most_common(most) if k / n >= 0.15)
+
+
+def arc_word(tracks):
+    """'ramp up' / 'wind down' when the tempo clearly climbs or drops over the set (track BPMs in play order)."""
+    b = [t["bpm"] for t in tracks if t.get("bpm")]
+    if len(b) < 8:
+        return ""
+    q = max(2, len(b) // 4)
+    a, z = sorted(b[:q])[q // 2], sorted(b[-q:])[q // 2]
+    return "ramp up" if z - a >= 8 else ("wind down" if a - z >= 8 else "")

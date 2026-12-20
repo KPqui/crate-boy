@@ -1485,7 +1485,7 @@ def gear_history(root, hid):
     if not s:
         return {"error": "That stick is not plugged in any more."}
     tr = DV.history_tracks(s, int(hid))
-    return {"tracks": tr, "bpm": DV.bpm_range(tr), "style": DV.style_words(tr)}
+    return {"tracks": tr, "bpm": DV.bpm_range(tr), "style": DV.style_words(tr), "arc": DV.arc_word(tr)}
 
 
 def gear_name(take, tracks, word=""):
