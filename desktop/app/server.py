@@ -39,6 +39,7 @@ import engine as E  # noqa: E402
 import intake as I  # noqa: E402
 import trackid as T  # noqa: E402
 import sync as G  # noqa: E402
+import devices as DV  # noqa: E402
 
 PHONE = OUT / "phone"
 PHONE.mkdir(parents=True, exist_ok=True)
@@ -1408,6 +1409,154 @@ def intake_worker():
 
 
 # ---------------------------------------------------------------- http
+# ---------------------------------------------------------------- gear: XDJ sticks + H6 card (read only)
+SETS_IN = DATA / "sets_in.json"
+GEAR = {"busy": False, "step": "", "done": 0, "total": 0, "name": "", "error": "", "result": None}
+
+
+def myset_dir():
+    return BASE.parent.parent / "Track ID Tool" / "SO808" / "IN" / "my sets"
+
+
+def _winname(s):
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", s or "")
+    return re.sub(r"\s+", " ", s).strip(" .")[:150]
+
+
+def _take_key(t):
+    return f"{t['name']}|{t['bytes']}"
+
+
+def _fits(h, secs):
+    return h["n"] >= 5 and (not secs or 0.6 * secs <= h["total"] <= 4 * secs)
+
+
+def gear_state():
+    sticks, recs = DV.scan()
+    done = E.load_json(SETS_IN, {})
+    out_s = []
+    for s in sticks:
+        if s.get("error"):
+            out_s.append({"root": s["root"], "error": s["error"], "histories": []})
+            continue
+        out_s.append({"root": s["root"], "label": s.get("label", ""), "histories": DV.history_list(s)})
+    out_r = []
+    for r in recs:
+        takes = []
+        for i, t in enumerate(r.get("takes", [])):
+            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")))
+            if i == 0:   # newest take: the newest history that fits its length, on each stick
+                t["suggest"] = [{"root": s["root"], "id": h["id"]} for s in out_s
+                                for h in [next((h for h in reversed(s["histories"]) if _fits(h, t.get("secs"))), None)] if h]
+            takes.append(t)
+        out_r.append({"root": r["root"], "label": r.get("label", ""), "takes": takes, "error": r.get("error", "")})
+    return {"sticks": out_s, "recorders": out_r, "dest": str(myset_dir()), "dest_ok": myset_dir().is_dir(),
+            "job": {k: v for k, v in GEAR.items()}}
+
+
+def _stick(root):
+    for s in DV.scan()[0]:
+        if s["root"] == root and not s.get("error"):
+            return s
+    return None
+
+
+def gear_history(root, hid):
+    s = _stick(root)
+    if not s:
+        return {"error": "That stick is not plugged in any more."}
+    tr = DV.history_tracks(s, int(hid))
+    return {"tracks": tr, "bpm": DV.bpm_range(tr)}
+
+
+def gear_name(take, tracks, word=""):
+    day = dt.date.today().strftime("%d.%m.%Y")
+    parts = [day, word or "set", DV.bpm_range(tracks), DV.nice_len(take.get("secs"))]
+    return " - ".join(p for p in parts if p)
+
+
+def _encode_set(src, dst, secs):
+    """The raw recording as MP3 320, like the Ableton export (mastering chain comes later)."""
+    import av
+    tmp = dst.with_name(dst.name + ".part")
+    with av.open(str(src)) as inp:
+        ins = inp.streams.audio[0]
+        rate = ins.rate if ins.rate in (32000, 44100, 48000) else 44100
+        with av.open(str(tmp), "w", format="mp3") as out:
+            st = out.add_stream("libmp3lame", rate=rate)
+            st.bit_rate = 320000
+            st.layout = "stereo"
+            rs = av.AudioResampler(format="s16p", layout="stereo", rate=rate)
+            n = 0
+            for frame in inp.decode(ins):
+                n += frame.samples
+                GEAR["done"] = int(n / (ins.rate or rate))
+                frame.pts = None
+                for f in rs.resample(frame):
+                    for pkt in st.encode(f):
+                        out.mux(pkt)
+            for f in rs.resample(None):
+                for pkt in st.encode(f):
+                    out.mux(pkt)
+            for pkt in st.encode(None):
+                out.mux(pkt)
+    os.replace(tmp, dst)
+
+
+def gear_bring(d):
+    """Recording from the card + tracklist from a stick -> Track-ID's IN\\my sets. The card and stick are only read."""
+    if GEAR["busy"]:
+        return {"error": "Already bringing a set in."}
+    take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
+    if not take:
+        return {"error": "That recording is not on a plugged-in card any more."}
+    tracks = []
+    if d.get("root") and d.get("hid") not in (None, ""):
+        s = _stick(d["root"])
+        if not s:
+            return {"error": "That stick is not plugged in any more."}
+        tracks = DV.history_tracks(s, int(d["hid"]))
+    name = _winname(d.get("name") or gear_name(take, tracks))
+    dest = myset_dir()
+    if not dest.is_dir():
+        return {"error": f"Track-ID's folder was not found: {dest}"}
+    mp3 = dest / f"{name}.mp3"
+    k = 2
+    while mp3.exists() or mp3.with_suffix(".csv").exists():   # never overwrite a set that is already there
+        mp3 = dest / f"{name} ({k}).mp3"
+        k += 1
+
+    def job():
+        GEAR.update(busy=True, step="COPYING", done=0, total=int(take.get("secs") or 0), name=mp3.stem, error="", result=None)
+        try:
+            if tracks:
+                mp3.with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
+            _encode_set(take["wav"], mp3, take.get("secs"))
+            rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3),
+                   "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "",
+                   "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
+                              for t in tracks], "mastered": False}
+            done = E.load_json(SETS_IN, {})
+            done[_take_key(take)] = rec
+            E.save_json(SETS_IN, done)
+            GEAR["result"] = {"name": mp3.stem, "tracks": len(tracks)}
+            log("gear: brought in", mp3.name, len(tracks), "tracks")
+        except Exception as ex:
+            log("gear error", traceback.format_exc())
+            GEAR["error"] = str(ex)
+            for p in (mp3.with_name(mp3.name + ".part"), mp3.with_suffix(".csv")):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+        finally:
+            GEAR["busy"] = False
+            GEAR["step"] = ""
+
+    threading.Thread(target=job, daemon=True).start()
+    return {"ok": True, "name": mp3.stem}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1488,7 +1637,12 @@ class H(BaseHTTPRequestHandler):
                 # for the little loading bar on top: what is working right now
                 return self.send({"intake": {"busy": INTAKE["busy"], "done": len(INTAKE["done"]), "queue": len(INTAKE["queue"]),
                                              "now": (INTAKE["now"] or "").replace("\\", "/").split("/")[-1], "step": INTAKE["step"]},
-                                  "lookup": dict(RELJOB), "arrived": ARR["busy"]})
+                                  "lookup": dict(RELJOB), "arrived": ARR["busy"],
+                                  "gear": {k: GEAR[k] for k in ("busy", "step", "done", "total", "name")}})
+            if u.path == "/api/gear":
+                return self.send(gear_state())
+            if u.path == "/api/gear/history":
+                return self.send(gear_history(q.get("root", ""), q.get("id", "0")))
             if u.path == "/api/wants/why":
                 return self.send(wants_why(parse_qs(u.query).get("key", [""])[0]))
             if u.path == "/api/wants":
@@ -1849,6 +2003,8 @@ class H(BaseHTTPRequestHandler):
                                       encoding="utf-8")
                 log("intake undo", hit[0]["src"])
                 return self.send(intake_state())
+            if u.path == "/api/gear/bring":
+                return self.send(gear_bring(d))
             if u.path == "/api/wants/tick":
                 ticks = E.load_json(WANTS_TICKS, {})
                 if d.get("got"):

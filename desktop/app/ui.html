@@ -250,6 +250,17 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .chips button{font-size:7px;padding:4px 5px;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
 .ipaths{display:grid;grid-template-columns:170px minmax(0,1fr);gap:6px 10px;align-items:center;font-size:19px}
 .ilog{font-size:17px;line-height:1.25}
+.fz{font-size:18px;line-height:1.3}
+.fzgear{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+.fzgear span{border:3px solid var(--g0);padding:6px 10px;background:var(--g3);font-size:17px}
+.fzgear span.off{opacity:.45;border-style:dashed}
+.fztk{display:flex;flex-direction:column;gap:6px}
+.fztk button{text-align:left;font-size:18px;padding:8px 10px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);font-family:inherit;cursor:pointer}
+.fztk button.on{background:var(--g0);color:var(--g3)}
+.fztk small{opacity:.7;font-size:15px}
+.fzh select,.fzh input{font-size:18px;padding:6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);font-family:inherit;max-width:100%}
+.fzlist{font-size:17px;line-height:1.3;max-height:220px;overflow:auto;border:3px solid var(--g0);padding:6px 10px;background:var(--g3)}
+.fzlist .u{font-weight:bold}
 </style>
 </head>
 <body>
@@ -269,6 +280,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <button class="tab" data-v="check">CHECK<small>CLEANUP</small></button>
         <button class="tab" data-v="intake">INTAKE<small>NEW MUSIC</small></button>
         <button class="tab" data-v="wants">WANTS<small>DIG LIST</small></button>
+        <button class="tab" data-v="fuse">FUSE<small>SETS IN</small></button>
         <div class="sp"></div>
         <div class="hud" id="hud">LV 1 · CRATE ROOKIE<br>XP 0</div>
       </div>
@@ -531,6 +543,19 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div style="margin-top:10px"><button class="btn sm" id="w-more" onclick="wLimit+=150;renderWants()">MORE</button></div>
       </div>
 
+      <!-- ===================== FUSE: bring a set in ===================== -->
+      <div class="view" id="v-fuse">
+        <h2>BRING A SET IN</h2>
+        <div class="fzgear" id="fz-gear"></div>
+        <div class="row">
+          <div class="col" style="flex:0 0 330px">
+            <h3>RECORDINGS ON THE CARD</h3>
+            <div class="fztk" id="fz-takes"></div>
+          </div>
+          <div class="col fzh" id="fz-pick"></div>
+        </div>
+      </div>
+
       <!-- ===================== CHECK ===================== -->
       <div class="view" id="v-check">
         <h2>CRATE CHECK</h2>
@@ -601,7 +626,8 @@ const _fetch=window.fetch.bind(window);
 window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.startsWith("/api/busy")||u.includes("/audio"));
   if(!quiet){LB.n++;lbDraw()}
   try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
-function lbState(){const S=LB.srv||{},I=S.intake||{},K=S.lookup||{};
+function lbState(){const S=LB.srv||{},I=S.intake||{},K=S.lookup||{},G=S.gear||{};
+  if(G.busy)return{t:`BRINGING IN ${G.total?Math.round(100*G.done/G.total):0}%`,f:G.total?G.done/G.total:null};
   if(I.busy||I.queue){const tot=I.done+I.queue+1;return{t:`FILING ${I.done+1}/${tot} · ${I.now||""}`,f:(I.done+.5)/tot}}
   if(K.busy)return{t:`DISCOGS ${K.done}/${K.total}`,f:K.total?K.done/K.total:0};
   if(S.arrived)return{t:"CHECKING DROP FOLDER",f:null};
@@ -614,7 +640,7 @@ function lbDraw(){const st=lbState(),el=$("lb");if(!el)return;
   $("lb-t").textContent=st.t;$("lb-cells").innerHTML=Array.from({length:N},(_,k)=>`<i class="${on(k)?"on":""}"></i>`).join("")}
 setInterval(()=>{LB.tick++;if(lbState())lbDraw()},160);
 async function lbPoll(){try{LB.srv=await _fetch("/api/busy").then(r=>r.json())}catch(e){}
-  lbDraw();const S=LB.srv||{};const active=(S.intake||{}).busy||(S.intake||{}).queue||(S.lookup||{}).busy||S.arrived;
+  lbDraw();const S=LB.srv||{};const active=(S.intake||{}).busy||(S.intake||{}).queue||(S.lookup||{}).busy||S.arrived||(S.gear||{}).busy;
   LB.poll=setTimeout(lbPoll,active?1500:6000)}
 lbPoll();
 async function api(url,body){
@@ -625,6 +651,56 @@ async function api(url,body){
 }
 function toast(t,ms=2600){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",ms)}
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+
+/* ======================================================= FUSE: bring a set in (card + sticks are only read) */
+let FZ={g:null,take:null,hist:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
+function fzLen(s){if(!s)return"?";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${String(m).padStart(2,"0")}m`:`${m} min`}
+function fzDrive(r){return String(r||"").replace(/[\\/]+$/,"")}
+async function loadFuse(){clearTimeout(FZ.t);
+  try{FZ.g=await api("/api/gear")}catch(e){return}
+  const g=FZ.g,takes=g.recorders.flatMap(r=>r.takes.map(t=>({...t,root:r.root})));
+  $("fz-gear").innerHTML=(g.recorders.length?g.recorders.map(r=>`<span>🎙 H6 CARD ${esc(fzDrive(r.root))} · ${r.takes.length} RECORDINGS</span>`).join(""):`<span class="off">🎙 NO H6 CARD</span>`)+
+    (g.sticks.length?g.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""} · ${s.histories.length} HISTORIES</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
+    (g.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
+  if(!takes.length){$("fz-takes").innerHTML=`<p class="muted">Plug in the H6 SD card and your XDJ stick(s). Crate Boy looks every few seconds.</p>`;$("fz-pick").innerHTML="";}
+  else{if(!FZ.take||!takes.find(t=>t.id===FZ.take))fzTake(takes[0].id,true);
+    $("fz-takes").innerHTML=takes.slice(0,12).map(t=>`<button class="${t.id===FZ.take?"on":""}" onclick="fzTake(this.dataset.id)" data-id="${esc(t.id)}">${esc(t.name)} · ${fzLen(t.secs)}${t===takes[0]?" · NEWEST":""}<br><small>${t.file&&!t.file.toUpperCase().startsWith(t.name.toUpperCase())?esc(t.file)+"<br>":""}${t.brought?"✓ brought in as "+esc(t.brought.name):"not brought in yet"}</small></button>`).join("");
+    if(!$("fz-pick").innerHTML)fzRender()}
+  if(view==="fuse")FZ.t=setTimeout(()=>{if(!FZ.g||!(LB.srv&&LB.srv.gear&&LB.srv.gear.busy))loadFuse();else FZ.t=setTimeout(loadFuse,3000)},6000)}
+function fzTakeObj(){const g=FZ.g;return g?g.recorders.flatMap(r=>r.takes).find(t=>t.id===FZ.take):null}
+async function fzTake(id,auto){FZ.take=id;FZ.edited=false;const t=fzTakeObj();
+  const sg=(t&&t.suggest||[])[0];FZ.hist=sg?sg.root+"|"+sg.id:"";
+  document.querySelectorAll("#fz-takes button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
+  await fzHist(FZ.hist)}
+async function fzHist(v){FZ.hist=v;FZ.tracks=[];FZ.bpm="";
+  if(v){const [root,id]=v.split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||""}catch(e){}}
+  fzRender()}
+function fzAuto(){const t=fzTakeObj()||{},d=new Date(),dd=String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear();
+  return [dd,FZ.word||"set",FZ.bpm,t.length].filter(Boolean).join(" - ")}
+function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
+  const g=FZ.g,sug=new Set((t.suggest||[]).map(s=>s.root+"|"+s.id));
+  const opts=g.sticks.flatMap(s=>s.histories.slice().reverse().map(h=>{const v=s.root+"|"+h.id;
+    return `<option value="${esc(v)}" ${v===FZ.hist?"selected":""}>${sug.has(v)?"★ ":""}${esc(fzDrive(s.root))} ${esc(h.name)} · ${h.n} tracks · ${esc(h.first)}</option>`}));
+  if(!FZ.edited)FZ.name=fzAuto();
+  const busy=LB.srv&&LB.srv.gear&&LB.srv.gear.busy;
+  $("fz-pick").innerHTML=`<h3>${esc(t.name)} · ${fzLen(t.secs)}</h3>
+   ${t.brought?`<p class="fz">✓ Already brought in as <b>${esc(t.brought.name)}</b> (${esc(t.brought.on)}). Bringing it in again makes a second copy.</p>`:""}
+   <p class="fz" style="margin:6px 0">TRACKLIST FROM THE STICK<br><select onchange="fzHist(this.value)" style="width:100%"><option value="">none: Track-ID finds the tracks by listening</option>${opts.join("")}</select>
+   <br><small class="muted">★ = newest history that fits this recording's length. Each stick only knows the tracks loaded from it.</small></p>
+   ${FZ.tracks.length?`<div class="fzlist">${FZ.tracks.map(x=>`<div class="${x.stars?"":"u"}">${x.n}. ${esc(x.artist)} - ${esc(x.title)}${x.stars?" · "+"★".repeat(x.stars):" · to rate"}</div>`).join("")}</div>`:""}
+   <p class="fz" style="margin:10px 0 4px">NAME IN TRACK-ID</p>
+   <input id="fz-word" placeholder="what was it? e.g. Random Rate #4" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
+   <input id="fz-name" value="${esc(FZ.name)}" oninput="FZ.name=this.value;FZ.edited=true" style="width:100%">
+   <div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn dark" onclick="fzBring()" ${busy||!g.dest_ok?"disabled":""}>BRING IN ▶</button>
+   <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Copies the recording as MP3 320 into Track-ID's my sets with the tracklist next to it. The card and the stick are only read."}</span></div>`}
+async function fzBring(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
+  const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
+  try{const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname,name:FZ.name});
+    beep(SFX.tick);toast("Bringing in "+r.name);clearTimeout(LB.poll);lbPoll();fzWait(r.name)}catch(e){}}
+async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||{};
+  if(job.busy){$("fz-msg")&&($("fz-msg").textContent=`Bringing in ${name} … ${job.total?Math.round(100*job.done/job.total):0}%`);return setTimeout(()=>fzWait(name),2000)}
+  if(job.error){toast("Could not bring it in: "+job.error,6000);return}
+  toast(`✓ ${name} is in Track-ID's my sets${job.result&&job.result.tracks?" with "+job.result.tracks+" tracks":""}`,6000);FZ.g=j;$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
 
 /* ======================================================= sound */
 let ac=null;
@@ -640,9 +716,9 @@ function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList
   document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
   if(v==="dig")pollLink();
   if(v==="crate")loadWishes();
-  if(v==="check")loadCheck(); if(v==="save")renderSave(); if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
+  if(v==="check")loadCheck(); if(v==="save")renderSave(); if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="fuse")loadFuse(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
-const ORDER=["crate","dig","desk","sort","save","check","intake","wants"];
+const ORDER=["crate","dig","desk","sort","save","check","intake","wants","fuse"];
 
 /* ======================================================= polling */
 async function poll(){
