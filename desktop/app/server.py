@@ -490,6 +490,17 @@ def my_set_tracklists():
         name = d.name[:-8] if d.name.endswith("_trackid") else d.name
         sets.append({"name": name, "mtime": f.stat().st_mtime, "tracks": rows})
     sets.sort(key=lambda x: -x["mtime"])
+    # where Crate Boy's listening check heard the tracks, its minutes win (they are measured, Track-ID's
+    # list-only times are spread out)
+    heard = {}
+    for rec in E.load_json(SETS_IN, {}).values():
+        tr = [t for t in rec.get("tracks") or [] if t.get("heard_at") is not None]
+        if rec.get("listened") and tr:
+            heard[rec.get("name")] = [{"t": int(t["heard_at"]), "artist": t.get("artist", ""), "title": t.get("title", "")}
+                                      for t in sorted(tr, key=lambda t: t["heard_at"])]
+    for x in sets:
+        if x["name"] in heard:
+            x["tracks"] = heard[x["name"]]
     return [{"name": x["name"], "tracks": x["tracks"]} for x in sets[:30]]
 
 
@@ -1904,6 +1915,9 @@ def gear_retrack(d):
     return {"ok": True, "name": mp3.stem, "tracks": len(tracks)}
 
 
+LISTEN_V = 2      # sets checked by an older listening check are offered again
+
+
 def listen_check(mp3, tracks):
     """Listening check: each stick track is looked for by its sound in the finished set MP3 (all on this PC).
     Found ones get their real minute (heard_at); ones that were checked but not heard (loaded, not played) are
@@ -1926,8 +1940,9 @@ def listen_check(mp3, tracks):
     for i, t in enumerate(keep):
         t["n"] = i + 1
     found = sum(1 for t in keep if t.get("heard_at") is not None)
-    summ = {"found": found, "of": len(chk), "dropped": dropped, "on": time.strftime("%Y-%m-%d %H:%M")}
+    summ = {"found": found, "of": len(chk), "dropped": dropped, "on": time.strftime("%Y-%m-%d %H:%M"), "v": LISTEN_V}
     log("listening check", Path(mp3).name, f"{found}/{len(chk)} heard", "not heard:", dropped)
+    log("listening check detail", [(t.get("title", "")[:24], r["start"], r.get("end"), r["score"], r["ratio"]) for t, r in zip(chk, res)])
     return keep, summ
 
 
@@ -2225,7 +2240,7 @@ def go_plan():
     seen_mp3 = set()
     for k, rec in E.load_json(SETS_IN, {}).items():
         mp3 = rec.get("mp3", "")
-        if k in busy_keys or mp3 in seen_mp3 or rec.get("listened") or not rec.get("hists") or not Path(mp3).is_file():
+        if k in busy_keys or mp3 in seen_mp3 or (rec.get("listened") or {}).get("v", 1) >= LISTEN_V or not rec.get("hists") or not Path(mp3).is_file():
             continue
         seen_mp3.add(mp3)
         if not roots:

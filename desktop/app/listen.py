@@ -177,10 +177,13 @@ def place(set_audio, tracks, progress=None, min_score=2.2):
         try:
             if t.get("file"):
                 T = features(decode(t["file"]))
-                cs = [c for c in candidates(rec, T) if c[1] >= min_score]
-                for k, c in enumerate(cs):
-                    dur = len(T) / c[2]
-                    cs[k] = c + (dur,)
+                cs = []
+                for c in candidates(rec, T):
+                    if c[1] < min_score:
+                        continue
+                    sp = heard_span(rec, T, c[0], c[2])      # must really play for a while, not just look alike
+                    if sp:
+                        cs.append((sp[0], c[1], c[2], c[3], sp[1]))
         except Exception:
             cs = []
         cands.append(cs)
@@ -217,26 +220,77 @@ def place(set_audio, tracks, progress=None, min_score=2.2):
         if not c:
             out.append({"i": i, "start": None, "score": 0.0, "ratio": None})
             continue
-        s, sc, r, first, dur = c
-        start = audible_from(rec, feats[i], s, r)
-        out.append({"i": i, "start": round(max(0.0, start / FPS), 1), "score": round(sc, 2), "ratio": r,
-                    "sure": sc >= 2.6})
+        st, sc, r, _, en = c
+        out.append({"i": i, "start": round(max(0.0, st / FPS), 1), "end": round(en / FPS, 1), "score": round(sc, 2),
+                    "ratio": r, "sure": sc >= 2.6})
     return out
 
 
-def audible_from(rec, T, s, r):
-    """Where the track really comes in: the first spot, from its (virtual) beginning on, where the recording
-    follows the track for a few seconds. A track cued past its intro comes in later than s."""
+BLOCK_S = 6.0
+
+
+def follow(rec, T, s, r):
+    """How the recording follows the track placed at virtual start s (frames) and tempo r, block by block
+    (6 s). Each block may sit a little early or late, following on from the block before: a hand-beatmatched
+    track drifts and gets nudged, and r is only known to about 1 %. Returns (block starts in recording
+    frames, similarity per block)."""
     Tr = _stretch(T, r)
-    a = max(0, -s)
-    b = min(len(Tr), rec.n - s)
-    if b - a < FPS * 8:
-        return max(0, s)
-    X = rec.F[s + a:s + b]
-    Y = Tr[a:b] - Tr[a:b].mean(0)
-    num = (X * Y).sum(1)
-    den = np.sqrt((X * X).sum(1) * (Y * Y).sum(1)) + 1e-9
-    k = int(4 * FPS)
-    sim = np.convolve(num / den, np.ones(k) / k, mode="valid")
-    hit = np.nonzero(sim > 0.3)[0]
-    return s + a + (int(hit[0]) if len(hit) else 0)
+    B = int(BLOCK_S * FPS)
+    W0, W = int(3 * FPS), int(0.7 * FPS)
+    lag, pos, sims = 0, [], []
+    from numpy.lib.stride_tricks import sliding_window_view as swv
+    for p in range(0, len(Tr) - B + 1, B):
+        w = W0 if not sims or sims[-1] < 0.3 else W
+        lo = s + p + lag - w
+        hi = s + p + lag + w + B
+        if hi <= 0 or lo >= rec.n:
+            pos.append(s + p + lag)
+            sims.append(0.0)
+            continue
+        lo2, hi2 = max(0, lo), min(rec.n, hi)
+        X = rec.F[lo2:hi2]
+        if len(X) < B:
+            pos.append(s + p + lag)
+            sims.append(0.0)
+            continue
+        Y = Tr[p:p + B] - Tr[p:p + B].mean(0)
+        V = swv(X, (B, NB))[:, 0]                       # every placement of the block in the search range
+        num = np.einsum("lbk,bk->l", V, Y)
+        den = np.sqrt(np.einsum("lbk,lbk->l", V, V) * (Y * Y).sum()) + 1e-9
+        c = num / den
+        k = int(np.argmax(c))
+        if c[k] > 0.3:
+            lag = lo2 + k - (s + p)
+        pos.append(s + p + lag)
+        sims.append(float(c[k]))
+    return np.array(pos), np.array(sims)
+
+
+def heard_span(rec, T, s, r, min_s=40.0):
+    """(start, end) frames where the track really plays: the longest stretch of blocks the recording keeps
+    following (one weak block allowed, e.g. a filter sweep). None = not followed for min_s seconds (a false
+    look-alike)."""
+    pos, sim = follow(rec, T, s, r)
+    if not len(sim):
+        return None
+    on = sim > 0.45
+    runs, i = [], 0
+    while i < len(on):
+        if not on[i]:
+            i += 1
+            continue
+        j, last = i, i
+        while j < len(on) and (on[j] or j - last <= 1):
+            if on[j]:
+                last = j
+            j += 1
+        runs.append((i, last))
+        i = j
+    if not runs:
+        return None
+    i, j = max(runs, key=lambda x: x[1] - x[0])
+    if (j - i + 1) * BLOCK_S < min_s:
+        return None
+    while i > 0 and sim[i - 1] > 0.25:          # the way in: a slow blend, the track still faintly there
+        i -= 1
+    return int(pos[i]), int(pos[j] + BLOCK_S * FPS)
