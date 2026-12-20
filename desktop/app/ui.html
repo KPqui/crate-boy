@@ -683,7 +683,7 @@ function toast(t,ms=2600){const e=$("toast");e.textContent=t;e.style.display="bl
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 
 /* ======================================================= FUSE: bring a set in (card + sticks are only read) */
-let FZ={b2b:false,partner:"",master:true,trim:true,g:null,take:null,hist:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
+let FZ={cin:"",cout:"",replace:true,b2b:false,partner:"",master:true,trim:true,g:null,take:null,hist:"",hist2:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
 function fzLen(s){if(!s)return"?";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${String(m).padStart(2,"0")}m`:`${m} min`}
 function fzDrive(r){return String(r||"").replace(/[\\/]+$/,"")}
 async function loadFuse(){clearTimeout(FZ.t);
@@ -694,9 +694,10 @@ async function loadFuse(){clearTimeout(FZ.t);
     (g.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
   if(!takes.length){$("fz-takes").innerHTML=`<p class="muted">Plug in the H6 SD card and your XDJ stick(s). Crate Boy looks every few seconds.</p>`;$("fz-pick").innerHTML="";}
   else{if(!FZ.take||!takes.find(t=>t.id===FZ.take))fzTake(takes[0].id,true);
-    $("fz-takes").innerHTML=takes.slice(0,12).map(t=>`<button class="${t.id===FZ.take?"on":""}" onclick="fzTake(this.dataset.id)" data-id="${esc(t.id)}">${esc(t.name)} · ${fzLen(t.secs)}${t===takes[0]?" · NEWEST":""}<br><small>${t.when?"🕒 "+esc(t.when)+"<br>":""}${t.file&&!t.file.toUpperCase().startsWith(t.name.toUpperCase())?esc(t.file)+"<br>":""}${t.brought?"✓ brought in as "+esc(t.brought.name):"not brought in yet"}</small></button>`).join("");
+    $("fz-takes").innerHTML=takes.slice(0,24).map(t=>`<button class="${t.id===FZ.take?"on":""}" onclick="fzTake(this.dataset.id)" data-id="${esc(t.id)}">${esc(t.name)} · ${fzLen(t.secs)}${t===takes[0]?" · NEWEST":""}<br><small>${t.when?"🕒 "+esc(t.when)+"<br>":""}${t.file&&!t.file.toUpperCase().startsWith(t.name.toUpperCase())?esc(t.file)+"<br>":""}${t.brought?"✓ brought in as "+esc(t.brought.name):"not brought in yet"}${fzSugTxt(t)}</small></button>`).join("");
     if(!$("fz-pick").innerHTML)fzRender()}
   if(view==="fuse")FZ.t=setTimeout(()=>{if(!FZ.g||!(LB.srv&&LB.srv.gear&&LB.srv.gear.busy))loadFuse();else FZ.t=setTimeout(loadFuse,3000)},6000)}
+function fzSecs(v){v=String(v||"").trim();if(!v)return "";const p=v.split(":").map(Number);if(p.some(isNaN))return null;return p.reduce((a,x)=>a*60+x,0)}
 function fzMs(s){s=Math.round(s||0);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
 function fzPlan(p){if(!p||!p.trim)return p&&p.master?" Mastered.":"";
   return ` ${p.master?"Mastered, ":""}cut ${fzMs(p.cut_in)} at the start${p.cut_out<p.secs-1?`, ${fzMs(p.secs-p.cut_out)} at the end`:""}, fade in ${p.fade_in} s, fade out ${p.fade_out} s${p.abrupt_end?" (the recording stopped mid-track)":""}. Now ${fzLen(p.out_secs)}.`}
@@ -714,28 +715,32 @@ async function fzWave(){const t=fzTakeObj(),el=$("fz-wave");if(!t||!el)return;
     el.innerHTML=b&&b.env?fzDraw(b.env,b,`BEFORE · red = cut, slopes = fades ·${fzPlan(Object.assign({trim:true,out_secs:b.cut_out-b.cut_in},b))}`)+(r.after?fzDraw(r.after,null,"AFTER (mastered)"):""):`<span class="muted fz">Press SHOW CUTS to see where it would cut and fade (takes a short listen, the card is only read).</span>`}catch(e){}}
 async function fzPreview(){const t=fzTakeObj();if(!t)return;try{await api("/api/gear/preview",{take:t.id});clearTimeout(LB.poll);lbPoll();
   const w=async()=>{const j=await api("/api/gear");if(j.job&&j.job.busy){$("fz-wave").innerHTML=`<span class="muted fz">Listening … ${j.job.done}%</span>`;return setTimeout(w,1500)}fzWave()};setTimeout(w,800)}catch(e){}}
+function fzSugTxt(t){const sg=t.suggest||[];if(!sg.length)return "<br>no stick history fits";
+  return "<br>list: "+sg.map(x=>{const st=(FZ.g.sticks.find(s=>s.root===x.root)||{histories:[]}),h=st.histories.find(h=>h.id===x.id);return esc(fzDrive(x.root))+" "+esc(h?h.name.replace("HISTORY ",""):x.id)+(x.sure?" ★★":" ★")}).join(" + ")}
 function fzTakeObj(){const g=FZ.g;return g?g.recorders.flatMap(r=>r.takes).find(t=>t.id===FZ.take):null}
-async function fzTake(id,auto){FZ.take=id;FZ.edited=false;const t=fzTakeObj();
-  const sg=(t&&t.suggest||[])[0];FZ.hist=sg?sg.root+"|"+sg.id:"";
+async function fzTake(id,auto){FZ.take=id;FZ.edited=false;FZ.cin="";FZ.cout="";const t=fzTakeObj();
+  const sg=(t&&t.suggest||[]);FZ.hist=sg[0]?sg[0].root+"|"+sg[0].id:"";FZ.hist2=sg[1]?sg[1].root+"|"+sg[1].id:"";
   document.querySelectorAll("#fz-takes button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
   await fzHist(FZ.hist)}
-async function fzHist(v){FZ.hist=v;FZ.tracks=[];FZ.bpm="";FZ.style="";FZ.arc="";
-  if(v){const [root,id]=v.split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||"";FZ.style=r.style||"";FZ.arc=r.arc||""}catch(e){}}
+async function fzHist(v,v2){FZ.hist=v;if(v2!==undefined)FZ.hist2=v2;if(!v)FZ.hist2="";FZ.tracks=[];FZ.bpm="";FZ.style="";FZ.arc="";
+  if(v){const [root,id]=v.split("|"),[root2,id2]=(FZ.hist2||"|").split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}&root2=${encodeURIComponent(root2||"")}&id2=${id2||""}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||"";FZ.style=r.style||"";FZ.arc=r.arc||""}catch(e){}}
   fzRender()}
 function fzAuto(){const t=fzTakeObj()||{},d=new Date(),dd=t.day||(String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear());
   const me=FZ.me||(FZ.g&&FZ.g.me)||"me",b2b=FZ.b2b&&FZ.partner.trim()?`${me} b2b ${FZ.partner.trim()}`:"";
   return [dd,b2b,FZ.word,FZ.bpm,FZ.style||(!FZ.word&&!FZ.bpm?"set":""),[t.length,FZ.arc].filter(Boolean).join(" ")].filter(Boolean).join(" - ")}
 function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
-  const g=FZ.g,sug=new Set((t.suggest||[]).map(s=>s.root+"|"+s.id));
-  const opts=g.sticks.flatMap(s=>s.histories.slice().reverse().map(h=>{const v=s.root+"|"+h.id;
-    return `<option value="${esc(v)}" ${v===FZ.hist?"selected":""}>${sug.has(v)?"★ ":""}${esc(fzDrive(s.root))} ${esc(h.name)} · ${h.n} tracks · ${esc(h.first)}</option>`}));
+  const g=FZ.g,sug=new Map((t.suggest||[]).map(s=>[s.root+"|"+s.id,s.sure]));
+  const optsFor=(sel,skipRoot)=>g.sticks.filter(s=>s.root!==skipRoot).flatMap(s=>s.histories.slice().reverse().map(h=>{const v=s.root+"|"+h.id;
+    return `<option value="${esc(v)}" ${v===sel?"selected":""}>${sug.has(v)?(sug.get(v)?"★★ ":"★ "):""}${esc(fzDrive(s.root))} ${esc(h.name)} · ${h.n} tracks · ${esc(h.first)}</option>`}));
+  const opts=optsFor(FZ.hist,""),r1=(FZ.hist||"|").split("|")[0],opts2=FZ.hist&&g.sticks.length>1?optsFor(FZ.hist2,r1):[];
   if(!FZ.edited)FZ.name=fzAuto();
   const busy=LB.srv&&LB.srv.gear&&LB.srv.gear.busy;
   $("fz-pick").innerHTML=`<h3>${esc(t.name)} · ${fzLen(t.secs)}</h3>
-   ${t.brought?`<p class="fz">✓ Already brought in as <b>${esc(t.brought.name)}</b> (${esc(t.brought.on)}).${fzPlan(t.brought.plan)} Bringing it in again makes a second copy.</p>`:""}
+   ${t.brought?`<p class="fz">✓ Already brought in as <b>${esc(t.brought.name)}</b> (${esc(t.brought.on)}).${fzPlan(t.brought.plan)} To make it again, tick "replaces" further down.</p>`:""}
    <p class="fz" style="margin:6px 0">TRACKLIST FROM THE STICK<br><select onchange="fzHist(this.value)" style="width:100%"><option value="">none: Track-ID finds the tracks by listening</option>${opts.join("")}</select>
-   <br><small class="muted">★ = newest history that fits this recording's length. Each stick only knows the tracks loaded from it.</small></p>
-   ${FZ.tracks.length?`<div class="fzlist">${FZ.tracks.map(x=>`<div class="${x.stars?"":"u"}">${x.n}. ${esc(x.artist)} - ${esc(x.title)}${x.stars?" · "+"★".repeat(x.stars):" · to rate"}</div>`).join("")}</div>`:""}
+   ${opts2.length?`<br><span style="display:block;margin-top:6px">ALSO FROM THE OTHER STICK (optional)</span><select onchange="fzHist(FZ.hist,this.value)" style="width:100%"><option value="">nothing from the other stick</option>${opts2.join("")}</select>`:""}
+   <br><small class="muted">★★ = sure match, ★ = likely, picked by lining up the card's recordings with each stick's histories in play order (plus your phone notes and set lists). Each stick only knows the tracks loaded from it; in a b2b the other DJ's tracks stay gaps.</small></p>
+   ${FZ.tracks.length?`<div class="fzlist">${FZ.tracks.map(x=>`<div class="${x.stars?"":"u"}">${x.n}. ${esc(x.artist)} - ${esc(x.title)}${x.stars?" · "+"★".repeat(x.stars):" · to rate"}${x.placed?" · other stick, spot guessed by BPM":""}</div>`).join("")}</div>`:""}
    <p class="fz" style="margin:10px 0 4px">NAME IN TRACK-ID</p>
    <input id="fz-word" placeholder="optional: the night's name" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
    <label class="fz" style="display:block;margin:2px 0 6px"><input type="checkbox" ${FZ.b2b?"checked":""} onchange="FZ.b2b=this.checked;fzRender()"> B2B</label>
@@ -745,19 +750,23 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
    <input id="fz-name" value="${esc(FZ.name)}" oninput="FZ.name=this.value;FZ.edited=true" style="width:100%">
    <p class="fz" style="margin:10px 0 4px">START + END <button class="btn sm" onclick="fzPreview()" ${busy?"disabled":""}>SHOW CUTS</button></p>
    <div id="fz-wave"></div>
+   <p class="fz" style="margin:6px 0 0">BY HAND (optional, time in the recording): START <input id="fz-cin" placeholder="auto" value="${esc(FZ.cin)}" oninput="FZ.cin=this.value" style="width:110px"> END <input id="fz-cout" placeholder="auto" value="${esc(FZ.cout)}" oninput="FZ.cout=this.value" style="width:110px">
+   <br><small class="muted">e.g. 1:09:18. A soft fade lands right there.</small></p>
    <p class="fz" style="margin:10px 0 0"><label><input type="checkbox" ${FZ.master?"checked":""} onchange="FZ.master=this.checked"> MASTER with your Ableton set chain</label><br>
    <label><input type="checkbox" ${FZ.trim?"checked":""} onchange="FZ.trim=this.checked"> TIDY START + END (cut the quiet bits, fade where it sounds better)</label></p>
    ${t.brought?`<div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn dark" onclick="fzRetrack()" ${busy?"disabled":""}>CHANGE TRACKLIST ▶</button>
    <span class="muted fz">Puts the list picked above next to <b>${esc(t.brought.name)}</b> (old list kept as backup, no new MP3). Then run Pocket Track-ID on it again, with Shazam on, so it checks the list.</span></div>`:""}
+   ${t.brought?`<p class="fz" style="margin:12px 0 0"><label><input type="checkbox" ${FZ.replace?"checked":""} onchange="FZ.replace=this.checked"> BRING IN AGAIN replaces <b>${esc(t.brought.name)}</b> (the old MP3 + list stay next to it as .old)</label></p>`:""}
    <div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn ${t.brought?"":"dark"}" onclick="fzBring()" ${busy||!g.dest_ok?"disabled":""}>BRING IN ▶</button>
    <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Makes an MP3 320 in Track-ID's my sets with the tracklist next to it. The recording on the card and the stick are only read, never changed."}</span></div>`;fzWave()}
 async function fzRetrack(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
   const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
-  try{const r=await api("/api/gear/retrack",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname});beep(SFX.keep);
+  try{const [root2,hid2]=(FZ.hist2||"|").split("|");const r=await api("/api/gear/retrack",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",root2:FZ.hist?root2:"",hid2:FZ.hist?hid2:"",hname});beep(SFX.keep);
     toast(r.tracks?`✓ New tracklist (${r.tracks} tracks). Now run Pocket Track-ID on it again.`:"✓ Tracklist removed: Track-ID will find the tracks by listening.",7000);$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
-async function fzBring(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
+async function fzBring(){const t=fzTakeObj();if(!t)return;const ci=fzSecs(FZ.cin),co=fzSecs(FZ.cout);
+  if(ci===null||co===null){toast("Write the times like 1:09:18");return}const [root,hid]=(FZ.hist||"|").split("|");
   const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
-  try{const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim,b2b:FZ.b2b?FZ.partner.trim():"",me:FZ.me||""});
+  try{const [root2,hid2]=(FZ.hist2||"|").split("|");const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",root2:FZ.hist?root2:"",hid2:FZ.hist?hid2:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim,b2b:FZ.b2b?FZ.partner.trim():"",me:FZ.me||"",cut_in:ci,cut_out:co,replace:!!(t.brought&&FZ.replace)});
     beep(SFX.tick);toast("Bringing in "+r.name);clearTimeout(LB.poll);lbPoll();fzWait(r.name)}catch(e){}}
 async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||{};
   if(job.busy){$("fz-msg")&&($("fz-msg").textContent=`${({LISTENING:"Listening to",MASTERING:"Mastering",COPYING:"Copying"})[job.step]||"Bringing in"} ${name} … ${job.total?Math.round(100*job.done/job.total):0}%`);return setTimeout(()=>fzWait(name),2000)}

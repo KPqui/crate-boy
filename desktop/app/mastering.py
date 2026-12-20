@@ -12,8 +12,8 @@ Chain (Ableton -> here, ffmpeg filters through PyAV):
 Added: a gain stage at the start so every recording hits the glue at the same level, whatever the
 H6 input gain was that night. OTT at 6 % is left out (too small to matter and no faithful match).
 
-Start/end: cut the quiet bit before the music starts and after it ends; fade in/out when the cut lands
-in the middle of sound (or the recording stopped mid-track), a short click-free fade otherwise.
+Start/end: cut the quiet bit before the music starts and after it ends, with soft fades (KP likes soft
+starts and landings). Start and end can also be set by hand in FUSE.
 """
 import math
 from fractions import Fraction
@@ -89,8 +89,7 @@ def analyze(path, progress=None):
             raw = np.flatnonzero(db[max(0, i - int(3 / BLOCK)):i + int(3 / BLOCK)] >= loud - 15)
             start = (max(0, i - int(3 / BLOCK)) + (raw[0] if len(raw) else int(3 / BLOCK))) * BLOCK
             break
-    # the end: only cut what is really near silence (a soft outro or ambient ending stays in)
-    last = np.flatnonzero(mdb >= loud - 35)
+    last = np.flatnonzero(on)
     end = (last[-1] * BLOCK) if len(last) else secs
     # let the last track ring out until it is really quiet (max 20 s)
     j = int(end / BLOCK)
@@ -102,10 +101,11 @@ def analyze(path, progress=None):
         start = snd[0] * BLOCK if len(snd) else 0.0
     cut_in = max(0.0, start - 1.0)
     lvl_at = lambda t: float(mdb[min(len(mdb) - 1, int(t / BLOCK))])
-    fade_in = 2.0 if lvl_at(cut_in) > loud - 25 else 0.3
+    # KP likes soft starts and landings: gentle fades by default, longer when the cut lands in full sound
+    fade_in = 4.0 if lvl_at(cut_in) > loud - 25 else 1.5
     abrupt = lvl_at(secs - 1.5) > loud - 15          # recording stopped while the music was still on
     cut_out = secs if abrupt else min(secs, end + 0.5)
-    fade_out = 8.0 if abrupt else (3.0 if lvl_at(cut_out - 3) > loud - 30 else 0.5)
+    fade_out = 12.0 if abrupt else (8.0 if lvl_at(cut_out - 3) > loud - 30 else 3.0)
     return {"env": envelope(lv, secs), "secs": round(secs, 1), "rate": rate, "loud_db": round(loud, 1), "peak_db": round(_db(peak * peak), 1),
             "cut_in": round(cut_in, 1), "cut_out": round(cut_out, 1), "fade_in": fade_in, "fade_out": fade_out,
             "abrupt_end": bool(abrupt), "gain_db": round(max(-6.0, min(15.0, TARGET_DB - loud)), 1)}

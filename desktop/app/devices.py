@@ -389,3 +389,150 @@ def arc_word(tracks):
     q = max(2, len(b) // 4)
     a, z = sorted(b[:q])[q // 2], sorted(b[-q:])[q // 2]
     return "ramp up" if z - a >= 8 else ("wind down" if a - z >= 8 else "")
+
+
+# ---------------------------------------------------------------- which history belongs to which recording
+# The XDJ keeps no times, but it numbers its histories in play order, and the recorder numbers its takes in
+# order too. So recordings and histories line up as two chains: walk both from old to new and pick the pairing
+# whose lengths fit best. Takes less than 6 h apart are one session (one history can span several takes).
+# A second stick (e.g. the "to rate" stick) can add its own history to the same session.
+
+SESSION_GAP = 6 * 3600
+
+
+def sessions(takes):
+    """Takes (with clock + secs) -> list of sessions [{"takes": [...], "secs": n}], oldest first."""
+    ts = sorted((t for t in takes if t.get("clock")), key=lambda t: t["clock"])
+    out = []
+    for t in ts:
+        if out and t["clock"] - out[-1]["end"] < SESSION_GAP:
+            out[-1]["takes"].append(t)
+            out[-1]["secs"] += t.get("secs") or 0
+            out[-1]["end"] = t["clock"] + (t.get("secs") or 0)
+        else:
+            out.append({"takes": [t], "secs": t.get("secs") or 0, "start": t["clock"], "end": t["clock"] + (t.get("secs") or 0)})
+    return out
+
+
+def _fit(total, secs):
+    """1.0 = the history's tracks fill the recording well; 0 = can't be this recording."""
+    import math
+    if not secs or total <= 0:
+        return 0.0
+    r = total / secs
+    if 0.85 <= r <= 1.6:      # tracks are rarely played to their very end
+        return 1.0
+    x = math.log(r / 0.85) if r < 0.85 else math.log(r / 1.6)
+    return max(0.0, 1.0 - abs(x) / 1.0)
+
+
+def chain_match(takes, sticks, fixed=None):
+    """sticks: [(root, history_list)] in any order (at most 2 are matched jointly, more are ignored).
+    fixed: {take_id: [(root, hid), ...]} pairings already known (brought in). Returns
+    {take_id: [{"root", "id", "sure"}]}: the histories that most likely belong to each take's session.
+    sure is False when the same history fits other recordings about as well."""
+    fixed = fixed or {}
+    ses = sessions(takes)
+    sts = [(root, [h for h in hl if h.get("n")]) for root, hl in sticks][:2]
+    while len(sts) < 2:
+        sts.append(("", []))
+    (ra, A), (rb, B) = sts
+    WIN = 14   # how far ahead a history may be (histories that were never recorded are skipped)
+    known = []
+    for s in ses:
+        k = set()
+        for t in s["takes"]:
+            k |= set(map(tuple, fixed.get(t["id"], [])))
+        known.append(k)
+
+    def score(i, a, b):
+        s = ses[i]
+        picks = [(ra, A[a])] if a is not None else []
+        if b is not None:
+            picks.append((rb, B[b]))
+        have = set((r, h["id"]) for r, h in picks)
+        bonus = 0.0
+        if known[i]:
+            if not known[i] <= have:
+                return None
+            bonus = 3.0
+        if not picks:
+            return 0.0
+        # small add-on histories (a few tracks from the other stick) don't count for the length fit, so they
+        # can't pull a night towards them; on a tie they go to the newest night that can take them
+        tot = sum(h["total"] for _, h in picks if h["n"] >= 5)
+        f = _fit(tot, s["secs"])
+        if f <= 0 and not known[i]:
+            return None
+        big = sum(1 for _, h in picks if h["n"] >= 5)
+        if not big:
+            return None   # a session needs at least one real history; small ones only join another
+        return bonus + f + 0.35 * len(picks) - (0.25 if len(picks) > 1 else 0)
+
+    from functools import lru_cache
+    import sys as _s
+    _s.setrecursionlimit(10000)
+
+    SKIP = 0.12   # a history between two matched ones that no recording got (played without recording)
+
+    @lru_cache(maxsize=None)
+    def best(i, pa, pb):
+        """Sessions i..0 (newest first), histories below pa / pb still free."""
+        if i < 0:
+            return (0.0, ())
+        # (None = no pairing possible from here, e.g. a known pairing can't be reached)
+        res = None
+        # histories before None: on a tie the newer night keeps the history
+        oa = list(range(pa - 1, max(-1, pa - 1 - WIN), -1)) + [None]
+        ob = list(range(pb - 1, max(-1, pb - 1 - WIN), -1)) + [None]
+        for a in oa:
+            for b in ob:
+                sc = score(i, a, b)
+                if sc is None:
+                    continue
+                sk = (pa - 1 - a if a is not None else 0) + (pb - 1 - b if b is not None else 0)
+                rest = best(i - 1, a if a is not None else pa, b if b is not None else pb)
+                if rest is None:
+                    continue
+                tot = sc - SKIP * sk + rest[0]
+                if res is None or tot > res[0] + 1e-9:
+                    res = (tot, rest[1] + ((a, b),))
+        return res
+
+    got = best(len(ses) - 1, len(A), len(B))
+    if got is None:
+        return {}
+    total, path = got
+    out = {}
+    for i, (a, b) in enumerate(path):
+        picks = []
+        for root, L, x in ((ra, A, a), (rb, B, b)):
+            if x is None:
+                continue
+            h = L[x]
+            # sure = no other session fits this history nearly as well
+            others = [_fit(h["total"], ses[j]["secs"]) for j in range(len(ses)) if j != i]
+            mine = _fit(h["total"], ses[i]["secs"])
+            sure = (root, h["id"]) in known[i] or (h["n"] >= 5 and all(o < mine - 0.3 for o in others[max(0, i - 2):i + 2]))
+            picks.append({"root": root, "id": h["id"], "sure": sure, "n": h["n"]})
+        for t in ses[i]["takes"]:
+            out[t["id"]] = picks
+    return out
+
+
+def merge_tracks(main, extra):
+    """Tracks from a second stick go in where their BPM fits the main list (their real position is unknown)."""
+    out = [dict(t) for t in main]
+    for e in extra:
+        e = dict(e, placed="bpm")
+        b = e.get("bpm") or 0
+        pos = len(out)
+        if b:
+            diffs = [abs((t.get("bpm") or 0) - b) for t in out]
+            if diffs:
+                k = min(range(len(diffs)), key=lambda i: diffs[i])
+                pos = k + 1
+        out.insert(pos, e)
+    for i, t in enumerate(out):
+        t["n"] = i + 1
+    return out

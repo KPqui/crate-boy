@@ -1473,6 +1473,94 @@ def take_day(t, seen, off=None):
     return (when - dt.timedelta(days=1) if when.hour < 12 else when).strftime("%d.%m.%Y")
 
 
+def _title_hit(title, text):
+    """A (misheard) spoken note names this track: most of the title's longer words are in it."""
+    w = [x for x in E.norm(title).split() if len(x) >= 4]
+    if not w:
+        return False
+    return sum(1 for x in w if x in text) >= max(1, round(0.6 * len(w)), 2 if len(w) >= 2 else 1)
+
+
+def gear_anchors(sticks, takes, day_of, span_of=None):
+    """Pairings of recordings and stick histories that are KNOWN, not guessed from lengths:
+    sets already brought in, spoken phone notes (they carry the day), and the tracklists (.txt) of your
+    dated sets in Track-ID's my sets. span_of(take) -> (start, end) datetimes on the corrected clock, or None.
+    Returns {take_id: [(root, hid), ...]}."""
+    fixed = collections.defaultdict(set)
+    done = E.load_json(SETS_IN, {})
+    by_day = collections.defaultdict(list)
+    for t in takes:
+        by_day[day_of[t["id"]]].append(t["id"])
+        for r, h in (done.get(_take_key(t)) or {}).get("hists", []):
+            fixed[t["id"]].add((r, int(h)))
+    hist = [(s["root"], h["id"], DV.history_tracks(s, h["id"])) for s in sticks for h in DV.history_list(s) if h["n"] >= 3]
+
+    def pin(day, root, hid):
+        for tid in by_day.get(day, []):
+            if not any(r == root for r, _ in fixed[tid]):
+                fixed[tid].add((root, hid))
+
+    # spoken notes, grouped by the night they were said in (before noon = the night before)
+    notes = list(inbox())
+    try:
+        for f in myset_dir().glob("*.crateboy.json"):
+            notes += E.load_json(f, [])
+    except OSError:
+        pass
+    nights = collections.defaultdict(list)
+    for n in notes:
+        try:
+            when = dt.datetime.fromisoformat(f"{n['day']} {n.get('t') or '12:00:00'}")
+        except (KeyError, ValueError, TypeError):
+            continue
+        if n.get("text"):
+            nights[(when - dt.timedelta(days=1) if when.hour < 12 else when).strftime("%d.%m.%Y")].append(
+                (when, set(E.norm(n["text"]).split())))
+    for night, ns in nights.items():
+        def hits(tr):
+            # distinct tracks named (a title like "Stars" would otherwise match every "three stars")
+            got = len({E.norm(t.get("title")) for t in tr if any(_title_hit(t.get("title"), x) for _, x in ns)})
+            return (got, got / max(1, len(tr)))      # more tracks named, then the tighter list
+        best = max(((hits(tr), r, hid) for r, hid, tr in hist), key=lambda b: b[0], default=((0, 0), None, None))
+        if best[0][0] < 3 or best[0][0] < 0.4 * len(ns):
+            continue
+        # the recording running closest to when the notes were said (the card's clock is only right to the day)
+        t0, t1 = min(w for w, _ in ns), max(w for w, _ in ns)
+        cands = []
+        for t in takes:
+            sp = span_of(t) if span_of else None
+            if sp:
+                gap = max(0.0, (sp[0] - t1).total_seconds(), (t0 - sp[1]).total_seconds())
+                if gap < 8 * 3600:
+                    cands.append((gap, t["id"]))
+        if cands:
+            tid = min(cands)[1]
+            if not any(r == best[1] for r, _ in fixed[tid]):
+                fixed[tid].add((best[1], best[2]))
+    # tracklists of your own dated sets ("DD.MM.YYYY - ....txt", exported from rekordbox)
+    try:
+        lists = list(myset_dir().glob("*.txt"))
+    except OSError:
+        lists = []
+    for f in lists:
+        m = re.match(r"(\d{2}\.\d{2}\.\d{4})", f.name)
+        if not m or m.group(1) not in by_day:
+            continue
+        try:
+            raw = f.read_bytes()
+            txt = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", "replace")
+        except (OSError, UnicodeDecodeError):
+            continue
+        rows = [r.split("\t") for r in txt.splitlines()[1:] if r.strip()]
+        titles = {E.norm(r[7]) for r in rows if len(r) > 7 and r[7].strip()}
+        if len(titles) < 3:
+            continue
+        best = max(((len(titles & {E.norm(t.get("title")) for t in tr}), r, hid) for r, hid, tr in hist), default=(0, None, None))
+        if best[0] >= 0.6 * len(titles):
+            pin(m.group(1), best[1], best[2])
+    return {k: sorted(v) for k, v in fixed.items() if v}
+
+
 def gear_state():
     sticks, recs = DV.scan()
     done = E.load_json(SETS_IN, {})
@@ -1488,11 +1576,27 @@ def gear_state():
     for r in recs:
         takes = []
         off = clock_offset(r.get("takes", []), done)
-        for i, t in enumerate(r.get("takes", [])):
-            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=take_day(t, seen, off),
+        raw = r.get("takes", [])
+        day_of = {t["id"]: take_day(t, seen, off) for t in raw}
+        good = [s for s in sticks if not s.get("error")]
+        try:
+            # sticks with the most histories first: the main stick leads, a "to rate" stick can add to a night
+            good.sort(key=lambda s: -len(s["db"]["history"]))
+            span = (lambda t: (dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off),
+                               dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off, seconds=t.get("secs") or 0))
+                    if off is not None and t.get("clock") else None)
+            hl = [(s["root"], DV.history_list(s)) for s in good]
+            # known pairings first; if they contradict each other, fall back to lengths only
+            chain = DV.chain_match(raw, hl, gear_anchors(good, raw, day_of, span)) or DV.chain_match(raw, hl)
+        except Exception:
+            log("gear: matching histories failed", traceback.format_exc())
+            chain = {}
+        for i, t in enumerate(raw):
+            t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=day_of[t["id"]],
                      when=(dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%a %d.%m. %H:%M") if off is not None and t.get("clock") else "")
-            if i == 0:   # newest take: the newest history that fits its length, on each stick
-                t["suggest"] = [{"root": s["root"], "id": h["id"]} for s in out_s
+            t["suggest"] = chain.get(t["id"], [])
+            if not t["suggest"] and i == 0:   # no chain (no clock): the newest history that fits its length
+                t["suggest"] = [{"root": s["root"], "id": h["id"], "sure": False} for s in out_s
                                 for h in [next((h for h in reversed(s["histories"]) if _fits(h, t.get("secs"))), None)] if h]
             takes.append(t)
         out_r.append({"root": r["root"], "label": r.get("label", ""), "takes": takes, "error": r.get("error", "")})
@@ -1509,11 +1613,10 @@ def _stick(root):
     return None
 
 
-def gear_history(root, hid):
-    s = _stick(root)
-    if not s:
-        return {"error": "That stick is not plugged in any more."}
-    tr = DV.history_tracks(s, int(hid))
+def gear_history(root, hid, root2="", hid2=""):
+    tr, _, err = _pick_tracks({"root": root, "hid": hid, "root2": root2, "hid2": hid2})
+    if err:
+        return {"error": err}
     return {"tracks": tr, "bpm": DV.bpm_range(tr), "style": DV.style_words(tr), "arc": DV.arc_word(tr)}
 
 
@@ -1523,12 +1626,19 @@ def gear_name(take, tracks, word=""):
     return " - ".join(p for p in parts if p)
 
 
-def _master_set(src, dst, master=True, trim=True):
+def _master_set(src, dst, master=True, trim=True, cut_in=None, cut_out=None):
     """Raw recording -> MP3 320 with KP's Ableton set chain and a tidy start/end (see mastering.py)."""
     tmp = dst.with_name(dst.name + ".part")
     GEAR.update(step="LISTENING", done=0, total=100)
     plan = PREVIEW.get(str(src)) or MS.analyze(src, lambda f: GEAR.update(done=int(f * 15)))
     PREVIEW[str(src)] = plan
+    plan = dict(plan)
+    if cut_in is not None:                  # set by hand in FUSE: a soft start there
+        plan.update(cut_in=max(0.0, float(cut_in)), fade_in=4.0, manual=True)
+    if cut_out is not None:                 # set by hand: a soft landing there
+        plan.update(cut_out=min(plan.get("secs") or 1e9, float(cut_out)), fade_out=10.0, manual=True)
+    if (cut_in is not None or cut_out is not None) and not trim:
+        trim = True
     GEAR.update(step="MASTERING" if master else "COPYING")
     res = MS.render(src, tmp, plan, lambda f: GEAR.update(done=15 + int(f * 85)), master=master, trim=trim)
     os.replace(tmp, dst)
@@ -1557,6 +1667,20 @@ def gear_preview(take_id):
     return {"ok": True}
 
 
+def _pick_tracks(d):
+    """The tracklist picked in FUSE: one history, plus optionally one from a second stick (merged in by BPM)."""
+    out, hists = [], []
+    for rk, hk in (("root", "hid"), ("root2", "hid2")):
+        if d.get(rk) and d.get(hk) not in (None, ""):
+            s = _stick(d[rk])
+            if not s:
+                return [], [], "That stick is not plugged in any more."
+            tr = DV.history_tracks(s, int(d[hk]))
+            out = DV.merge_tracks(out, tr) if out else tr
+            hists.append([d[rk], int(d[hk])])
+    return out, hists, ""
+
+
 def gear_retrack(d):
     """Swap the tracklist of a set that was already brought in (wrong history picked). The MP3 stays as it is;
     the old list is kept next to it as .csv.old. Track-ID has to run again on the set afterwards."""
@@ -1565,12 +1689,9 @@ def gear_retrack(d):
     rec = done.get(_take_key(take)) if take else None
     if not rec or not Path(rec.get("mp3", "")).is_file():
         return {"error": "That set isn't in Track-ID's folder (brought in sets only)."}
-    tracks = []
-    if d.get("root") and d.get("hid") not in (None, ""):
-        s = _stick(d["root"])
-        if not s:
-            return {"error": "That stick is not plugged in any more."}
-        tracks = DV.history_tracks(s, int(d["hid"]))
+    tracks, hists, err = _pick_tracks(d)
+    if err:
+        return {"error": err}
     mp3 = Path(rec["mp3"])
     csvf = mp3.with_suffix(".csv")
     if csvf.exists():
@@ -1580,8 +1701,8 @@ def gear_retrack(d):
         csvf.rename(mp3.with_name(f"{mp3.stem}.csv.old{k if k > 1 else ''}"))
     if tracks:
         csvf.write_text(DV.csv_text(tracks), encoding="utf-8-sig")
-    rec.update(history=f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "",
-               tracks=[{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
+    rec.update(history=f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", hists=hists,
+               tracks=[{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed")}
                        for t in tracks], retracked=time.strftime("%Y-%m-%d %H:%M"))
     done[_take_key(take)] = rec
     E.save_json(SETS_IN, done)
@@ -1596,12 +1717,9 @@ def gear_bring(d):
     take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
     if not take:
         return {"error": "That recording is not on a plugged-in card any more."}
-    tracks = []
-    if d.get("root") and d.get("hid") not in (None, ""):
-        s = _stick(d["root"])
-        if not s:
-            return {"error": "That stick is not plugged in any more."}
-        tracks = DV.history_tracks(s, int(d["hid"]))
+    tracks, hists, err = _pick_tracks(d)
+    if err:
+        return {"error": err}
     name = _winname(d.get("name") or gear_name(take, tracks))
     partner = re.sub(r"\s+", " ", str(d.get("b2b") or "")).strip()[:60]
     if d.get("me"):
@@ -1615,6 +1733,19 @@ def gear_bring(d):
     dest = myset_dir()
     if not dest.is_dir():
         return {"error": f"Track-ID's folder was not found: {dest}"}
+    old = E.load_json(SETS_IN, {}).get(_take_key(take))
+    if d.get("replace") and old and Path(old.get("mp3", "")).is_file():
+        # make it again in place of the earlier one; the earlier MP3 and list are kept as .old next to it
+        om = Path(old["mp3"])
+        for f, ext in ((om, ".mp3.old"), (om.with_suffix(".csv"), ".csv.old")):
+            if f.exists():
+                b = om.with_name(om.stem + ext)
+                k = 2
+                while b.exists():
+                    b = om.with_name(f"{om.stem}{ext}{k}")
+                    k += 1
+                f.rename(b)
+        log("gear: replacing", om.name)
     mp3 = dest / f"{name}.mp3"
     k = 2
     while mp3.exists() or mp3.with_suffix(".csv").exists():   # never overwrite a set that is already there
@@ -1626,10 +1757,12 @@ def gear_bring(d):
         try:
             if tracks:
                 mp3.with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
-            how = _master_set(take["wav"], mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False)
+            num = lambda v: float(v) if v not in (None, "") else None
+            how = _master_set(take["wav"], mp3, master=d.get("master", True) is not False, trim=d.get("trim", True) is not False,
+                              cut_in=num(d.get("cut_in")), cut_out=num(d.get("cut_out")))
             rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": take["name"], "mp3": str(mp3),
-                   "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "",
-                   "b2b": partner, "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
+                   "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", "hists": hists,
+                   "b2b": partner, "tracks": [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed")}
                               for t in tracks], "mastered": how["master"], "plan": how}
             done = E.load_json(SETS_IN, {})
             done[_take_key(take)] = rec
@@ -2001,7 +2134,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"before": PREVIEW.get(q.get("take", "")) or (rec or {}).get("plan"),
                                   "after": ((rec or {}).get("plan") or {}).get("env_after")})
             if u.path == "/api/gear/history":
-                return self.send(gear_history(q.get("root", ""), q.get("id", "0")))
+                return self.send(gear_history(q.get("root", ""), q.get("id", "0"), q.get("root2", ""), q.get("id2", "")))
             if u.path == "/api/wants/why":
                 return self.send(wants_why(parse_qs(u.query).get("key", [""])[0]))
             if u.path == "/api/wants":
