@@ -10,9 +10,25 @@ h1{font-size:15px;letter-spacing:2px;margin:0 0 8px}
 .ctl{display:flex;gap:8px;margin:8px 0}.ctl button{flex:1;font-size:28px;font-weight:bold;padding:12px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g0)}
 .tl div{display:flex;gap:10px;padding:8px 4px;border-bottom:2px solid var(--g2)}.tl div.on{background:var(--g0);color:var(--g3)}.tl div.done{opacity:.5}
 .tl b{min-width:58px}.tl .r{margin-left:auto;white-space:nowrap;font-size:15px}
-.pop{position:fixed;left:0;right:0;bottom:0;background:var(--g0);color:var(--g3);padding:14px 12px 22px;border-top:4px solid var(--red);display:none}
-.pop .t{font-size:20px;margin-bottom:10px}.pop .s{display:flex;gap:6px}.pop .s button{flex:1;font-size:30px;padding:10px 0;border:3px solid var(--g3);background:var(--g0);color:var(--g3)}
-.pop .x{margin-top:8px;display:flex;gap:8px}.pop .x button{flex:1;font-size:16px;padding:8px;border:2px solid var(--g3);background:none;color:var(--g3)}
+.pop{position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:var(--g3);color:var(--g0);padding:10px 10px 16px;border-top:5px solid var(--red);display:none;box-shadow:0 -6px 0 rgba(15,56,15,.35)}
+.pop .t{font-size:19px;margin-bottom:6px;background:var(--g0);color:var(--g3);padding:8px 10px}
+.pop h4{font-size:12px;letter-spacing:2px;margin:8px 0 4px;opacity:.8}
+.pop .row{display:flex;gap:6px;align-items:stretch}
+.grid{display:grid;gap:5px;grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+.c{font-size:17px;padding:8px 3px;border:3px solid var(--g0);background:var(--g3);text-align:center;user-select:none;cursor:pointer;overflow-wrap:anywhere;line-height:1}
+.c small{display:block;font-size:11px;opacity:.7;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c.on{background:var(--g0);color:var(--g3)}.c.strong{background:var(--red);border-color:var(--red);color:#fff}.c.strong b::after{content:"!"}
+.c.new{border-style:dashed}.c.combo{text-align:left}
+.lt{grid-template-columns:repeat(auto-fill,minmax(58px,1fr))}
+.built{display:flex;flex-wrap:wrap;gap:5px;min-height:38px;align-items:center;padding:4px;border:3px dashed var(--g1)}
+.built span{font-size:19px;padding:4px 8px;background:var(--g0);color:var(--g3);cursor:pointer}.built span.cur{background:var(--red)}
+.q{flex:1;font:18px ui-monospace,Menlo,Consolas,monospace;padding:6px 8px;border:3px solid var(--g0);background:#fff;color:var(--g0);min-width:0}
+.btn{font:15px ui-monospace,Menlo,Consolas,monospace;font-weight:bold;padding:10px 8px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);cursor:pointer}
+.btn.dark{background:var(--g0);color:var(--g3)}
+.pop .s{display:flex;gap:6px;margin-top:4px}.pop .s button{flex:1;font-size:26px;padding:10px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g0);cursor:pointer}
+.pop .s button.on{background:var(--g0);color:var(--g3)}
+.line{font-size:15px;padding:6px 0;min-height:22px}
+.pop .x{margin-top:8px;display:flex;gap:8px}.pop .x .btn{flex:1}
 .muted{opacity:.7;font-size:15px}
 </style></head><body>
 <h1 id="h1">CRATE BOY · COUCH</h1>
@@ -21,11 +37,8 @@ h1{font-size:15px;letter-spacing:2px;margin:0 0 8px}
 <div class="ctl"><button id="b-prev">⏮</button><button id="b-play">⏯</button><button id="b-next">⏭</button></div>
 <p class="muted" id="info"></p>
 <div class="tl" id="tl"></div>
-<div class="pop" id="pop"><div class="t" id="pop-t"></div>
- <div class="s">
-  <button data-r="1">1</button><button data-r="2">2</button><button data-r="3">3</button><button data-r="4">4</button><button data-r="5">5</button>
- </div>
- <div class="x"><button id="pop-later">LATER</button><button id="pop-no">NOT THIS ONE</button></div></div>
+<div class="pop" id="pop"><div class="t" id="pop-t"></div><div id="pop-b"></div>
+ <div class="x"><button class="btn" id="pop-later">LATER</button><button class="btn" id="pop-no">NOT THIS ONE</button></div></div>
 <script>
 const K=new URLSearchParams(location.search).get("k")||"";const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -47,12 +60,77 @@ function tick(){if(!C||!SET){$("now").textContent=C?"Nothing playing. Press PLAY
   if(popFor>=0&&popFor!==i&&!$("pop").dataset.manual)hidePop()}
 function key(t){return (t.artist+"|"+t.title).toLowerCase()}
 function needs(i){const t=TR[i];return t&&t.rate&&!done[key(t)]}
-function render(){$("tl").innerHTML=TR.map((t,k)=>`<div class="${k===cur?"on":k<cur?"done":""}" data-i="${k}"><b>${hms(t.t).replace(/^0:/,"")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><span class="r">${done[key(t)]?"★".repeat(done[key(t)])+" ✓":t.stars?"★".repeat(t.stars):t.rate?"TO RATE":""}</span></div>`).join("")}
-function pop(i,manual){popFor=i;const t=TR[i];$("pop-t").innerHTML=`How is <b>${esc(t.title)}</b>?<br><span class="muted">${esc(t.artist)}</span>`;$("pop").style.display="block";$("pop").dataset.manual=manual?"1":"";if(navigator.vibrate)navigator.vibrate(60)}
-function hidePop(){$("pop").style.display="none";popFor=-1;$("pop").dataset.manual=""}
-document.querySelectorAll("#pop .s button").forEach(b=>b.onclick=async()=>{const t=TR[popFor];if(!t)return;const r=+b.dataset.r;
-  try{const x=await fetch("rate?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t.title,artist:t.artist,rating:r,set:SET,at:t.t})});
-    if(!x.ok)throw 0;done[key(t)]=r;localStorage.setItem("cb-couch-done",JSON.stringify(done));hidePop();render()}catch(e){$("pop-t").textContent="Could not reach Crate Boy, tap again."}});
+function render(){$("tl").innerHTML=TR.map((t,k)=>`<div class="${k===cur?"on":k<cur?"done":""}" data-i="${k}"><b>${hms(t.t).replace(/^0:/,"")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><span class="r">${done[key(t)]?(+done[key(t)]?"★".repeat(done[key(t)]):"")+" ✓":t.stars?"★".repeat(t.stars):t.rate?"TO RATE":""}</span></div>`).join("")}
+/* ---- the rating sheet: 1. genre check (Genre/descriptor, Genre), 2. one overview: feel letters + stars, SEND */
+const ENERGY="ALMHP",VIBE="WDIFUSCGQ@TY",ELEM="$XV§",ROLE="OBRE";
+let V=null,F=null;     // V: your genre words + legend short names; F: the sheet being filled
+const nrm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim();
+async function vocab(){if(V)return V;try{const r=await fetch("lib?k="+K);if(r.ok)V=await r.json()}catch(e){}return V||{genres:[],combos:[],short:{}}}
+function gParse(g){const out=[];for(const part of String(g||"").split(","))for(const tok of part.split("/").map(x=>x.trim()).filter(Boolean)){
+  if(/^[A-Z0-9]/.test(tok)||!out.length)out.push({g:tok[0].toUpperCase()+tok.slice(1),d:[]});else if(!out[out.length-1].d.includes(tok.toLowerCase()))out[out.length-1].d.push(tok.toLowerCase())}return out}
+const gStr=it=>it.map(x=>[x.g,...x.d].join("/")).join(", ");
+function fmt(){const p=[];if(F.en.length){const en=F.join==="&"?[...F.en].sort((a,b)=>ENERGY.indexOf(a)-ENERGY.indexOf(b)):F.en;p.push(en.join(F.join))}
+  for(const[g,o]of[["vibe",VIBE],["elem",ELEM],["role",ROLE]]){const seg=[...o].filter(c=>c in F[g]).map(c=>c+F[g][c]);if(seg.length)p.push(seg.join("-"))}return p.join(" / ")}
+async function pop(i,manual){popFor=i;const t=TR[i];await vocab();
+  F={i,items:gParse(t.genre),orig:t.genre||"",cur:-1,q:"",rating:null,en:[],join:"-",vibe:{},elem:{},role:{},misc:""};
+  $("pop").style.display="block";$("pop").dataset.manual=manual?"1":"";draw();if(navigator.vibrate)navigator.vibrate(60)}
+function hidePop(){$("pop").style.display="none";popFor=-1;F=null;$("pop").dataset.manual=""}
+function chip(txt,cls,act,sub){return`<div class="c ${cls}" data-a="${esc(act)}"><b>${esc(txt)}</b>${sub?`<small>${esc(sub)}</small>`:""}</div>`}
+function draw(){if(!F)return;const t=TR[F.i],G=V.genres||[];
+  $("pop-t").innerHTML=`<b>${esc(t.title)}</b> <span class="muted">${esc(t.artist)}</span>`;
+  let h="";
+  {
+    h+=`<h4>GENRE · tap one to fix it</h4><div class="built">${F.items.length?F.items.map((x,k)=>`<span class="${k===F.cur?"cur":""}" data-a="edit:${k}">${esc([x.g,...x.d].join("/"))}</span>`).join(""):`<span class="muted" style="background:none;color:inherit">${F.orig?"was: "+esc(F.orig):"no genre yet · first one = main"}</span>`}</div>
+      <div class="row" style="margin-top:6px"><input class="q" id="gq" placeholder="type letters…" value="${esc(F.q)}" autocomplete="off"></div>`;
+    const q=nrm(F.q),cur=F.items[F.cur];
+    if(cur){const v=G.find(x=>x.g.toLowerCase()===cur.g.toLowerCase()),all=new Map();
+      for(const[d,n]of(v&&v.d)||[])all.set(d,n*100);for(const g of G)for(const[d,n]of g.d||[])all.set(d,(all.get(d)||0)+n/100);
+      let list=[...all.keys()].sort((a,b)=>all.get(b)-all.get(a));list=(q?list.filter(d=>nrm(d).includes(q)):list).slice(0,18);for(const d of cur.d)if(!list.includes(d))list.unshift(d);
+      h+=`<h4>${esc(cur.g)} / …</h4><div class="grid gsug">${list.map(d=>chip(d,cur.d.includes(d)?"on":"","d:"+d)).join("")}${F.q.trim()&&!list.includes(F.q.trim().toLowerCase())?chip("+ "+F.q.trim().toLowerCase(),"new","d:"+F.q.trim().toLowerCase()):""}</div>
+        <div class="row" style="margin-top:6px"><button class="btn" data-a="main">◀ MAKE MAIN</button><button class="btn" data-a="drop">✕ REMOVE ${esc(cur.g)}</button><button class="btn" data-a="more">+ GENRE</button></div>`}
+    else{const taken=new Set(F.items.map(x=>x.g.toLowerCase()));let list;
+      if(q)list=G.filter(x=>nrm(x.g).split(" ").some(w=>w.startsWith(q))||(q.length>=3&&nrm(x.g).includes(q)));
+      else if(F.items.length){const sc=new Map();for(const it of F.items){const v=G.find(x=>x.g.toLowerCase()===it.g.toLowerCase());for(const[g,n]of(v&&v.w)||[])sc.set(g,(sc.get(g)||0)+n)}
+        list=[...sc.keys()].sort((a,b)=>sc.get(b)-sc.get(a)).map(g=>G.find(x=>x.g===g)||{g});for(const v of G)if(list.length<15&&!list.includes(v))list.push(v)}
+      else list=G.slice().sort((a,b)=>(b.f-a.f)||(b.n-a.n));
+      list=list.filter(x=>!taken.has(x.g.toLowerCase())).slice(0,q?18:(F.items.length?8:12));
+      if(!F.items.length&&!q&&(V.combos||[]).length)h+=`<h4>YOUR USUAL</h4><div class="grid" style="grid-template-columns:1fr 1fr">${V.combos.slice(0,4).map((c,k)=>chip(c[0],"combo","combo:"+k)).join("")}</div>`;
+      // typed letters also find descriptors: "hyp" -> Techno/hypnotic (most used pairs first)
+      const dh=[];if(q.length>=2)for(const x of G)for(const[d,n]of x.d||[])if(nrm(d).split(" ").some(w=>w.startsWith(q)))dh.push([n,x.g,d]);
+      dh.sort((a,b)=>b[0]-a[0]);
+      h+=`<h4>${F.items.length?"+ GENRE":"PICK"}</h4><div class="grid gsug">${list.map(x=>chip(x.g,"","g:"+x.g)).join("")}${dh.slice(0,8).map(([n,g,d])=>chip(g+"/"+d,"","gd:"+g+"|"+d)).join("")}${F.q.trim()&&!G.some(x=>nrm(x.g)===q)?chip("+ "+F.q.trim(),"new","g:"+F.q.trim()[0].toUpperCase()+F.q.trim().slice(1)):""}</div>`}
+  }
+  {const S=V.short||{};
+    h+=`<h4>ENERGY · in the order it happens · <a href="#" data-a="join">${F.join==="-"?"- moves":"& both"}</a></h4><div class="grid lt">${[...ENERGY].map(c=>chip(c,F.en.includes(c)?"on":"","e:"+c,S[c])).join("")}</div>
+      <h4>VIBE · tap twice for !</h4><div class="grid lt">${[...VIBE].map(c=>chip(c,!(c in F.vibe)?"":F.vibe[c]==="!"?"strong":"on","vibe:"+c,S[c])).join("")}</div>
+      <h4>ELEMENTS · ROLE</h4><div class="grid lt">${[...ELEM].map(c=>chip(c,!(c in F.elem)?"":F.elem[c]==="!"?"strong":"on","elem:"+c,S[c])).join("")}${[...ROLE].map(c=>chip(c,!(c in F.role)?"":F.role[c]==="!"?"strong":"on","role:"+c,S[c])).join("")}</div>
+      <div class="row" style="margin-top:8px"><input class="q" id="mq" placeholder="MISC" value="${esc(F.misc)}" autocomplete="off"></div>
+      <h4>STARS</h4><div class="s">${[1,2,3,4,5].map(n=>`<button class="${(F.rating||0)>=n?"on":""}" data-a="r:${n}">${n}★</button>`).join("")}</div>
+      <div class="line">${F.rating?F.rating+"★ ":""}${esc(fmt()||"")}${gStr(F.items)!==gStr(gParse(F.orig))?" · genre: "+esc(gStr(F.items)):""}</div>
+      <div class="row"><button class="btn dark" style="flex:1;font-size:20px;padding:14px" data-a="send">SEND</button></div>`}
+  $("pop-b").innerHTML=h;
+  const gq=$("gq");if(gq){gq.oninput=()=>{F.q=gq.value;const p=gq.selectionStart;draw();const n=$("gq");n.focus();n.setSelectionRange(p,p)};
+    gq.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();const f=document.querySelector("#pop-b .gsug .c:not(.combo)");if(f)f.click()}}}
+  const mq=$("mq");if(mq)mq.oninput=()=>{F.misc=mq.value}}
+$("pop-b").addEventListener("click",async e=>{const el=e.target.closest("[data-a]");if(!el||!F)return;e.preventDefault();const a=el.dataset.a,[k,...r]=a.split(":"),v=r.join(":");
+  if(k==="g"){F.items.push({g:v,d:[]});F.cur=F.items.length-1;F.q=""}
+  else if(k==="d"){const c=F.items[F.cur],j=c.d.indexOf(v);if(j<0)c.d.push(v);else c.d.splice(j,1);F.q=""}
+  else if(k==="edit"){F.cur=F.cur===+v?-1:+v;F.q=""}
+  else if(k==="combo"){F.items=gParse(V.combos[+v][0]);F.cur=-1}
+  else if(k==="main"){const[x]=F.items.splice(F.cur,1);F.items.unshift(x);F.cur=0}
+  else if(k==="drop"){F.items.splice(F.cur,1);F.cur=-1}
+  else if(k==="more"){F.cur=-1;F.q=""}
+  else if(k==="gd"){const[g,d]=v.split("|");let it=F.items.find(x=>x.g.toLowerCase()===g.toLowerCase());if(!it){it={g,d:[]};F.items.push(it)}if(!it.d.includes(d))it.d.push(d);F.cur=-1;F.q=""}
+  else if(k==="join"){F.join=F.join==="-"?"&":"-"}
+  else if(k==="e"){const j=F.en.indexOf(v);if(j<0)F.en.push(v);else F.en.splice(j,1)}
+  else if(k==="vibe"||k==="elem"||k==="role"){const d=F[k];if(!(v in d))d[v]="";else if(d[v]==="")d[v]="!";else delete d[v]}
+  else if(k==="r"){F.rating=F.rating===+v?null:+v}
+  else if(k==="send"){const t=TR[F.i],genre=gStr(F.items),gs=genre!==gStr(gParse(F.orig))?genre:"",comment=fmt();
+    if(!F.rating&&!comment&&!gs&&!F.misc.trim()){$("pop-t").textContent="Nothing tapped yet.";return}
+    try{const x=await fetch("rate?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:t.title,artist:t.artist,rating:F.rating,comment,genre_spec:gs,misc:F.misc.trim(),set:SET,at:t.t})});
+      if(!x.ok)throw 0;done[key(t)]=F.rating||"✓";localStorage.setItem("cb-couch-done",JSON.stringify(done));hidePop();render()}catch(e){$("pop-t").textContent="Could not reach Crate Boy, tap SEND again."}
+    return}
+  draw()});
 $("pop-later").onclick=()=>{later[popFor]=1;hidePop()};$("pop-no").onclick=()=>{later[popFor]=1;hidePop()};
 $("tl").onclick=e=>{const d=e.target.closest("[data-i]");if(d){const i=+d.dataset.i;if(TR[i].rate||TR[i].stars)pop(i,true)}};
 async function ctl(c){try{await fetch("control?k="+K,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd:c})});setTimeout(poll,600)}catch(e){}}

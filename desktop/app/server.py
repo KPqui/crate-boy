@@ -2237,15 +2237,20 @@ def go_plan(g=None):
                       "length": DV.nice_len(secs), "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
                       "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")), "name": name, "b2b": b2b,
                       "kind": "fix" if redo else "new", "was": sorted({w for w in was if w}), "pinned": pinned,
-                      "on": _take_key(t0) not in skip and t0["id"] not in skip and bool(sg) and (pinned or sure),
-                      "note": err or ("" if sg else "no stick list" + ("" if pinned else " fits") + ": Track-ID would have to use Shazam")})
+                      "on": _take_key(t0) not in skip and t0["id"] not in skip and ((bool(sg) and (pinned or sure)) or (redo and pinned and not sg)),
+                      "note": err or ("" if sg else ("your pin says this night has no stick list: the wrong list goes (kept as .csv.old), Track-ID finds the tracks with Shazam"
+                                                     if redo and pinned else "no stick list" + ("" if pinned else " fits") + ": Track-ID would have to use Shazam"))})
     items.sort(key=lambda x: x["rec"])
     # sets brought in before the listening check: place their tracks by ear now (sticks must be plugged in)
     roots = {x["root"] for x in g["sticks"] if not x.get("error")}
     busy_keys = {_take_key(t) for x in items for t in takes if t["id"] in [x["take"]] + x["more"]}
     seen_mp3 = set()
+    pins = gear_pins()
     for k, rec in E.load_json(SETS_IN, {}).items():
         mp3 = rec.get("mp3", "")
+        pin = pins.get(k)
+        if pin is not None and sorted([r, int(h)] for r, h in pin.get("hists", [])) != sorted([r, int(h)] for r, h in rec.get("hists", [])):
+            continue                     # came in with a list you pinned differently: FIX remakes it, no point listening to the wrong one
         if k in busy_keys or mp3 in seen_mp3 or (rec.get("listened") or {}).get("v", 1) >= LISTEN_V or not rec.get("hists") or not Path(mp3).is_file():
             continue
         seen_mp3.add(mp3)
@@ -2907,6 +2912,8 @@ class CouchH(BaseHTTPRequestHandler):
             return self._send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
         if p == "/clock":
             return self._send(couch_clock())
+        if p == "/lib":
+            return self._send(couch_vocab())
         self._send({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -2924,23 +2931,56 @@ class CouchH(BaseHTTPRequestHandler):
         self._send({"error": "not found"}, 404)
 
 
+COUCH_LIB = {"key": None, "vocab": None, "genre": {}}
+
+
+def _couch_lib():
+    """Genre words (for the genre check) and each track's genre now, from the collection export and the sticks."""
+    lib = library()
+    key = (id(lib), STICKS_SEEN.stat().st_mtime if STICKS_SEEN.exists() else 0)
+    if COUCH_LIB["key"] != key:
+        fields, genre = [], {}
+        for st in remember_sticks().values():
+            for t, a, _stars, g in st.get("tracks", []):
+                if g:
+                    genre.setdefault(E.norm(t) + "|" + E.norm(a), g)
+        for t in (lib.tracks if lib else []):
+            g = t.get("Genre", "")
+            fields.append(g)
+            if g:
+                genre[E.norm(t.get("Name")) + "|" + E.norm(t.get("Artist"))] = g
+        COUCH_LIB.update(key=key, vocab=genre_vocab(fields), genre=genre)
+    return COUCH_LIB
+
+
 def couch_clock():
     c = play_clock()
     s = play_set(c["set"]) if c.get("set") else None
+    g = _couch_lib()["genre"] if s else {}
     return {"state": c["state"], "set": c["set"], "pos_s": c["pos_s"], "at_ms": c["at_ms"], "now_ms": _now_ms(), "seq": c["seq"],
-            "tracks": [{k: t.get(k) for k in ("t", "artist", "title", "stars", "rate")} for t in (s["tracks"] if s else [])]}
+            "tracks": [dict({k: t.get(k) for k in ("t", "artist", "title", "stars", "rate")},
+                            genre=g.get(E.norm(t.get("title")) + "|" + E.norm(t.get("artist")), ""))
+                       for t in (s["tracks"] if s else [])]}
+
+
+def couch_vocab():
+    """What the couch page needs for its genre check and feel letters: your genre words and the legend's short names."""
+    return {**_couch_lib()["vocab"], "short": dict(E.SHORT)}
 
 
 def couch_post(p, d):
-    """Taps from the couch page: on the phone (home network) or inside Crate Boy itself (LIVE RATING on DESK/SORT)."""
+    """Taps from the couch page: on the phone (home network) or inside Crate Boy itself (LIVE RATING on DESK/SORT).
+    Genre check first, then feel letters and stars together; any of them may be left out."""
     if p == "/rate":
         r = d.get("rating")
-        if not (isinstance(r, int) and 1 <= r <= 5) or not d.get("title"):
+        r = r if isinstance(r, int) and 1 <= r <= 5 else None
+        comment, genre, misc = (str(d.get(k) or "").strip()[:300] for k in ("comment", "genre_spec", "misc"))
+        if not d.get("title") or not (r or comment or genre or misc):
             return {"error": "bad"}
         phone_process(None, {"kind": "tap", "title": str(d["title"])[:200], "artist": str(d.get("artist", ""))[:200],
-                             "rating": r, "misc": "", "comment": "",
+                             "rating": r, "misc": misc, "comment": comment, "genre_spec": genre,
                              "recordedAt": dt.datetime.now().astimezone().isoformat()})
-        log("couch: rated", d.get("title"), r)
+        log("couch: rated", d.get("title"), r, comment, genre)
         return {"ok": True}
     if p == "/control":
         if d.get("cmd") in ("toggle", "next", "prev"):
@@ -3067,6 +3107,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/couch/clock":
                 return self.send(couch_clock())
+            if u.path == "/couch/lib":
+                return self.send(couch_vocab())
             if u.path == "/api/go/state":
                 return self.send(go_state())
             if u.path == "/api/back":

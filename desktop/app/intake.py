@@ -49,10 +49,16 @@ def read_tags(p):
         f = mutagen.File(str(p), easy=True)
         if f is not None and f.tags:
             for k in ("artist", "albumartist", "album", "title", "genre", "tracknumber", "discnumber", "date",
-                      "organization", "label"):
+                      "organization", "label") + EXTRA_TAGS:
                 v = f.tags.get(k)
                 if v:
-                    out[k] = str(v[0]) if isinstance(v, list) else str(v)
+                    # several artists in one tag (FLAC/Vorbis lists) stay together, never cut to the first one
+                    vals = [str(x) for x in v if str(x).strip()] if isinstance(v, list) else [str(v)]
+                    if vals:
+                        out[k] = ", ".join(dict.fromkeys(vals)) if k in ("artist", "albumartist", "composer", "lyricist", "arranger") else vals[0]
+        cm = read_comment(p)
+        if cm:
+            out["comment"] = cm
         if f is not None and getattr(f, "info", None):
             out["_length"] = float(getattr(f.info, "length", 0) or 0)
     except Exception:
@@ -281,15 +287,53 @@ def genre_folders(*roots):
 
 
 # ---------------------------------------------------------------- tidy names + tags (KP's own style)
-# His sorted collection: "NN - Title - Artist - Album.mp3", one comment field kept for his legend (so no junk there).
+# His sorted collection: "NN - Title - Artist - Album.mp3". KP's rule: core tags (artist, album, title...) are only
+# tidied, never replaced; only obvious junk goes (links, mail addresses, rip/shop/encoder stamps in comments).
 JUNK_TXT = re.compile(r"(?i)(https?://\S+|www\.\S+|\S+@\S+\.\w+)")
+JUNK_COMMENT = re.compile(r"(?i)(https?://|www\.|\S+@\S+\.\w|\.(com|net|org|ru|to|cc|me)\b|download|ripped|\brip\b|"
+                          r"\bencoded\b|encoder|exact audio copy|\beac\b|\blame\b|ffmpeg|itunes|amazon|bandcamp|beatport|"
+                          r"juno|traxsource|bleep|qobuz|7digital|bought|purchased|uploaded|\bpromo\b|visit|for more|"
+                          r"\bvbr\b|\bcbr\b|\bkbps\b|^\s*[0-9a-f]{8}(\s|$))")
+# extra tags carried over as they are (the MP3 copy keeps them too)
+EXTRA_TAGS = ("composer", "lyricist", "arranger", "isrc", "catalognumber", "barcode", "originaldate", "discsubtitle",
+              "version", "copyright", "bpm")
 MAXNAME = 150
 
 
 def clean(s):
-    s = JUNK_TXT.sub("", str(s or ""))
-    s = re.sub(r"\s+", " ", s.replace("\u00a0", " ")).strip(" -_.")
-    return s
+    """Tidy a tag: spaces and links only. Dots, dashes and case stay as the artist wrote them."""
+    s = str(s or "").replace("\u00a0", " ")
+    if JUNK_TXT.search(s):
+        s = JUNK_TXT.sub("", s).strip(" -_|:/()[]")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def comment_junk(c):
+    """Comments are KP's (his legend, "delete" notes...) unless they are obviously shop/rip/encoder junk."""
+    c = str(c or "").strip()
+    return not c or (bool(JUNK_COMMENT.search(c)) and not re.search(r"(?i)delet", c))
+
+
+def read_comment(p):
+    """The file's own comment (first one), or ""."""
+    try:
+        import mutagen
+        f = mutagen.File(str(p))
+        if f is None or not f.tags:
+            return ""
+        if hasattr(f.tags, "getall"):                       # ID3
+            for fr in f.tags.getall("COMM"):
+                t = " ".join(str(x) for x in fr.text).strip()
+                if t:
+                    return t
+            return ""
+        for k in ("comment", "COMMENT", "description", "DESCRIPTION"):
+            v = f.tags.get(k)
+            if v:
+                return str(v[0] if isinstance(v, list) else v).strip()
+    except Exception:
+        pass
+    return ""
 
 
 def _from_filename(stem, artist):
@@ -340,10 +384,14 @@ def tidy_album(src, audio):
         if used[key] > 1:
             name += f" ({used[key]})"
         tags = {"title": title, "artist": artist, "album": clean(t.get("album")) or album,
-                "albumartist": alb_artist, "tracknumber": str(n)}
-        for k in ("discnumber", "date", "organization"):
+                "albumartist": clean(t.get("albumartist")) or alb_artist, "tracknumber": str(n)}
+        for k in ("discnumber", "date", "organization") + EXTRA_TAGS:
             if clean(t.get(k)):
                 tags[k] = clean(t.get(k))
+        if not t.get("organization") and clean(t.get("label")):
+            tags["organization"] = clean(t.get("label"))
+        if t.get("comment") and not comment_junk(t["comment"]):
+            tags["comment"] = t["comment"].strip()
         ch = [f"{k}: {t.get(k) or '(empty)'} → {v}" for k, v in tags.items()
               if k in ("title", "artist", "album") and (t.get(k) or "") != v]
         out[f] = {"name": name, "tags": tags, "changes": ch}
@@ -363,10 +411,14 @@ def write_tags(p, tags, genre):
             i = ID3()
         for fr in ("COMM", "TXXX:comment", "WXXX", "TENC", "TSSE"):
             i.delall(fr)
+        if tags.get("comment"):                     # his own comment stays; junk ones are gone
+            from mutagen.id3 import COMM
+            i.add(COMM(encoding=3, lang="eng", desc="", text=[tags["comment"]]))
         i.save(str(p), v2_version=3)
         e = EasyID3(str(p))
         for k, v in tags.items():
-            e[k] = v
+            if k != "comment" and k in EasyID3.valid_keys:
+                e[k] = v
         e["genre"] = genre
         e.save(v2_version=3)
         r = EasyID3(str(p))
@@ -379,6 +431,8 @@ def write_tags(p, tags, genre):
             if k.lower() in ("comment", "description", "encoder", "url", "www"):
                 del e.tags[k]
         for k, v in tags.items():
+            if k in ("artist", "albumartist") and len(e.tags.get(k) or []) > 1 and ", ".join(e.tags[k]) == v:
+                continue                            # a list of artists stays a list
             e.tags[k] = v
         e.tags["genre"] = genre
         e.save()
@@ -477,13 +531,18 @@ def tag_mp3(dst, src_tags, genre, cover):
     except ID3NoHeaderError:
         ID3().save(str(dst))
         t = EasyID3(str(dst))
-    for k in ("artist", "albumartist", "album", "title", "tracknumber", "discnumber", "date", "organization"):
-        if src_tags.get(k):
+    for k in ("artist", "albumartist", "album", "title", "tracknumber", "discnumber", "date", "organization") + EXTRA_TAGS:
+        if src_tags.get(k) and k in EasyID3.valid_keys:
             t[k] = src_tags[k]
     t["genre"] = genre
     t.save(v2_version=3)                    # ID3v2.3: what Pioneer players read best
     i = ID3(str(dst))
     i.delall("TSSE")                        # encoder stamp, not needed
+    cm = src_tags.get("comment")
+    if cm and not comment_junk(cm):         # his own comment comes along; junk ones stay behind
+        from mutagen.id3 import COMM
+        i.delall("COMM")
+        i.add(COMM(encoding=3, lang="eng", desc="", text=[cm.strip()]))
     i.save(v2_version=3)
     if cover[0]:
         i = ID3(str(dst))
