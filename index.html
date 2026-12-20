@@ -128,6 +128,48 @@ label{font:7px var(--px)}
 .lsl .it.cur{outline:3px solid currentColor}
 .lsl .n{min-width:2.2em;font-weight:bold}
 #tp-from{font-size:16px;margin:2px 0 4px}
+/* fast track lookup: suggestions drop down over the form */
+.tfind{position:relative}
+#tp-tx{align-self:stretch;padding:0 8px}
+#tp-sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--g3);border:3px solid var(--g0);box-shadow:4px 4px 0 var(--g1);display:none;max-height:58vh;overflow:auto}
+#tp-sug.on{display:block}
+#tp-sug .sg{padding:9px 8px;border-bottom:2px solid var(--g2);font-size:21px;line-height:1;display:flex;gap:6px;align-items:center}
+#tp-sug .sg:active{background:var(--g0);color:var(--g3)}
+#tp-sug .sg .m{flex:1;min-width:0}
+#tp-sug .sg small{display:block;font-size:17px;opacity:.75;margin-top:2px}
+#tp-sug .sg em{font:7px var(--px);font-style:normal;padding:4px 4px 3px;border:2px solid currentColor;white-space:nowrap}
+#tp-sug .sg em.s{background:var(--berry);color:#fff;border-color:var(--berry)}
+#tp-sug .hd{font:7px var(--px);padding:5px 8px;background:var(--g2)}
+/* genre: one line on the form, a picker sheet over it */
+.gline{flex:1.6;min-width:0;font-size:18px;line-height:1;overflow-wrap:anywhere;padding:6px 7px;border:3px solid var(--g0);background:#a8c816;min-height:36px;display:flex;align-items:center}
+.gline.empty{opacity:.75}
+.gline.kept{border-style:dashed}
+#gp{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}
+#gp.on{display:flex}
+.gp-in{width:100%;height:84dvh;background:var(--g3);border-top:4px solid var(--g0);display:flex;flex-direction:column;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:6px}
+.gp-built{display:flex;flex-wrap:wrap;gap:5px;min-height:40px;align-items:center;padding:4px;border:3px dashed var(--g1)}
+.gp-built .gb{font-size:22px;padding:4px 8px 3px;background:var(--g0);color:var(--g3);border:3px solid var(--g0)}
+.gp-built .gb.cur{background:var(--berry);border-color:var(--berry);color:#fff}
+.gp-built .muted{font-size:18px}
+.gp-head{display:flex;gap:6px;align-items:center}
+.gp-head span{font:8px var(--px);white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+.gp-head input{margin:0;flex:1;font-size:20px;padding:5px 7px;min-width:0}
+.gp-body{flex:1;overflow:auto;min-height:0}
+.gp-body h4{font:7px var(--px);margin:6px 0 4px;letter-spacing:1px}
+.gp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.gp-grid.two{grid-template-columns:repeat(2,1fr)}
+.gc{font-size:22px;line-height:.95;padding:9px 3px 7px;border:3px solid var(--g0);background:var(--g3);text-align:center;user-select:none;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;min-height:46px}
+.gc.long{font-size:18px}
+.gc small{display:block;font-size:14px;opacity:.6}
+.gc.on{background:var(--g0);color:var(--g3)}
+.gc.new{border-style:dashed}
+.gc.combo{text-align:left;font-size:19px;overflow-wrap:normal}
+.gp-az{display:flex;flex-wrap:wrap;gap:3px}
+.gp-az button{flex:1 0 9%;font:9px var(--px);padding:8px 0;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
+.gp-az button.on{background:var(--g0);color:var(--g3)}
+.gp-bar{display:flex;gap:8px}
+.gp-bar .btn{flex:1;font-size:11px;padding:15px 6px}
+.gp-tools{display:flex;gap:6px;margin:2px 0 4px}
 </style>
 </head>
 <body>
@@ -164,16 +206,15 @@ label{font:7px var(--px)}
       <div class="pltl" id="pl-tl"></div>
     </details>
     <div class="muted" id="tp-from" style="display:none"></div>
-    <div class="trow"><input id="tp-title" autocomplete="off" placeholder="TITLE"><input id="tp-artist" autocomplete="off" placeholder="ARTIST" list="tp-artists"></div>
-    <datalist id="tp-artists"></datalist>
+    <div class="trow tfind"><input id="tp-title" autocomplete="off" placeholder="TITLE · a few letters"><input id="tp-artist" autocomplete="off" placeholder="ARTIST"><button class="btn sm" id="tp-tx" title="clear title and artist">✕</button>
+      <div id="tp-sug"></div></div>
     <div class="stars" id="tp-stars"></div>
     <div class="trow e"><div class="chips ec" id="tp-eadd"></div>
       <span class="seg"><button id="tp-arc" class="on">-</button><button id="tp-both">&amp;</button></span></div>
     <div class="seq" id="tp-eseq"></div>
     <div class="chips g6" id="tp-vibe"></div>
     <div class="trow er"><div class="chips g3" id="tp-elem"></div><div class="chips g4" id="tp-role"></div></div>
-    <div class="trow"><input id="tp-genre" autocomplete="off" list="tp-genres" placeholder="GENRE +Dub; -Bass"><input id="tp-misc" autocomplete="off" placeholder="MISC (anything else)"></div>
-    <datalist id="tp-genres"></datalist>
+    <div class="trow"><div class="gline" id="tp-gline"></div><input id="tp-misc" autocomplete="off" placeholder="MISC"></div>
     <div class="trow"><div class="tagline" id="tp-line"></div><button class="btn" id="tp-clear">✕</button><button class="btn dark" id="tp-send">SEND</button></div>
     <div class="list" id="tp-recent" style="display:none"></div>
   </section>
@@ -235,7 +276,14 @@ label{font:7px var(--px)}
   <div class="bl" id="b-legend"></div>
   <div class="bb"><button id="b-pause">PAUSE</button><button class="stop" id="b-stop">■ STOP SET</button></div>
 </div>
+<div id="gp"><div class="gp-in">
+  <div class="gp-built" id="gp-built"></div>
+  <div class="gp-head"><span id="gp-step">GENRE</span><input id="gp-q" autocomplete="off" autocapitalize="off" placeholder="type letters…"><button class="btn sm" id="gp-qx">✕</button></div>
+  <div class="gp-body" id="gp-body"></div>
+  <div class="gp-az" id="gp-az"></div>
+  <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
+</div></div>
 <div id="toast"></div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "1.9";
+const APP_VERSION = "2.0";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -187,7 +187,7 @@ async function checkInterrupted(){
 }
 
 /* ------------------------------------------------------------ TAP: tag by tapping, no voice */
-const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {} };
+const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0 };
 function tpFormat(){
   const L = S.legend; if (!L) return "";
   const parts = [];
@@ -212,23 +212,23 @@ function renderTap(){
   $("#tp-arc").classList.toggle("on", TP.join === "-"); $("#tp-both").classList.toggle("on", TP.join === "&");
   for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]])
     $("#tp-" + g).innerHTML = [...o].map(c => tpChip(c, !(c in TP[g]) ? "" : TP[g][c] === "!" ? "strong" : "on", `tpCyc('${g}','${c}')`)).join("");
-  $("#tp-line").textContent = (TP.rating ? TP.rating + "★ " : "") + (tpFormat() || "tap your tags");
+  $("#tp-line").textContent = (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
 }
 function tpStar(n){ TP.rating = TP.rating === n ? null : n; buzz(10); renderTap(); }
 function tpE(c){ const i = TP.energy.findIndex(e => e[0] === c); if (i < 0) TP.energy.push([c, ""]); else TP.energy.splice(i, 1); buzz(10); renderTap(); }
 function tpEcyc(i){ const e = TP.energy[i]; const n = { "": "+", "+": "?", "?": null }[e[1]]; if (n === null) TP.energy.splice(i, 1); else e[1] = n; buzz(10); renderTap(); }
 function tpCyc(g, c){ const d = TP[g]; if (!(c in d)) d[c] = ""; else if (d[c] === "") d[c] = "!"; else delete d[c]; buzz(10); renderTap(); }
 function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {} });
-  ["#tp-title", "#tp-artist", "#tp-genre", "#tp-misc"].forEach(k => $(k).value = ""); renderTap(); }
+  ["#tp-title", "#tp-artist", "#tp-misc"].forEach(k => $(k).value = ""); TP.had = 0; gpReset(); renderTap(); }
 async function tpSend(){
   const title = $("#tp-title").value.trim(), artist = $("#tp-artist").value.trim();
   if (!title){ toast("Add at least the title."); buzz([20, 40, 20]); return; }
-  const comment = tpFormat(), misc = $("#tp-misc").value.trim(), genre = $("#tp-genre").value.trim();
+  const comment = tpFormat(), misc = $("#tp-misc").value.trim(), genre = gpSpec();
   if (!comment && !TP.rating && !misc && !genre){ toast("Nothing tapped yet."); return; }
   const id = uid();
   await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
     tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc } });
-  try { const arts = load("cb-artists") || []; if (artist && !arts.includes(artist)){ arts.unshift(artist); save("cb-artists", arts.slice(0, 200)); } } catch(e){}
+  S.sentNames = [lnorm(title + " " + artist), ...(S.sentNames || [])].slice(0, 400); save("cb-sent-names", { day: new Date().toDateString(), n: S.sentNames });
   buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); lsSent(title); if (PL.set && !LS.active) plTick(true);
 }
 
@@ -285,8 +285,8 @@ function plTick(force){
   $("#pl-now").style.display = t ? "block" : "none";
   if (t) $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length}</small>${esc(t.artist)} – ${esc(t.title)}`;
   // fill the rating form with the playing track, unless KP is in the middle of rating another one
-  const busy = TP.rating || TP.energy.length || Object.keys(TP.vibe).length || $("#tp-genre").value || $("#tp-misc").value;
-  if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; }
+  const busy = TP.rating || TP.energy.length || Object.keys(TP.vibe).length || GP.touched || $("#tp-misc").value;
+  if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); }
   const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });
 }
 /* ------------------------------------------------------------ LIST: tracks in the order you named them, rate one by one */
@@ -306,20 +306,20 @@ function lsFrom(){ const a = LS.active, L = a && lsAll().find(l => l.name === a.
   if (L) $("#tp-from").innerHTML = `FROM ${esc(L.name)} · ${a.i + 1}/${L.tracks.length} <button class="btn sm" onclick="lsStep(1)">SKIP ▶</button> <button class="btn sm" onclick="lsStop()">✕</button>`; }
 function lsUse(i){ const L = lsCur(); if (!L || !L.tracks[i]) return; const t = L.tracks[i];
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
-  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); }
+  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); tpKnow(); }
 function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return;
   const done = new Set(LS.done[L.name] || []); let i = a.i + d;
   while (i < L.tracks.length && done.has(i)) i++;
   if (i >= L.tracks.length){ toast("End of the list ✓"); lsStop(); return; }
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
-  $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); toast("Next: " + L.tracks[i].title); }
+  $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); tpKnow(); toast("Next: " + L.tracks[i].title); }
 function lsStop(){ LS.active = null; save("cb-list-active", null); lsFrom(); }
 function lsSent(title){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return false;
   if (plNorm(L.tracks[a.i].title) !== plNorm(title)) return false;
   LS.done[L.name] = [...new Set([...(LS.done[L.name] || []), a.i])]; save("cb-list-done", LS.done); lsStep(1); return true; }
 $("#ls-pick").addEventListener("change", () => lsRender());
 $("#ls-reload").addEventListener("click", () => plLoadSets().then(() => toast("Lists loaded")));
-function plUse(i){ const t = PL.set && PL.set.tracks[i]; if (t){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; } }
+function plUse(i){ const t = PL.set && PL.set.tracks[i]; if (t){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); } }
 $("#pl-file").addEventListener("change", e => {
   const f = e.target.files[0]; if (!f) return;
   if (PL.url) URL.revokeObjectURL(PL.url);
@@ -329,7 +329,7 @@ $("#pl-file").addEventListener("change", e => {
 });
 $("#pl-set").addEventListener("change", e => plPick(e.target.value));
 $("#pl-now").addEventListener("click", () => { plUse(PL.cur); buzz(10); toast("Rating: " + $("#tp-title").value); });
-$("#pl-reload").addEventListener("click", () => plLoadSets().then(() => toast("Tracklists loaded")));
+$("#pl-reload").addEventListener("click", () => plLoadSets().then(() => libLoad(true)).then(() => toast("Tracklists loaded")));
 $("#pl-audio").addEventListener("timeupdate", () => plTick(false));
 $("#pl-audio").addEventListener("seeked", () => plTick(false));
 $("#pl-back").addEventListener("click", () => { $("#pl-audio").currentTime -= 10; });
@@ -337,6 +337,198 @@ $("#pl-fwd").addEventListener("click", () => { $("#pl-audio").currentTime += 30;
 $("#pl-prev").addEventListener("click", () => plSeek(Math.max(0, PL.cur - (($("#pl-audio").currentTime - ((PL.set && PL.set.tracks[PL.cur]) || { t: 0 }).t) < 5 ? 1 : 0))));
 $("#pl-next").addEventListener("click", () => plSeek(PL.cur + 1));
 $("#pl").addEventListener("toggle", () => { if ($("#pl").open && !PL.sets.length) plLoadSets(); });
+
+/* ------------------------------------------------------------ fast entry: your library on the phone
+   pocket_lib.json.gz (written by Crate Boy on the PC to the private repo): your genre words with how often you
+   use them together, and every track you might name (stick / intake / wants / collection). */
+const LIB = { tracks: [], genres: [], combos: [], gs: [], made: "", by: new Map() };
+const unacc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const lnorm = s => unacc(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+async function gunzipJSON(blob){
+  const st = blob.stream().pipeThrough(new DecompressionStream("gzip"));
+  return JSON.parse(await new Response(st).text());
+}
+function libUse(J){
+  LIB.genres = J.genres || []; LIB.combos = J.combos || []; LIB.gs = J.gs || []; LIB.made = J.made || "";
+  LIB.by = new Map();
+  LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi]) => {
+    const t = { title, artist, src, stars, genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };
+    t.w = t.n.split(" "); LIB.by.set(lnorm(title) + "|" + lnorm(artist), t);
+    return t;
+  });
+  SUGP = null; gpLine();
+}
+async function libLoad(fresh){
+  if (!LIB.tracks.length){ try { const b = await chunksOf("pocketlib:"); if (b.length) libUse(await gunzipJSON(b[0])); } catch(e){} }
+  if (!S.cfg || !window.DecompressionStream) return;
+  if (!fresh && Date.now() - (+localStorage.getItem("cb-lib-t") || 0) < 30 * 60 * 1000 && LIB.tracks.length) return;
+  try {
+    const r = await gh("/contents/pocket_lib.json.gz", {}, "application/vnd.github.raw+json");
+    if (!r.ok) return;
+    const blob = new Blob([await r.arrayBuffer()], { type: "application/gzip" });
+    libUse(await gunzipJSON(blob));
+    await putChunk("pocketlib:0", blob); localStorage.setItem("cb-lib-t", Date.now());
+  } catch(e){}
+}
+
+/* ---- track lookup: a few letters of title and/or artist -> the track, stick tracks first */
+const SRC = { s: ["STICK", 4], p: ["SET", 3.5], i: ["INTAKE", 2.5], w: ["WANT", 1.5], c: ["", 0] };
+function sugPool(){
+  const out = LIB.tracks.slice(), have = new Set(LIB.tracks.map(t => t.n));
+  const extra = (PL.set ? PL.set.tracks : []).concat(...LS.lists.map(l => l.tracks));
+  for (const x of extra){ const n = lnorm(x.title + " " + (x.artist || "")); if (!n || have.has(n)) { const t = LIB.by.get(lnorm(x.title) + "|" + lnorm(x.artist)); if (t && !t.src.includes("p")) t.src += "p"; continue; }
+    have.add(n); out.push({ title: x.title, artist: x.artist || "", src: "p", stars: 0, genre: "", n, w: n.split(" ") }); }
+  return out;
+}
+let SUGP = null;
+function sugFind(q){
+  const qw = lnorm(q).split(" ").filter(Boolean); if (!qw.length) return [];
+  const sent = new Set((S.sentNames || []));
+  const res = [];
+  for (const t of (SUGP || (SUGP = sugPool()))){
+    let sc = 0, ok = true;
+    for (const w of qw){
+      let b = 0;
+      for (const x of t.w){ if (x === w){ b = 3; break; } if (x.startsWith(w)) b = Math.max(b, 2); else if (w.length >= 3 && x.includes(w)) b = Math.max(b, 1); }
+      if (!b){ ok = false; break; } sc += b;
+    }
+    if (!ok) continue;
+    let bonus = 0; for (const c of t.src) bonus = Math.max(bonus, (SRC[c] || [0, 0])[1]);
+    sc += bonus + (t.stars ? 0 : 0.5) - (sent.has(t.n) ? 3 : 0);
+    res.push([sc, t]);
+  }
+  return res.sort((a, b) => b[0] - a[0]).slice(0, 6).map(x => x[1]);
+}
+function sugShow(){
+  const q = ($("#tp-title").value + " " + $("#tp-artist").value).trim(), box = $("#tp-sug");
+  if (q.length < 2 || !(LIB.tracks.length || PL.sets.length || LS.lists.length)){ box.classList.remove("on"); return; }
+  const r = sugFind(q);
+  if (!r.length){ box.innerHTML = '<div class="hd">NOT IN YOUR LIBRARY · KEEP TYPING, IT SENDS AS TYPED</div>'; box.classList.add("on"); return; }
+  box.innerHTML = r.map((t, i) => {
+    const tags = [...t.src].map(c => SRC[c] && SRC[c][0] ? `<em class="${c === "s" ? "s" : ""}">${SRC[c][0]}</em>` : "").join("");
+    return `<div class="sg" data-i="${i}"><span class="m">${esc(t.title)}<small>${esc(t.artist)}</small></span>${tags}${t.stars ? `<em>${t.stars}★</em>` : ""}</div>`;
+  }).join("");
+  box._r = r; box.classList.add("on");
+}
+function sugPick(t){
+  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; $("#tp-sug").classList.remove("on");
+  document.activeElement && document.activeElement.blur && document.activeElement.blur();
+  buzz(15); tpKnow();
+}
+/* the track in the form: its stars and genre in your collection, if known */
+function tpKnow(){
+  const t = LIB.by.get(lnorm($("#tp-title").value) + "|" + lnorm($("#tp-artist").value)) ||
+    LIB.tracks.find(x => lnorm(x.title) === lnorm($("#tp-title").value) && (!$("#tp-artist").value || x.n.includes(lnorm($("#tp-artist").value))));
+  TP.had = t ? t.stars : 0;
+  if (!GP.touched){ GP.orig = t ? t.genre : ""; GP.items = gpParse(GP.orig); }
+  gpLine(); if (S.legend) renderTap();
+}
+
+/* ---- genre picker: Genre, then its descriptors, then + GENRE or DONE. Your own words, most used first. */
+const GP = { items: [], orig: "", touched: false, cur: -1, step: "g", az: "" };
+function gpParse(g){
+  const out = [];
+  for (const part of String(g || "").split(",")) for (const tok of part.split("/").map(x => x.trim()).filter(Boolean)){
+    if (/^[A-Z0-9]/.test(tok) || !out.length) out.push({ g: tok[0].toUpperCase() + tok.slice(1), d: [] });
+    else if (!out[out.length - 1].d.includes(tok.toLowerCase())) out[out.length - 1].d.push(tok.toLowerCase());
+  }
+  return out;
+}
+const gpStr = items => items.map(x => [x.g, ...x.d].join("/")).join(", ");
+function gpSpec(){ const s = gpStr(GP.items); return GP.touched && s !== gpStr(gpParse(GP.orig)) ? s : ""; }
+function gpVocab(){
+  if (LIB.genres.length) return LIB.genres;
+  const L = S.legend, seen = new Map();          // before the PC sent your words: the genre folder names
+  for (const c of (L && L.genre_clusters) || []) for (const x of gpParse(c.replace(/\//g, ","))) if (!seen.has(x.g.toLowerCase())) seen.set(x.g.toLowerCase(), { g: x.g, n: 1, f: 1, d: [], w: [] });
+  return [...seen.values()];
+}
+function gpLine(){
+  const e = $("#tp-gline"); if (!e) return;
+  const s = gpStr(GP.items);
+  e.textContent = s || "GENRE ▸ tap";
+  e.classList.toggle("empty", !s); e.classList.toggle("kept", !!s && !gpSpec());
+}
+function gpOpen(){ GP.cur = -1; GP.step = "g"; GP.az = ""; $("#gp-q").value = ""; $("#gp").classList.add("on"); gpRender(); }
+function gpClose(){ $("#gp").classList.remove("on"); gpLine(); if (S.legend) renderTap(); }
+const gpMatch = (name, q) => !q || lnorm(name).split(" ").some(w => w.startsWith(q)) || (q.length >= 3 && lnorm(name).includes(q));
+function gpRender(){
+  const V = gpVocab(), q = lnorm($("#gp-q").value), cur = GP.items[GP.cur];
+  $("#gp-built").innerHTML = GP.items.length ? GP.items.map((x, i) => `<span class="gb ${i === GP.cur ? "cur" : ""}" onclick="gpEdit(${i})">${esc([x.g, ...x.d].join("/"))}</span>`).join("")
+    : `<span class="muted">${GP.orig ? "was: " + esc(GP.orig) : "first genre = main one"}</span>`;
+  $("#gp-more").style.display = GP.step === "d" ? "" : "none";
+  let h = "";
+  if (GP.step === "g"){
+    $("#gp-step").textContent = GP.items.length ? "+ GENRE" : "GENRE";
+    const taken = new Set(GP.items.map(x => x.g.toLowerCase()));
+    let list;
+    if (GP.az) list = V.filter(x => lnorm(x.g)[0] === GP.az.toLowerCase()).sort((a, b) => a.g.localeCompare(b.g));
+    else if (q) list = V.filter(x => gpMatch(x.g, q));
+    else if (GP.items.length){                   // what you usually put next to what is already there
+      const sc = new Map();
+      for (const it of GP.items){ const v = V.find(x => x.g.toLowerCase() === it.g.toLowerCase()); for (const [g, n] of (v && v.w) || []) sc.set(g, (sc.get(g) || 0) + n); }
+      list = [...sc.keys()].sort((a, b) => sc.get(b) - sc.get(a)).map(g => V.find(x => x.g === g) || { g, n: 0, d: [], w: [] });
+      for (const v of V) if (list.length < 15 && !list.includes(v)) list.push(v);
+    } else list = V.slice().sort((a, b) => (b.f - a.f) || (b.n - a.n));
+    list = list.filter(x => !taken.has(x.g.toLowerCase())).slice(0, GP.az ? 60 : 15);
+    if (!GP.items.length && !q && !GP.az && LIB.combos.length)
+      h += `<h4>YOUR USUAL</h4><div class="gp-grid two">` + LIB.combos.slice(0, 4).map((c, i) => `<div class="gc combo" onclick="gpCombo(${i})">${esc(c[0])}</div>`).join("") + "</div><h4>GENRE</h4>";
+    h += `<div class="gp-grid">` + list.map(x => `<div class="gc${x.g.length > 8 ? " long" : ""}" onclick="gpPickG('${esc(x.g).replace(/'/g, "\\'")}')">${esc(x.g)}</div>`).join("");
+    const typed = $("#gp-q").value.trim();
+    if (typed && !V.some(x => lnorm(x.g) === q)) h += `<div class="gc new" onclick="gpPickG(null)">+ ${esc(typed[0].toUpperCase() + typed.slice(1))}<small>new</small></div>`;
+    h += "</div>";
+    if (!list.length && !typed) h += '<p class="muted">Nothing here yet.</p>';
+    const letters = [...new Set(V.map(x => lnorm(x.g)[0]).filter(Boolean))].sort();
+    $("#gp-az").innerHTML = letters.map(l => `<button class="${GP.az === l.toUpperCase() ? "on" : ""}" onclick="gpAZ('${l.toUpperCase()}')">${l.toUpperCase()}</button>`).join("");
+    $("#gp-az").style.display = "flex";
+  } else {
+    $("#gp-step").textContent = cur.g + " / …";
+    const v = V.find(x => x.g.toLowerCase() === cur.g.toLowerCase()), all = new Map();
+    for (const [d, n] of (v && v.d) || []) all.set(d, n * 100);
+    for (const g of V) for (const [d, n] of g.d || []) all.set(d, (all.get(d) || 0) + n / 100);
+    let list = [...all.keys()].sort((a, b) => all.get(b) - all.get(a));
+    list = (q ? list.filter(d => gpMatch(d, q)) : list).slice(0, 18);
+    for (const d of cur.d) if (!list.includes(d)) list.unshift(d);
+    h += `<div class="gp-tools"><button class="btn sm" onclick="gpFirst()">◀ MAKE MAIN</button><button class="btn sm" onclick="gpDrop()">✕ REMOVE ${esc(cur.g)}</button></div>`;
+    h += `<div class="gp-grid">` + list.map(d => `<div class="gc ${cur.d.includes(d) ? "on" : ""}${d.length > 8 ? " long" : ""}" onclick="gpPickD('${esc(d).replace(/'/g, "\\'")}')">${esc(d)}</div>`).join("");
+    const typed = $("#gp-q").value.trim().toLowerCase();
+    if (typed && !list.includes(typed)) h += `<div class="gc new" onclick="gpPickD(null)">+ ${esc(typed)}<small>new</small></div>`;
+    h += "</div>";
+    if (!list.length && !typed) h += '<p class="muted">No descriptors used with this genre yet: type one, or DONE / + GENRE.</p>';
+    $("#gp-az").style.display = "none";
+  }
+  $("#gp-body").innerHTML = h; $("#gp-body").scrollTop = 0;
+}
+function gpPickG(g){
+  if (g === null){ const t = $("#gp-q").value.trim(); g = t[0].toUpperCase() + t.slice(1); }
+  GP.touched = true; GP.items.push({ g, d: [] }); GP.cur = GP.items.length - 1; GP.step = "d"; GP.az = "";
+  $("#gp-q").value = ""; buzz(12); gpRender();
+}
+function gpPickD(d){
+  if (d === null){ d = $("#gp-q").value.trim().toLowerCase().replace(/[\/,]/g, " "); if (!d) return; }
+  const c = GP.items[GP.cur]; const i = c.d.indexOf(d); if (i < 0) c.d.push(d); else c.d.splice(i, 1);
+  GP.touched = true; $("#gp-q").value = ""; buzz(10); gpRender();
+}
+function gpCombo(i){ GP.items = gpParse(LIB.combos[i][0]); GP.touched = true; buzz(15); gpClose(); }
+function gpEdit(i){ GP.cur = i; GP.step = "d"; $("#gp-q").value = ""; gpRender(); }
+function gpFirst(){ const [x] = GP.items.splice(GP.cur, 1); GP.items.unshift(x); GP.cur = 0; GP.touched = true; gpRender(); }
+function gpDrop(){ GP.items.splice(GP.cur, 1); GP.touched = true; GP.cur = -1; GP.step = "g"; gpRender(); }
+function gpAZ(l){ GP.az = GP.az === l ? "" : l; $("#gp-q").value = ""; gpRender(); }
+function gpMore(){ GP.cur = -1; GP.step = "g"; GP.az = ""; $("#gp-q").value = ""; gpRender(); }
+function gpReset(){ Object.assign(GP, { items: [], orig: "", touched: false, cur: -1, step: "g", az: "" }); gpLine(); }
+$("#tp-gline").onclick = gpOpen;
+$("#gp-done").onclick = gpClose; $("#gp-more").onclick = gpMore;
+$("#gp").addEventListener("click", e => { if (e.target.id === "gp") gpClose(); });
+$("#gp-q").addEventListener("input", () => { GP.az = ""; gpRender(); });
+$("#gp-q").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const f = $("#gp-body .gc:not(.combo)"); if (f) f.click(); } });
+$("#gp-qx").onclick = () => { $("#gp-q").value = ""; gpRender(); };
+for (const k of ["#tp-title", "#tp-artist"]){
+  $(k).addEventListener("input", () => { TP.had = 0; if (!GP.touched){ GP.items = []; GP.orig = ""; gpLine(); } sugShow(); });
+  $(k).addEventListener("focus", () => { SUGP = null; sugShow(); });
+  $(k).addEventListener("blur", () => setTimeout(() => { $("#tp-sug").classList.remove("on"); tpKnow(); }, 200));
+}
+$("#tp-sug").addEventListener("pointerdown", e => e.preventDefault());   // keeps the keyboard field focused until the tap lands
+$("#tp-sug").addEventListener("click", e => { const r = e.target.closest(".sg"); if (r) sugPick($("#tp-sug")._r[+r.dataset.i]); });
+$("#tp-tx").onclick = () => { $("#tp-title").value = ""; $("#tp-artist").value = ""; TP.had = 0; if (!GP.touched) gpReset(); $("#tp-title").focus(); };
 
 /* ------------------------------------------------------------ GitHub (private repo) */
 function gh(path, init = {}, accept){
@@ -457,7 +649,7 @@ async function render(){
 function renderLegend(){
   const L = S.legend;
   renderTap();
-  if (L){ $("#tp-genres").innerHTML = [...new Set((L.genre_clusters || []).flatMap(g => g.split(",").map(x => x.trim())))].map(g => `<option value="+${esc(g)}">`).join(""); }
+  gpLine();
   if (!L){ $("#legend").innerHTML = "<h2>LEGEND</h2><p>Connect in SETUP to load your legend from the private repo.</p>"; $("#b-legend").innerHTML = "";
     $("#t-legend").innerHTML = '<p class="muted" style="font-size:14px">Your legend shows up here once you\'re connected (SETUP).</p>'; return; }
   const groups = [["ENERGY", L.order.energy], ["VIBE", L.order.vibe], ["ELEMENTS", L.order.elem], ["ROLE", L.order.role]];
@@ -495,7 +687,7 @@ $("#clear-sent").onclick = clearSent;
 $("#s-save").onclick = saveSetup;
 $("#tp-send").onclick = tpSend; $("#tp-clear").onclick = tpClear;
 $("#tp-arc").onclick = () => { TP.join = "-"; renderTap(); }; $("#tp-both").onclick = () => { TP.join = "&"; renderTap(); };
-$("#tp-artists").innerHTML = (load("cb-artists") || []).map(a => `<option value="${esc(a)}">`).join("");
+{ const sn = load("cb-sent-names"); S.sentNames = sn && sn.day === new Date().toDateString() ? sn.n : []; }
 /* The grow app (tank-log) runs on the same site, so its saved key can be reused without copying it. */
 const growKey = (load("tanklog-cfg") || {}).token;
 if (growKey){ $("#s-grow").style.display = "block";
@@ -510,4 +702,6 @@ renderLegend();
 checkInterrupted().then(render).then(sendAll);
 if (S.cfg) loadLegend().catch(() => {});
 if (S.cfg) plLoadSets(); else plRenderSets();
+libLoad();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") libLoad(); });
 lsRender();

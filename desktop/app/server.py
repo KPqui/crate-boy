@@ -542,6 +542,140 @@ def send_tracklists(link):
     log("tracklists sent to phone", len(sets))
 
 
+# ---------------------------------------------------------------- phone lookup: your genre words + tracks to find fast
+STICKS_SEEN = DATA / "pocket_sticks.json"
+POCKET = {"t": 0}
+
+
+def genre_items(g):
+    """KP's genre field -> [[Genre, [descriptor, ...]], ...]. Genres are Capitalised and split by ",";
+    descriptors are lower case and hang on the genre before them with "/" (e.g. "Techno/hypnotic/deep, Dub")."""
+    out = []
+    for part in (g or "").split(","):
+        for tok in [x.strip() for x in part.split("/") if x.strip()]:
+            if tok[:1].isupper() or tok[:1].isdigit() or not out:
+                out.append([tok[:1].upper() + tok[1:], []])
+            elif tok.lower() not in out[-1][1]:
+                out[-1][1].append(tok.lower())
+    return out
+
+
+def genre_vocab(genre_fields):
+    """How often each genre, each descriptor per genre, which genres go together and the most used
+    whole fields, from every genre field in the collection. For the phone's genre picker."""
+    spell, gn, first, desc, pair, whole = {}, collections.Counter(), collections.Counter(), {}, {}, collections.Counter()
+    for g in genre_fields:
+        it = genre_items(g)
+        if not it:
+            continue
+        whole[g.strip()] += 1
+        names = []
+        for i, (name, ds) in enumerate(it):
+            k = name.lower()
+            spell.setdefault(k, collections.Counter())[name] += 1
+            gn[k] += 1
+            if i == 0:
+                first[k] += 1
+            dc = desc.setdefault(k, collections.Counter())
+            for d in ds:
+                dc[d] += 1
+            names.append(k)
+        for a in names:
+            for b in names:
+                if a != b:
+                    pair.setdefault(a, collections.Counter())[b] += 1
+    nice = {k: c.most_common(1)[0][0] for k, c in spell.items()}
+    genres = [{"g": nice[k], "n": n, "f": first[k],
+               "d": [[d, c] for d, c in desc[k].most_common(40)],
+               "w": [[nice[b], c] for b, c in pair.get(k, collections.Counter()).most_common(12)]}
+              for k, n in gn.most_common(400)]
+    return {"genres": genres, "combos": [[g, n] for g, n in whole.most_common(60) if n >= 2]}
+
+
+def remember_sticks():
+    """Tracks on every XDJ stick seen lately (unrated ones are what you rate while playing), kept after
+    the stick is unplugged so the phone knows them during a set."""
+    seen = E.load_json(STICKS_SEEN, {})
+    changed = False
+    for r in DV.roots():
+        try:
+            st = DV.stick(r) if r.exists() else None
+        except Exception:
+            st = None
+        if not st or "db" not in st:
+            continue
+        key = st.get("label") or st["root"]
+        tr = [[t.get("title", ""), t.get("artist", ""), t.get("stars") or 0, t.get("genre", "")]
+              for t in st["db"]["tracks"].values() if t.get("title")]
+        if seen.get(key, {}).get("tracks") != tr:
+            seen[key] = {"seen": dt.datetime.now().isoformat(timespec="minutes"), "tracks": tr}
+            changed = True
+    if changed:
+        E.save_json(STICKS_SEEN, seen)
+    return seen
+
+
+def pocket_lib():
+    """Compact lookup for the phone: genre vocabulary + every track you might name, with where it is from
+    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars and genre only."""
+    lib = library()
+    rows, at = [], {}
+
+    def add(title, artist, flag, stars=0, genre=""):
+        title, artist = (title or "").strip(), (artist or "").strip()
+        if not title:
+            return
+        k = E.norm(title) + "|" + E.norm(artist)
+        if k in at:
+            r = rows[at[k]]
+            if flag not in r[2]:
+                r[2] += flag
+            r[3] = r[3] or stars
+            r[4] = r[4] or genre
+            return
+        at[k] = len(rows)
+        rows.append([title, artist, flag, stars or 0, genre or ""])
+
+    for st in sorted(remember_sticks().values(), key=lambda x: x.get("seen", ""), reverse=True):
+        for t, a, stars, g in st.get("tracks", []):
+            add(t, a, "s" if not stars else "c", stars, g)
+    for x in ARR.get("data") or []:
+        for a, t in x.get("tracks") or []:
+            add(t, a or x.get("artist", ""), "i")
+    for a in WANTS_CACHE.get("data") or []:
+        for t in a.get("tracks") or []:
+            add(t.get("title"), t.get("artist"), "w")
+    fields = []
+    if lib is not None:
+        for t in lib.tracks:
+            g = t.get("Genre", "")
+            fields.append(g)
+            add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g)
+    gs = {}
+    for r in rows:
+        r[4] = gs.setdefault(r[4], len(gs)) if r[4] else -1
+    return {"v": 1, "made": dt.datetime.now().isoformat(timespec="minutes"), **genre_vocab(fields),
+            "gs": list(gs), "tracks": rows}
+
+
+def send_pocket_lib(link, force=False):
+    """pocket_lib.json.gz to the PRIVATE data repo, at most every 10 minutes and only when it changed."""
+    if not force and time.time() - POCKET["t"] < 600:
+        return
+    POCKET["t"] = time.time()
+    import gzip
+    import hashlib
+    d = pocket_lib()
+    h = hashlib.sha1(json.dumps({k: v for k, v in d.items() if k != "made"}, ensure_ascii=False).encode("utf-8")).hexdigest()
+    text = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+    mark = DATA / "pocket_lib_sent.txt"
+    if mark.exists() and mark.read_text() == h:
+        return
+    link.put_bytes("pocket_lib.json.gz", gzip.compress(text.encode("utf-8"), 9, mtime=0), "phone lookup from Crate Boy")
+    mark.write_text(h)
+    log("phone lookup sent", len(text) // 1024, "KB")
+
+
 def add_inbox(item):
     if item.get("text") and item.get("src") != "tap":
         record_wishes(item["text"], "phone" if item.get("src") == "phone" else "desk")
@@ -781,6 +915,12 @@ def link_round():
         n = G.pull_inbox(link, PHONE, phone_item, log)
         send_wishes(link)
         send_tracklists(link)
+        try:
+            send_pocket_lib(link)
+        except G.GitHubError:
+            raise
+        except Exception:
+            log("phone lookup failed", traceback.format_exc())
         LINK.update(state="ok", msg=("legend: " + how) if not sha else "connected",
                     last=time.strftime("%H:%M:%S"), pulled=LINK["pulled"] + n)
     except G.GitHubError as ex:

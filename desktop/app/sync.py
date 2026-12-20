@@ -77,8 +77,12 @@ class Link:
 
     def put_file(self, path, text, message):
         """Write (replace) a text file on the main branch."""
+        self.put_bytes(path, text.encode("utf-8"), message)
+
+    def put_bytes(self, path, data, message):
+        """Write (replace) a file on the main branch."""
         meta = self.call("GET", f"/contents/{path}", ok404=True)
-        body = {"message": message, "content": base64.b64encode(text.encode("utf-8")).decode()}
+        body = {"message": message, "content": base64.b64encode(data).decode()}
         if meta:
             body["sha"] = meta["sha"]
         self.call("PUT", f"/contents/{path}", body)
