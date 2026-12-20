@@ -747,8 +747,14 @@ function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
    <div id="fz-wave"></div>
    <p class="fz" style="margin:10px 0 0"><label><input type="checkbox" ${FZ.master?"checked":""} onchange="FZ.master=this.checked"> MASTER with your Ableton set chain</label><br>
    <label><input type="checkbox" ${FZ.trim?"checked":""} onchange="FZ.trim=this.checked"> TIDY START + END (cut the quiet bits, fade where it sounds better)</label></p>
-   <div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn dark" onclick="fzBring()" ${busy||!g.dest_ok?"disabled":""}>BRING IN ▶</button>
+   ${t.brought?`<div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn dark" onclick="fzRetrack()" ${busy?"disabled":""}>CHANGE TRACKLIST ▶</button>
+   <span class="muted fz">Puts the list picked above next to <b>${esc(t.brought.name)}</b> (old list kept as backup, no new MP3). Then run Pocket Track-ID on it again, with Shazam on, so it checks the list.</span></div>`:""}
+   <div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn ${t.brought?"":"dark"}" onclick="fzBring()" ${busy||!g.dest_ok?"disabled":""}>BRING IN ▶</button>
    <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Makes an MP3 320 in Track-ID's my sets with the tracklist next to it. The recording on the card and the stick are only read, never changed."}</span></div>`;fzWave()}
+async function fzRetrack(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
+  const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
+  try{const r=await api("/api/gear/retrack",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname});beep(SFX.keep);
+    toast(r.tracks?`✓ New tracklist (${r.tracks} tracks). Now run Pocket Track-ID on it again.`:"✓ Tracklist removed: Track-ID will find the tracks by listening.",7000);$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
 async function fzBring(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
   const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
   try{const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim,b2b:FZ.b2b?FZ.partner.trim():"",me:FZ.me||""});

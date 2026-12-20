@@ -1528,6 +1528,38 @@ def gear_preview(take_id):
     return {"ok": True}
 
 
+def gear_retrack(d):
+    """Swap the tracklist of a set that was already brought in (wrong history picked). The MP3 stays as it is;
+    the old list is kept next to it as .csv.old. Track-ID has to run again on the set afterwards."""
+    take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
+    done = E.load_json(SETS_IN, {})
+    rec = done.get(_take_key(take)) if take else None
+    if not rec or not Path(rec.get("mp3", "")).is_file():
+        return {"error": "That set isn't in Track-ID's folder (brought in sets only)."}
+    tracks = []
+    if d.get("root") and d.get("hid") not in (None, ""):
+        s = _stick(d["root"])
+        if not s:
+            return {"error": "That stick is not plugged in any more."}
+        tracks = DV.history_tracks(s, int(d["hid"]))
+    mp3 = Path(rec["mp3"])
+    csvf = mp3.with_suffix(".csv")
+    if csvf.exists():
+        k = 1
+        while mp3.with_name(f"{mp3.stem}.csv.old{k if k > 1 else ''}").exists():
+            k += 1
+        csvf.rename(mp3.with_name(f"{mp3.stem}.csv.old{k if k > 1 else ''}"))
+    if tracks:
+        csvf.write_text(DV.csv_text(tracks), encoding="utf-8-sig")
+    rec.update(history=f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "",
+               tracks=[{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path")}
+                       for t in tracks], retracked=time.strftime("%Y-%m-%d %H:%M"))
+    done[_take_key(take)] = rec
+    E.save_json(SETS_IN, done)
+    log("gear: new tracklist for", mp3.name, len(tracks), "tracks")
+    return {"ok": True, "name": mp3.stem, "tracks": len(tracks)}
+
+
 def gear_bring(d):
     """Recording from the card + tracklist from a stick -> Track-ID's IN\\my sets. The card and stick are only read."""
     if GEAR["busy"]:
@@ -2326,6 +2358,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(play_prefs())
             if u.path == "/api/gear/preview":
                 return self.send(gear_preview(d.get("take", "")))
+            if u.path == "/api/gear/retrack":
+                return self.send(gear_retrack(d))
             if u.path == "/api/gear/bring":
                 return self.send(gear_bring(d))
             if u.path == "/api/wants/tick":

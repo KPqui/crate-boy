@@ -89,13 +89,17 @@ def analyze(path, progress=None):
             raw = np.flatnonzero(db[max(0, i - int(3 / BLOCK)):i + int(3 / BLOCK)] >= loud - 15)
             start = (max(0, i - int(3 / BLOCK)) + (raw[0] if len(raw) else int(3 / BLOCK))) * BLOCK
             break
-    last = np.flatnonzero(on)
+    # the end: only cut what is really near silence (a soft outro or ambient ending stays in)
+    last = np.flatnonzero(mdb >= loud - 35)
     end = (last[-1] * BLOCK) if len(last) else secs
     # let the last track ring out until it is really quiet (max 20 s)
     j = int(end / BLOCK)
     while j < len(mdb) - 1 and mdb[j] > loud - 40 and (j * BLOCK - end) < 20:
         j += 1
     end = min(secs, j * BLOCK)
+    if start > 300:                     # a "start" this late is more likely a soft opening than noodling
+        snd = np.flatnonzero(mdb >= loud - 35)
+        start = snd[0] * BLOCK if len(snd) else 0.0
     cut_in = max(0.0, start - 1.0)
     lvl_at = lambda t: float(mdb[min(len(mdb) - 1, int(t / BLOCK))])
     fade_in = 2.0 if lvl_at(cut_in) > loud - 25 else 0.3
