@@ -45,12 +45,20 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.goto(`http://localhost:${WEB}/`); await page.evaluate(() => navigator.serviceWorker.ready); await sleep(800); await page.reload(); await sleep(800);
 
   // open many files, titles come out of the files
-  await tab("list"); await shot("1-list"); await page.setInputFiles("#fp-file", files);
+  await tab("tap"); await shot("0-tap"); await tab("list"); await shot("1-list"); await page.setInputFiles("#fp-file", files);
   await until("first track plays", async () => (await val("#tp-title")) === "Third Tune" && await page.evaluate(() => !document.querySelector("#fp-audio").paused));
   assert.equal(await val("#tp-artist"), "File Name Guy");
   assert.deepEqual(await page.evaluate(() => FP.tracks.map(t => [t.title, t.artist])), [["Third Tune", "File Name Guy"], ["Überfluß 東京", "Sample Artist"], ["Second <b>Tune</b>", "Another & Friend"], ["Old Tag", "Short"]]);
   assert.deepEqual(await page.evaluate(() => { const u = [0x54, 0x49, 0x54, 0x32, 0, 0, 0, 5, 0, 0, 1, 0xff, 0, 0xfe, 0x41, 0]; return [id3(new Uint8Array(u), 3, 0x80).title, id3(new Uint8Array([0x54, 0x54, 0x32, 0, 0, 3, 0, 0x48, 0x69]), 2, 0).title]; }), ["A", "Hi"]);
+  // quick genre row: no pop-up, your top genres, then details and what goes with it, and one step back
+  await page.evaluate(() => { libUse({ genres: [{ g: "Dub", n: 9, f: 9, d: [["deep'n'slow", 5], ["warm", 3]], w: [["House", 4]] }, { g: "House", n: 3, f: 3, d: [], w: [] }], combos: [], gs: [], tracks: [] }); });
+  assert.ok(!await page.evaluate(() => document.querySelector("#gp").classList.contains("on")), "no pop-up on a new track");
+  const gq = t => page.click(`#tp-gq button:text-is("${t}")`), spec = () => page.evaluate(() => gpSpec());
+  await gq("Dub"); await gq("/deep'n'slow"); await gq("+ House"); assert.equal(await spec(), "Dub/deep'n'slow, House"); await gq("↶"); assert.equal(await spec(), "Dub/deep'n'slow");
   await shot("2-player"); assert.ok(await page.evaluate(() => document.querySelector("#tp-send").getBoundingClientRect().bottom <= document.querySelector("main").getBoundingClientRect().bottom), "SEND must be in reach");
+  assert.ok(await page.evaluate(() => document.querySelector("#tp-stars").getBoundingClientRect().bottom <= document.querySelector("#tp-send").getBoundingClientRect().top), "stars sit right above SEND");
+  const over = await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight - m.clientHeight; }); assert.ok(over <= 0, "rating while playing must fit one screen, too tall by " + over);
+  await page.click("#tp-gline"); await page.click("#gp-done"); await page.click("#tp-clear"); assert.equal(await val("#tp-title"), "Third Tune");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page is wider than the phone");
 
   // pause, seek, skip, back
@@ -87,7 +95,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
 
   // a wrong key is said in words, and stays on screen
   await page.evaluate(async () => { window._gh = gh; gh = async () => new Response("", { status: 401 }); S.inboxOk = false; await putItem({ id: "20300101120000zzzz", kind: "tap", recordedAt: "2030-01-01T12:00:00Z", status: "new", tap: { title: "X" } }); await sendAll(); });
-  assert.match(await txt("#q-sum"), /key is wrong or expired/); await shot("6-wrong-key");
+  await until("wrong key is named", async () => { await page.evaluate(() => sendAll()); return /key is wrong or expired/.test(await txt("#q-sum")); }); await shot("6-wrong-key");
   assert.deepEqual(outside, [], "the page may only talk to GitHub"); assert.deepEqual(errors, []);
 
   // the PC window

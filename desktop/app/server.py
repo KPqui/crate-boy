@@ -2444,13 +2444,57 @@ def _analysed(name):
     return bool(o) and (o / "my sets" / f"{name}_trackid" / "tracklist.csv").is_file()
 
 
+def _tid_rows(name):
+    o = trackid_out()
+    tl = (o / "my sets" / f"{name}_trackid" / "tracklist.csv") if o else None
+    if not tl or not tl.is_file():
+        return None
+    try:
+        with open(tl, encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+    except (OSError, csv.Error):
+        return []
+
+
+def _tid_times_off(rows, listed):
+    """Track-ID's starts disagree with the minutes Crate Boy heard (more than 20 s for over 30 % of the tracks)."""
+    by = {E.norm(t.get("title")): t["heard_at"] for t in listed if t.get("heard_at") is not None}
+    off = [abs(_hms_s(r.get("start")) - by[E.norm(r.get("title"))]) for r in rows or []
+           if E.norm(r.get("title")) in by and _hms_s(r.get("start")) is not None]
+    return bool(off) and sum(1 for o in off if o > 20) > 0.3 * len(off)
+
+
+TID_REDONE = DATA / "trackid_redone.json"      # {set name: Track-ID version that ran on it again}
+
+
 def _go_pending_trackid():
-    """Sets Crate Boy brought in that Track-ID has not analysed yet (still in my sets, no tracklist in OUT)."""
-    out = []
+    """Sets Crate Boy brought in that Track-ID has not analysed yet (still in my sets, no tracklist in OUT), plus
+    analysed ones whose Track-ID result is older than their list or ignored the heard minutes (made by an older
+    Track-ID): those run again (force), once per Track-ID version."""
+    out, seen = [], set()
+    v, redone = so808_version(), E.load_json(TID_REDONE, {})
+    try:
+        current = tuple(int(x) for x in v.split(".")[:3]) >= SO808_NEED
+    except ValueError:
+        current = False
     for rec in E.load_json(SETS_IN, {}).values():
         mp3 = Path(rec.get("mp3", ""))
-        if rec.get("name") and not _analysed(rec["name"]) and mp3.is_file() and mp3.parent == myset_dir():
-            out.append({"name": rec["name"], "mp3": str(mp3), "list": mp3.with_suffix(".csv").is_file()})
+        if not rec.get("name") or rec["name"] in seen or not mp3.is_file() or mp3.parent != myset_dir():
+            continue
+        seen.add(rec["name"])
+        lst = mp3.with_suffix(".csv")
+        if not _analysed(rec["name"]):
+            out.append({"name": rec["name"], "mp3": str(mp3), "list": lst.is_file()})
+            continue
+        if not current or redone.get(rec["name"]) == v:
+            continue
+        tl = trackid_out() / "my sets" / f"{rec['name']}_trackid" / "tracklist.csv"
+        try:
+            stale = lst.is_file() and lst.stat().st_mtime > tl.stat().st_mtime + 30
+        except OSError:
+            stale = False
+        if stale or _tid_times_off(_tid_rows(rec["name"]), rec.get("tracks") or []):
+            out.append({"name": rec["name"], "mp3": str(mp3), "list": lst.is_file(), "force": True, "again": True})
     return out
 
 
@@ -2661,10 +2705,11 @@ def go_start(d):
     GO.update(running=True, items=[], started=time.strftime("%H:%M"), finished="")
     items = [(_go_item(kind="set", fix=n["kind"] == "fix", listen=n["kind"] == "listen", was=n["was"], name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
     gone = {w for n in todo for w in n["was"]}       # sets a FIX replaces get Track-ID as the new set
-    tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"]) for p in plan["trackid"] if p["name"] not in gone]
+    tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"], force=p.get("force", False))
+                 for p in plan["trackid"] if p["name"] not in gone]
     q = __import__("queue").Queue()
     for it in tid_items:
-        q.put((it, it["mp3"], it["list"], False))
+        q.put((it, it["mp3"], it["list"], it["force"]))
 
     def tid_worker():
         while True:
@@ -2675,6 +2720,8 @@ def go_start(d):
             it.update(state="trackid", msg="starting Track-ID" + ("" if has_list else " (with Shazam: no stick list)"))
             try:
                 err = run_trackid(mp3, it, no_shazam=has_list, force=force and _analysed(Path(mp3).stem))
+                if not err and it.get("force"):      # once per Track-ID version, so a set that still differs is not redone forever
+                    E.save_json(TID_REDONE, {**E.load_json(TID_REDONE, {}), it["name"]: so808_version()})
             except Exception as ex:
                 log("go: track-id error", traceback.format_exc())
                 err = str(ex)
@@ -2767,13 +2814,14 @@ def set_health():
         old_tid = tuple(int(x) for x in v.split(".")[:3]) < SO808_NEED
     except ValueError:
         old_tid = False
+    waiting = {x["name"] for x in _go_pending_trackid()}
     sets, seen = [], set()
     for k, rec in E.load_json(SETS_IN, {}).items():
         mp3 = Path(rec.get("mp3", ""))
         if str(mp3) in seen or not mp3.is_file():
             continue
         seen.add(str(mp3))
-        name, bad, warn = mp3.stem, [], []
+        name, bad, warn = rec.get("name") or mp3.stem, [], []
         keys = [kk for kk, r in E.load_json(SETS_IN, {}).items() if r.get("mp3") == str(mp3)]
         pin = next((pins[kk] for kk in keys if kk in pins), None)
         hours = max(0.1, (mp3.stat().st_size * 8 / 320000) / 3600)        # MP3 320: length from size
@@ -2798,27 +2846,18 @@ def set_health():
         heard = [t.get("heard_at") for t in listed if t.get("heard_at") is not None]
         if any(b < a - 1 for a, b in zip(heard, heard[1:])):
             bad.append("heard minutes are out of order")
-        tl = (out_dir / "my sets" / f"{name}_trackid" / "tracklist.csv") if out_dir else None
+        rows = _tid_rows(name)
         ids = None
-        if tl and tl.is_file():
-            try:
-                with open(tl, encoding="utf-8-sig", newline="") as f:
-                    rows = list(csv.DictReader(f))
-            except (OSError, csv.Error):
-                rows = []
+        if rows is not None:
             ids = sum(1 for r in rows if (r.get("artist") or "").strip() not in ("", "ID"))
             if rows and not ids:
                 bad.append("Track-ID named no track at all (all ID - ID)")
             elif listed and ids < 0.5 * len(listed):
                 warn.append(f"Track-ID named only {ids} of {len(listed)} listed tracks")
-            if heard:
-                by = {E.norm(t.get("title")): t["heard_at"] for t in listed if t.get("heard_at") is not None}
-                off = [abs(_hms_s(r.get("start")) - by[E.norm(r.get("title"))]) for r in rows
-                       if E.norm(r.get("title")) in by and _hms_s(r.get("start")) is not None]
-                if off and sum(1 for o in off if o > 20) > 0.3 * len(off):
-                    warn.append("Track-ID's times differ from the heard minutes" +
-                                (f" (Pocket Track-ID is {v}: restart it to update)" if old_tid else ""))
-        elif name in {x["name"] for x in _go_pending_trackid()}:
+            if heard and _tid_times_off(rows, listed):
+                warn.append("Track-ID's times differ from the heard minutes" +
+                            (f" (Pocket Track-ID is {v}: restart it to update)" if old_tid else " (GO runs Track-ID on it again)" if name in waiting else ""))
+        elif name in waiting:
             warn.append("Track-ID has not run yet")
         sets.append({"name": name, "ok": not bad and not warn, "bad": bad, "warn": warn, "tracks": len(listed),
                      "heard": len(heard), "named": ids})
@@ -3101,11 +3140,15 @@ def lights_launch():
         return
     if time.time() - LIGHTS["at"] < 6 or time.time() - LIGHTS["launched"] < 60:
         return
-    home = BASE.parent.parent / "StroboCop"
-    bat = next((home / n for n in ("StroboCop-follow.bat", "StroboCop.bat") if (home / n).is_file()), None)
-    if not bat:
-        return
+    top = BASE.parent.parent / "StroboCop"
+    # StroboCop's folder, or the folder inside it (a GitHub zip unpacks to StroboCop\strobocop-main)
+    homes = [top] + sorted((d for d in top.iterdir() if d.is_dir()), key=lambda d: -d.stat().st_mtime) if top.is_dir() else []
+    bat = next((h / n for h in homes for n in ("StroboCop-follow.bat", "StroboCop.bat") if (h / n).is_file()), None)
     LIGHTS["launched"] = time.time()
+    if not bat:
+        log("play: StroboCop not found in", top, "(looked for StroboCop-follow.bat / StroboCop.bat, also one folder down)")
+        return
+    home = bat.parent
     try:
         subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(home), creationflags=0x08000000)   # no console window
         log("play: started StroboCop", bat.name)

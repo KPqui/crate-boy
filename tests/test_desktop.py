@@ -5,7 +5,9 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 from urllib.parse import quote
@@ -187,6 +189,75 @@ class NewestRating(unittest.TestCase):
         with self.assertRaises(S.E.DamagedFile):
             S.export([])
         self.assertEqual(S.unburned_count(), 1)
+
+
+class TrackIdAgain(unittest.TestCase):
+    def setUp(self):
+        self.root = TMP / "tid"
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.mine = self.root / "IN" / "my sets"
+        self.res = self.root / "OUT" / "my sets" / "Night_trackid"
+        self.mine.mkdir(parents=True)
+        self.res.mkdir(parents=True)
+        (self.mine / "Night.mp3").write_bytes(b"x")
+        (self.res / "tracklist.csv").write_text("start,artist,title\n0:00:00,A,One\n0:09:00,B,Two\n")
+        S.TID_REDONE.unlink(missing_ok=True)
+        for k, v in (("trackid_out", lambda: self.root / "OUT"), ("myset_dir", lambda: self.mine), ("so808_version", lambda: self.v)):
+            p = unittest.mock.patch.object(S, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(S.SETS_IN.unlink, missing_ok=True)
+        self.v = "2.3.4"
+
+    def pending(self, second):
+        S.E.save_json(S.SETS_IN, {"k": {"name": "Night", "mp3": str(self.mine / "Night.mp3"),
+                                        "tracks": [{"title": "One", "heard_at": 0}, {"title": "Two", "heard_at": second}]}})
+        return [(p["name"], p.get("force", False)) for p in S._go_pending_trackid()]
+
+    def test_only_a_result_that_is_out_of_date_runs_again(self):
+        self.assertEqual(self.pending(545), [])
+        self.assertEqual(self.pending(300), [("Night", True)])
+        self.v = "2.3.3"                         # an old Track-ID would make the same mistake again
+        self.assertEqual(self.pending(300), [])
+
+    def test_a_newer_list_runs_again_and_a_missing_result_runs_normally(self):
+        lst = self.mine / "Night.csv"
+        lst.write_text("x")
+        os.utime(lst, (2e9 * 2, 2e9 * 2))
+        self.assertEqual(self.pending(545), [("Night", True)])
+        (self.res / "tracklist.csv").unlink()
+        self.assertEqual(self.pending(545), [("Night", False)])
+
+    def test_once_per_version_and_only_when_it_worked(self):
+        self.pending(300)
+        plan = {"new": [], "trackid": S._go_pending_trackid(), "chips": {}}
+        for err, left in (("no luck", 1), ("", 0)):
+            with unittest.mock.patch.object(S, "go_plan", lambda *a: plan), unittest.mock.patch.object(S, "run_trackid", lambda *a, **k: self.assertTrue(k["force"]) or err):
+                S.go_start({"takes": []})
+                for _ in range(100):
+                    if not S.GO["running"]:
+                        break
+                    time.sleep(0.05)
+            self.assertFalse(S.GO["running"])
+            self.assertEqual(len(S._go_pending_trackid()), left)
+        self.assertNotIn("runs Track-ID on it again", json.dumps(S.set_health()))
+
+
+class Lights(unittest.TestCase):
+    def test_strobocop_is_found_in_its_folder_or_one_further_down(self):
+        top = TMP / "StroboCop"
+        with unittest.mock.patch.object(S, "BASE", TMP / "a" / "b"), unittest.mock.patch.object(S.sys, "platform", "win32"), \
+                unittest.mock.patch.object(S.subprocess, "Popen") as run:
+            def start():
+                S.LIGHTS.update(at=0, launched=0)
+                S.lights_launch()
+                return run.call_args and Path(run.call_args[1]["cwd"]).name
+            self.assertIsNone(start())
+            (top / "strobocop-main").mkdir(parents=True)
+            (top / "strobocop-main" / "StroboCop.bat").write_text("")
+            self.assertEqual(start(), "strobocop-main")
+            (top / "StroboCop.bat").write_text("")
+            self.assertEqual(start(), "StroboCop")
 
 
 class Backup(unittest.TestCase):
