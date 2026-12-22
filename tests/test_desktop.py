@@ -17,6 +17,7 @@ TMP = Path(tempfile.mkdtemp(prefix="crateboy-test-"))
 shutil.copytree(HERE.parent / "desktop" / "app", TMP / "cb" / "app", ignore=shutil.ignore_patterns(".venv", "__pycache__"))
 sys.path[:0] = [str(HERE), str(TMP / "cb" / "app")]
 import fake_github  # noqa: E402
+import fake_rekordbox  # noqa: E402
 
 REPO = fake_github.Repo()
 GH = fake_github.serve(REPO)
@@ -140,7 +141,7 @@ class NewestRating(unittest.TestCase):
         for f in [*S.SESS.glob("*.json"), S.DATA / "pending.json", S.DATA / "history.csv", *S.IN.glob("*.xml")]:
             f.unlink(missing_ok=True)
         (S.IN / "c.xml").write_text('<DJ_PLAYLISTS Version="1.0.0"><COLLECTION><TRACK TrackID="1" Name="A" Artist="B" Rating="0" Comments="old" Genre="Dub"/></COLLECTION></DJ_PLAYLISTS>')
-        S.library(reload=True)
+        S.library()
 
     def session(self, sid, created, *cards):
         S.E.save_json(S.SESS / f"{sid}.json", {"id": sid, "name": sid, "created": created, "source": "x", "cards": [
@@ -188,7 +189,7 @@ class NewestRating(unittest.TestCase):
         self.assertEqual(len(S.list_sessions()), 1)
         with self.assertRaises(S.E.DamagedFile):
             S.export([])
-        self.assertEqual(S.unburned_count(), 1)
+        self.assertEqual(S.unburned_count(S.library()), 1)
 
 
 class TwoWay(unittest.TestCase):
@@ -307,7 +308,7 @@ class TwoWay(unittest.TestCase):
         S.E.save_json(S.FIXES, [{"trackid": "Fix0", "comment": "A-L"}])
         S.rb_burn()
         self.assertEqual(S.E.Library(S.RB_FIXED).by_id["Fix0"].get("Comments"), "A-L")
-        self.assertEqual((S.rb_ready()["fixes"], S.unburned_count()), (1, 0))
+        self.assertEqual((S.rb_ready()["fixes"], S.unburned_count(S.library())), (1, 0))
         S.rb_mark({"reset": True})
         self.assertEqual(len(S.E.load_json(S.FIXES, [])), 1)
 
@@ -316,6 +317,104 @@ class TwoWay(unittest.TestCase):
         S.E.save_json(S.RB_FLOW, {"burned_at": time.time() - 5, "n": 1, "ratings": {"Fix0": 2}})
         self.rate("One", 3)
         self.assertFalse(S.rb_state()["can_burn"])
+
+
+class ReadRekordbox(TwoWay):
+    """The same two-way tests, and more, with the collection read directly instead of from exports."""
+    ROWS = [["1", "One", "Nobody", None, "Dub", "", 0, 12800, "Fm", "/m/One.mp3", "2030-01-01", 300],
+            ["2", "Two", "Nobody", None, "Dub", "", 0, 0, None, "/m/Two.mp3", "2030-01-01", 300]]
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(S.STATE.update, live=None)
+        self.addCleanup(S.RB.update, state="off", sig=None, at=0.0)
+        S.STATE["live"] = None
+
+    def read(self, *more, **changes):
+        rows = [[changes.get(f"{r[1]}_{k}", v) for k, v in zip(S.RR.FIELDS, r)] for r in [*self.ROWS, *more]]
+        S.STATE["live"] = S.LiveLibrary(rows, S.xml_library())
+        S.RB.update(state="ok", at=time.time())
+        S.auto_sort()
+
+    def located(self, *names, age=0):
+        rows = "".join(f'<TRACK TrackID="{k}0" Name="{k}" Artist="Nobody" Rating="0" Comments="" Genre="Dub" Location="file://localhost/m/{k}.mp3"><POSITION_MARK Name="cue"/></TRACK>' for k in names)
+        f = S.IN / "c.xml"
+        f.write_text(f'<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>{rows}</COLLECTION></DJ_PLAYLISTS>')
+        os.utime(f, (time.time() - age,) * 2)
+        S.library()
+        S.auto_sort()
+
+    def test_numbers_of_the_export_are_kept_and_the_import_file_keeps_its_cues(self):
+        self.located("One", age=100)
+        self.read()
+        self.assertEqual([t.get("TrackID") for t in S.library().tracks], ["One0", "rb2"])
+        self.assertEqual(S.library().info(S.library().tracks[0])["bpm"], "128.00")
+        self.rate("One", 3)
+        self.rate("Two", 5)
+        st = S.rb_state()
+        self.assertEqual((st["todo"], st["newer"], st["can_burn"]), (2, 1, True))
+        S.rb_burn()
+        self.assertEqual(self.infile(), {"One0": 3})
+        self.assertIn("POSITION_MARK", S.RB_FIXED.read_text())
+        self.assertFalse(S.rb_state()["can_burn"])             # and is not made again and again for the newer one
+        f = S.E.load_json(S.RB_FLOW, {})
+        S.E.save_json(S.RB_FLOW, dict(f, burned_at=time.time() - 50))
+        self.located("One", "Two")                             # exported once more: now both
+        S.rb_burn()
+        self.assertEqual(self.infile(), {"One0": 3, "Two0": 5})
+
+    def test_import_is_seen_without_another_export(self):
+        self.located("One", "Two", age=10)
+        self.read()
+        self.rate("One", 3)
+        S.rb_burn()
+        self.assertFalse(S.rb_state()["imported"])
+        self.read(One_Rating=3)
+        st = S.rb_state()
+        self.assertEqual((st["imported"], st["done"], st["verified"]), (True, True, {"ok": 1, "of": 1}))
+        self.read(One_Rating=1)                                # changed in Rekordbox later: still done
+        self.assertTrue(S.rb_state()["done"])
+
+    def test_a_match_survives_when_rekordbox_cannot_be_read(self):
+        self.located("One", age=10)
+        self.read()
+        self.rate("Two", 5)
+        S.STATE["live"] = None
+        S.SORTED["sig"] = None
+        S.auto_sort()
+        self.assertEqual(self.cards()["Two"], "keep")
+        self.assertEqual(S.rb_ready()["ready_n"], 1)
+
+    def test_tidied_comment_of_a_newer_track_waits(self):
+        self.located("One", age=10)
+        self.read()
+        S.E.save_json(S.FIXES, [{"trackid": "One0", "comment": "A"}, {"trackid": "rb2", "comment": "B"}])
+        S.rb_burn()
+        self.assertEqual([x["trackid"] for x in S.E.load_json(S.FIXES, [])], ["rb2"])
+
+    def test_real_encrypted_database_is_read_from_a_copy_while_it_is_in_use(self):
+        try:
+            import pyrekordbox  # noqa: F401
+        except ImportError:
+            self.skipTest("pyrekordbox is not installed")
+        db = TMP / "rb" / "master.db"
+        shutil.rmtree(db.parent, ignore_errors=True)
+        db.parent.mkdir()
+        c = fake_rekordbox.write(db, [["1", "One", "Nobody", "hé", 4, "C:/My Music/One.mp3"], ["2", "Deleted", "Nobody", "", -1, "C:/x.mp3"]])
+        self.assertGreater((db.parent / "master.db-wal").stat().st_size, 0)
+        before = {p.name: p.read_bytes() for p in db.parent.iterdir()}
+        st = S.settings()
+        S.E.save_json(S.DATA / "settings.json", {**st, "rb_direct": True})
+        with unittest.mock.patch.dict(os.environ, {"CRATEBOY_RB_DB": str(db)}):
+            S.rb_read()
+        t = S.library().tracks
+        self.assertEqual([(x.get("Name"), x.get("Artist"), S.E.xml_to_stars(x.get("Rating")), x.get("Comments")) for x in t], [("One", "Nobody", 4, "hé")])
+        self.assertEqual(str(S.track_file(t[0])), "C:/My Music/One.mp3")
+        self.assertEqual(before, {p.name: p.read_bytes() for p in db.parent.iterdir()})
+        c.close()
+        db.write_bytes(b"not a database" * 500)
+        with unittest.mock.patch.dict(os.environ, {"CRATEBOY_RB_DB": str(db)}), self.assertRaises(RuntimeError):
+            S.rb_read()
 
 
 class TrackIdAgain(unittest.TestCase):
@@ -403,7 +502,7 @@ class Doubles(unittest.TestCase):
         (S.IN / "c.xml").write_text('<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>' + "".join(
             f'<TRACK TrackID="{n}" Name="{n}" Artist="Nobody" TotalTime="301" Location="file://localhost{quote(str(root / "mp3" / "Dub" / "Exported" / f"01 - {n}.mp3"))}"/>'
             for n in ("One", "Two")) + "</COLLECTION></DJ_PLAYLISTS>")
-        S.library(reload=True)
+        S.library()
         S.E.save_json(S.DATA / "settings.json", {"intake": {k: str(root / k) for k in ("drop", "flac", "mp3")}})
         with unittest.mock.patch.object(S.I, "read_tags", tag):
             self.assertTrue(S.intake_state()["dupcheck"]["busy"] or S.DUP["idx"])

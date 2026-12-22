@@ -11,12 +11,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 import urllib.parse
 import uuid
 import webbrowser
+import xml.etree.ElementTree as ET
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,6 +43,7 @@ import engine as E  # noqa: E402
 import intake as I  # noqa: E402
 import trackid as T  # noqa: E402
 import sync as G  # noqa: E402
+import rbread as RR  # noqa: E402
 import devices as DV  # noqa: E402
 import mastering as MS
 import quality as Q  # noqa: E402
@@ -102,7 +105,7 @@ MODELS = {"accurate": "large-v3", "fast": "small", "turbo": "large-v3-turbo"}
 LEVELS = ["CRATE ROOKIE", "DIGGER", "SELECTOR", "CRATE KEEPER", "SELECTA", "RECORD SAGE", "CRATE WIZARD"]
 
 LOCK = threading.RLock()
-STATE = {"lib": None, "lib_error": "", "health": None, "job": {"state": "idle"}, "ping": time.time()}
+STATE = {"lib": None, "lib_error": "", "live": None, "job": {"state": "idle"}, "ping": time.time()}
 
 
 def log(*a):
@@ -110,20 +113,145 @@ def log(*a):
 
 
 # ---------------------------------------------------------------- library
-def library(reload=False):
+def library():
+    """The collection as Crate Boy knows it: read from Rekordbox directly if that is on and works, else the newest export."""
+    with LOCK:
+        x, live = xml_library(), STATE["live"]
+        if live is None:
+            return x
+        if live.xml is not x:                       # a new export knows more tracks by their number
+            live = STATE["live"] = LiveLibrary(live.rows, x)
+        return live
+
+
+def path_key(p):
+    return str(p).replace("\\", "/").rstrip("/").lower()
+
+
+class LiveLibrary(E.Library):
+    """Rekordbox's own track list in the same form as an export. A track keeps the number it has in the export (found by
+    its file), so ratings, sessions and the import file all mean the same track."""
+    def __init__(self, rows, xml):
+        self.rows, self.xml = rows, xml
+        self.path, self.mtime = Path("Rekordbox"), time.time()
+        nums = {path_key(track_file(t)): t.get("TrackID") for t in (xml.tracks if xml else [])}
+        self.tracks, self.alias, self.known = [], {}, 0       # alias: number before the export knew it -> number now
+        for r in rows:
+            d = dict(zip(RR.FIELDS, r))
+            own, num = "rb" + str(d["id"]), nums.get(path_key(d["path"]))
+            if num:
+                self.alias[own] = num
+                self.known += 1
+            p = str(d["path"]).replace("\\", "/")
+            t = ET.Element("TRACK", {k: str(d[k] if d[k] is not None else "") for k in
+                                     ("Name", "Artist", "Album", "Genre", "Comments", "Tonality", "DateAdded", "TotalTime")})
+            t.set("TrackID", num or own)
+            t.set("Rating", str(51 * int(d["Rating"] or 0)))
+            t.set("AverageBpm", f"{(d['AverageBpm'] or 0) / 100:.2f}")
+            t.set("Location", "file://localhost" + ("" if p.startswith("/") else "/") + urllib.parse.quote(p, safe="/:"))
+            self.tracks.append(t)
+        self.by_id = {t.get("TrackID"): t for t in self.tracks}
+        self._norm = [(E.norm(t.get("Name")), E.norm(t.get("Artist")), t) for t in self.tracks]
+        self.h = self.health()
+
+
+# ---------------------------------------------------------------- reading Rekordbox directly (a copy, never the original)
+RB = {"state": "off", "msg": "", "at": 0.0, "seen": 0.0, "sig": None, "now": False}      # at: last read, seen: last look
+
+
+def rb_direct(on):
+    st = settings()
+    st["rb_direct"] = bool(on)
+    E.save_json(DATA / "settings.json", st)
+    RB.update(state="starting" if on else "off", msg="", sig=None, now=bool(on), at=0.0)
+    if not on:
+        STATE["live"] = None
+
+
+def console_python():
+    py = Path(sys.executable)
+    return str(py.with_name("python.exe") if py.name.lower() == "pythonw.exe" and py.with_name("python.exe").exists() else py)
+
+
+def rb_read():
+    """One look at Rekordbox. Changes the collection only if something in it is different."""
+    db = rb_master_db()
+    if db is None:
+        raise RuntimeError("no Rekordbox 6 or 7 database found on this PC")
+    flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    sig = RR.signature(db)
+    for attempt in (1, 2):
+        with tempfile.TemporaryDirectory(prefix="crateboy-") as tmp:
+            out = Path(tmp) / "tracks.json"
+            subprocess.run([console_python(), str(APP / "rbread.py"), str(db), str(out)], capture_output=True, timeout=180, **flags)
+            res = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {"error": "the reader stopped unexpectedly"}
+        if not res.get("install") or attempt == 2:
+            break
+        if sys.version_info < (3, 11):
+            raise RuntimeError("this needs Python 3.11 or newer")
+        RB.update(state="installing", msg="")
+        r = subprocess.run([console_python(), "-m", "pip", "install", RR.PACKAGE], capture_output=True, text=True, timeout=600, **flags)
+        log("rekordbox reader install", r.returncode, r.stdout[-300:], r.stderr[-300:])
+        if r.returncode:
+            raise RuntimeError("the reader could not be installed: " + (r.stderr.strip().splitlines() or ["?"])[-1][:200])
+    if res.get("error"):
+        raise RuntimeError(res["error"])
+    rows, x = res["rows"], xml_library()
+    if not rows:
+        raise RuntimeError("Rekordbox's collection is empty")
+    old = STATE["live"]
+    if old is None or old.rows != rows:
+        new = LiveLibrary(rows, x)
+        if x and len(x.tracks) >= 20 and new.known < 0.3 * min(len(x.tracks), len(rows)):
+            raise RuntimeError("Rekordbox holds another collection than your last export. Export once from Rekordbox into IN")
+        with LOCK:
+            if settings().get("rb_direct"):             # not switched off meanwhile
+                STATE["live"] = new
+        log("rekordbox read directly:", len(rows), "tracks")
+    RB.update(state="ok", msg="", sig=sig, at=time.time())
+
+
+def rb_loop():
+    """Looks when Rekordbox wrote something, at most once a minute. If it fails, the last export is used instead."""
+    tried = 0.0
+    while True:
+        try:
+            if settings().get("rb_direct"):
+                db, now = rb_master_db(), RB["now"]
+                if now or time.time() - tried > (60 if RB["state"] == "ok" else 300) and (RB["state"] != "ok" or RR.signature(db) != RB["sig"]):
+                    tried, RB["now"] = time.time(), False
+                    rb_read()
+                if RB["state"] == "ok":
+                    RB["seen"] = time.time()
+        except Exception as ex:
+            log("reading rekordbox failed", ex)
+            RB.update(state="error", msg=str(ex) or type(ex).__name__)
+            STATE["live"] = None
+        time.sleep(2)
+
+
+def rb_info():
+    L = STATE["live"]
+    return {"state": RB["state"], "msg": RB["msg"], "n": len(L.tracks) if L else 0,
+            "at": dt.datetime.fromtimestamp(RB["seen"] or RB["at"]).isoformat(timespec="seconds") if RB["at"] else ""}
+
+
+def xml_library():
+    """The newest collection export in IN. The import file is always made from this one: only an export has the cues."""
     with LOCK:
         p = E.find_library(IN)
         lib = STATE["lib"]
         if p is None:
-            STATE.update(lib=None, health=None, lib_error="")
+            STATE.update(lib=None, lib_error="")
             return None
-        if lib is None or reload or lib.path != p or lib.mtime != p.stat().st_mtime:
+        if lib is None or lib.path != p or lib.mtime != p.stat().st_mtime:
             try:
                 lib = E.Library(p)
-                STATE.update(lib=lib, health=lib.health(), lib_error="")
+                lib.h = lib.health()
+                STATE.update(lib=lib, lib_error="")
                 log("library loaded", p.name, len(lib.tracks))
             except Exception as ex:  # broken export
-                STATE.update(lib=None, health=None, lib_error=f"Could not read {p.name}: {ex}")
+                STATE.update(lib=None, lib_error=f"Could not read {p.name}: {ex}")
                 return None
         return STATE["lib"]
 
@@ -361,7 +489,15 @@ def auto_sort():
             for c in s["cards"]:
                 if c.get("exported"):
                     continue
-                if c["status"] == "keep" and c.get("match") and c["match"]["trackid"] not in lib.by_id:      # gone from the collection
+                m = c.get("match")
+                if m and m["trackid"] not in lib.by_id and getattr(lib, "alias", {}).get(m["trackid"]):    # the export knows it now
+                    m["trackid"] = lib.alias[m["trackid"]]
+                    n += 1
+                if m and m["trackid"].startswith("rb") and STATE["live"] is None:      # known from Rekordbox, which cannot be read right now
+                    c["match"] = exact_track(c) or m
+                    n += c["match"] is not m
+                    continue
+                if c["status"] == "keep" and m and m["trackid"] not in lib.by_id:      # gone from the collection
                     c.update(match=exact_track(c))
                     if not c["match"]:
                         c.update(status="new", auto=False)
@@ -940,13 +1076,10 @@ def desk_start(cfg):
 
 
 def desk_install():
-    py = Path(sys.executable)
-    if py.name.lower() == "pythonw.exe" and py.with_name("python.exe").exists():
-        py = py.with_name("python.exe")
     DESK_STATE["install"] = "installing"
     try:
         flags = 0x08000000 if os.name == "nt" else 0          # no console window
-        r = subprocess.run([str(py), "-m", "pip", "install", "sounddevice", "pynput"],
+        r = subprocess.run([console_python(), "-m", "pip", "install", "sounddevice", "pynput"],
                            capture_output=True, text=True, creationflags=flags)
         log("desk install", r.returncode, r.stdout[-400:], r.stderr[-400:])
         DESK_STATE["install"] = "done" if r.returncode == 0 else "failed: " + (r.stderr.strip().splitlines() or ["?"])[-1]
@@ -1230,7 +1363,7 @@ def link_loop():
 
 # ---------------------------------------------------------------- export
 def export(fixes):
-    lib = library()
+    lib = xml_library()
     if lib is None:
         raise RuntimeError("No collection loaded. Export your collection from Rekordbox into IN first.")
     burned, pile = [], []                       # ids of the session cards / whole cards of the pending pile that go in
@@ -3225,18 +3358,28 @@ RB_FIXED = OUT / "crateboy_import.xml"     # one fixed name: Rekordbox's "Import
 RB_FRESH_H = 12                            # a collection export this recent counts as fresh
 
 
-def unburned_count():
+def unburned_count(lib):
     """Kept cards with a track match that are not in an import file yet (what the next BURN would carry)."""
-    lib = library()
     return sum(1 for cards in [s["cards"] for s in all_sessions()] + [E.load_json(DATA / "pending.json", [])] for c in cards
                if not c.get("exported") and c.get("status") == "keep" and c.get("match")
                and (lib is None or c["match"]["trackid"] in lib.by_id))
 
 
 def rb_master_db():
+    if os.environ.get("CRATEBOY_RB_DB"):
+        p = Path(os.environ["CRATEBOY_RB_DB"])
+        return p if p.is_file() else None
     if sys.platform != "win32":
         return None
-    p = Path(os.environ.get("APPDATA", "")) / "Pioneer" / "rekordbox" / "master.db"
+    home = Path(os.environ.get("APPDATA", "")) / "Pioneer"
+    try:                                                # where Rekordbox itself says its database is (it can be moved)
+        opts = json.loads((home / "rekordboxAgent" / "storage" / "options.json").read_text(encoding="utf-8"))["options"]
+        p = Path(dict(o[:2] for o in opts)["db-path"])
+        if p.is_file():
+            return p
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    p = home / "rekordbox" / "master.db"
     return p if p.is_file() else None
 
 
@@ -3315,11 +3458,13 @@ def rb_state():
     lib_p = E.find_library(IN)
     now = time.time()
     xm = lib_p.stat().st_mtime if lib_p else 0
-    if rb_waiting(f) and xm > f["burned_at"] and rb_landed(f):      # you imported it and exported again: no need to say so
+    live = STATE["live"]
+    if rb_waiting(f) and (live or xm > f["burned_at"]) and rb_landed(f):      # it is in Rekordbox: no need to say so
         f.update(imported_at=f["burned_at"], set_up=True)
         E.save_json(RB_FLOW, f)
+        RB["now"] = True
     burned, imported = f.get("burned_at", 0), f.get("imported_at", 0)
-    out = {"todo": unburned_count() + len(E.load_json(FIXES, [])), "ts": burned, "in_dir": str(IN), "fixed": str(RB_FIXED), "set_up": bool(f.get("set_up")),
+    out = {"todo": unburned_count(library()) + len(E.load_json(FIXES, [])), "live": rb_info(), "ts": burned, "in_dir": str(IN), "fixed": str(RB_FIXED), "set_up": bool(f.get("set_up")),
            "export": {"name": lib_p.name if lib_p else "", "age_min": int((now - xm) / 60) if xm else None},
            "burned": {"at": time.strftime("%d.%m. %H:%M", time.localtime(burned)) if burned else "", "n": f.get("n", 0),
                       "playlist": f.get("playlist", "")},
@@ -3339,20 +3484,27 @@ def rb_state():
         if out["synced_any"] and not f.get("synced"):
             f["synced"] = [x["root"] for x in out["sticks"] if x["synced"]]
             E.save_json(RB_FLOW, f)
-        if xm > imported:                       # the new export: did the stars really land?
+        if xm > imported or (live and RB["at"] > imported):      # did the stars really land?
             lib = library()
             want = f.get("ratings", {})
             got = sum(1 for tid, r in want.items() if lib and lib.by_id.get(tid) is not None
                       and E.xml_to_stars(lib.by_id[tid].get("Rating")) == r)
             out["verified"] = {"ok": got, "of": len(want)}
-            out["done"] = got == len(want)
+            if got == len(want) and not f.get("done"):
+                f["done"] = True                        # stays done, also when you change those stars in Rekordbox later
+                E.save_json(RB_FLOW, f)
+            if f.get("done"):
+                out["verified"]["ok"], out["done"] = len(want), True
     # new ratings also go into a file that was made but not imported yet: it is made again with all of them
-    out["can_burn"] = bool(xm and (out["todo"] and (not burned or out["done"]) or rb_waiting(f) and (out["todo"] or xm > burned)))
+    x = xml_library()
+    can = unburned_count(x) + sum(1 for fx in E.load_json(FIXES, []) if fx["trackid"] in x.by_id) if x else 0
+    out["newer"] = out["todo"] - can                    # came into Rekordbox after the last export: they need a new one
+    out["can_burn"] = bool(xm and (can and (not burned or out["done"]) or rb_waiting(f) and (can or xm > burned)))
     return out
 
 
 def rb_burn(anyway=False):
-    """GO's way back, step 2: the import file, only from a fresh export (it copies whole tracks, cues included)."""
+    """The way back, step 2: the import file, only from a fresh export (it copies whole tracks, cues included)."""
     st = rb_state()
     if not st["can_burn"]:
         return {"error": "First finish bringing the last import file into Rekordbox." if st["todo"] else "No new ratings to bring into Rekordbox."}
@@ -3360,16 +3512,17 @@ def rb_burn(anyway=False):
         return {"error": "First export the collection from Rekordbox into Crate Boy's IN (it must be fresh)."}
     with SESS_LOCK:
         rb_unburn()
-        fixes = E.load_json(FIXES, [])
+        x, fixes, later = xml_library(), [], []
+        for fx in E.load_json(FIXES, []):               # a track the export does not have yet waits for the next one
+            (fixes if x and fx["trackid"] in x.by_id else later).append(fx)
         r = export(fixes)
         f = E.load_json(RB_FLOW, {})
         if not r.get("n"):
-            E.save_json(FIXES, [])                          # their tracks are gone from the collection
             return {"error": "Nothing could be written (the tracks were not found in the export)."}
         f.update(cards=r["burned"], pile=r["pile"], fixes=fixes, updates=r["updates"])
-        E.save_json(FIXES, [])
+        E.save_json(FIXES, later)
         f.update(burned_at=time.time(), n=r["n"], file=r["path"], playlist=f"Crate Boy {Path(r['path']).stem[-13:]}",
-                 ratings=r["ratings"], imported_at=0, synced=[])
+                 ratings=r["ratings"], imported_at=0, synced=[], done=False)
         E.save_json(RB_FLOW, f)
     return dict(r, ok=True)
 
@@ -3380,6 +3533,7 @@ def rb_mark(d):
         if d.get("ts") and d["ts"] != f.get("burned_at"):
             return dict(rb_state(), error="New ratings were added to the file in the meantime. Refresh the list in Rekordbox and import once more.")
         f.update(imported_at=time.time(), set_up=True, synced=[])
+        RB["now"] = True                                # look into Rekordbox right away
     if d.get("reset"):
         rb_unburn()                                     # what was not imported yet stays on the list
         f = {"set_up": f.get("set_up", False)}
@@ -3816,13 +3970,13 @@ class H(BaseHTTPRequestHandler):
                 STATE["bye"] = False
                 lib = library()
                 auto_sort()
-                h = STATE["health"]
-                files = []
+                h = lib.h if lib else None
+                files, xml = [], xml_library()
                 for p in sorted(IN.iterdir(), key=lambda p: -p.stat().st_mtime):
                     if p.is_file() and not p.name.startswith("."):
                         ext = p.suffix.lower()
                         kind = ("audio" if ext in AUDIO else "notes" if ext == ".txt"
-                                else "crate" if lib and p == lib.path else "xml" if ext == ".xml" else "other")
+                                else "crate" if xml and p == xml.path else "xml" if ext == ".xml" else "other")
                         files.append({"name": p.name, "kind": kind, "mb": round(p.stat().st_size / 1e6, 1)})
                 return self.send({
                     "library": {"loaded": lib is not None, "name": lib.path.name if lib else "",
@@ -3863,8 +4017,8 @@ class H(BaseHTTPRequestHandler):
                 lib = library()
                 return self.send(lib.search(q.get("q", ""), q.get("a", ""), 8) if lib else [])
             if u.path == "/api/check":
-                library()
-                h = STATE["health"]
+                lib = library()
+                h = lib.h if lib else None
                 if not h:
                     return self.send({"stats": None, "issues": []})
                 return self.send({"stats": h[0], "issues": h[1][:3000], "total_issues": len(h[1])})
@@ -4206,6 +4360,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(rb_burn(bool(d.get("anyway"))))
             if u.path == "/api/back/change":
                 return self.send(rb_take_back(d.get("id")))
+            if u.path == "/api/back/direct":
+                rb_direct(d.get("on"))
+                return self.send(rb_info())
             if u.path == "/api/fixes":                  # tidied comments from CHECK: add some, or drop all that wait
                 with SESS_LOCK:
                     if d.get("clear"):
@@ -4361,6 +4518,7 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
     backup()                                            # before anything is written today
     threading.Thread(target=backup_loop, daemon=True).start()
+    threading.Thread(target=rb_loop, daemon=True).start()
     try:
         phone_resume()
         desk_auto = settings().get("desk_auto")

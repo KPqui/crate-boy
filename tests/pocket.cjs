@@ -26,7 +26,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   for (const [to, f] of [["mp3/Dub/Filed release", 0], ["flac/Dub/Filed release", 0], ["drop/Second source", 0], ["drop/Brand new", 3]]){
     fs.mkdirSync(path.join(TMP, to), { recursive: true }); fs.copyFileSync(files[f], path.join(TMP, to, "some name.mp3")); }
   run("python3", [path.join(__dirname, "fake_github.py"), String(GH)]);
-  const startPC = () => run("python3", ["server.py"], { cwd: path.join(CB, "app"), env: { ...process.env, CRATEBOY_NO_BROWSER: "1", CRATEBOY_GH_API: `http://127.0.0.1:${GH}` } });
+  const startPC = () => run("python3", ["server.py"], { cwd: path.join(CB, "app"), env: { ...process.env, CRATEBOY_NO_BROWSER: "1", CRATEBOY_RB_DB: path.join(TMP, "rb/master.db"), CRATEBOY_GH_API: `http://127.0.0.1:${GH}` } });
   const types = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".png": "image/png", ".webmanifest": "application/json" };
   let web = http.createServer((q, r) => { const f = path.join(ROOT, q.url.split("?")[0].replace(/\/$/, "/index.html")); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { "Content-Type": types[path.extname(f)] || "text/plain" }); r.end(b); }); }).listen(WEB);
   const gh = (p, o) => fetch(`http://127.0.0.1:${GH}/repos/a/b${p}`, o);
@@ -112,7 +112,15 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await pc.click("#rdy-l button"); await until("in SORT", async () => pc.evaluate(() => view === "sort" && card().title === "Second <b>Tune</b>" && card().status === "new")); assert.ok(!fs.existsSync(RB));
   await pc.keyboard.press("4"); await pc.keyboard.press("Enter"); await sleep(700); await pc.click('.tab[data-v="crate"]');
   await until("changed file", async () => fs.existsSync(RB) && /Rating="204"/.test(fs.readFileSync(RB, "utf8")));
-  // a tidied comment from CHECK joins it
+  // Rekordbox read directly: switched on with one click, a newer track is known at once, and the import is noticed without an export
+  const rekordbox = (stars, comment) => execFileSync("python3", [path.join(__dirname, "fake_rekordbox.py"), path.join(TMP, "rb/master.db"), JSON.stringify([
+    ["70", "Tune 0", "Nobody", "", 0, files[0]], ["71", "Second <b>Tune</b>", "Another & Friend", comment, stars, files[1]], ["72", "Tune 2", "Nobody", "", 0, files[2]], ["73", "Tune 3", "Nobody", "", 0, files[3]], ["74", "Only in Rekordbox", "Nobody", "", 2, "/m/new.mp3"]])]);
+  fs.mkdirSync(path.join(TMP, "rb")); rekordbox(0, ""); pc.on("dialog", d => d.accept()); await pc.click('#sync button:text-is("READ DIRECTLY")');
+  await until("read directly", async () => /read directly: 5 tracks/.test(await pc.textContent("#sync"))); await shot("7b-pc-direct", pc);
+  assert.match(await pc.textContent("#sync"), /1 change in the file/);
+  rekordbox(4, ""); await pc.click('#back button:text-is("DONE IN REKORDBOX ▶")'); await until("import noticed", async () => /ALL BACK · 1 TRACKS IN REKORDBOX/.test(await pc.textContent("#back"))); await shot("7c-pc-done", pc);
+  await pc.click('#sync button:text-is("OFF")'); await until("off again", async () => /your collection from/.test(await pc.textContent("#sync"))); fs.utimesSync(path.join(CB, "IN/collection.xml"), new Date(), new Date());
+  // a tidied comment from CHECK joins the next file
   await pc.evaluate(() => api("/api/fixes", { add: [{ trackid: "0", comment: "A" }] })); await until("fix joined", async () => /Comments="A"/.test(fs.readFileSync(RB, "utf8")));
   await pc.click("#torate button:nth-of-type(1)"); await until("folder", async () => /3 tracks ready/.test(await pc.textContent("#torate"))); await shot("7-pc-home", pc);
   assert.equal(fs.readdirSync(path.join(CB, "OUT", fs.readdirSync(path.join(CB, "OUT")).find(d => d.startsWith("to rate")))).length, 3);

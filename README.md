@@ -11,6 +11,6 @@ KP's library rating tool, in two parts.
 
 Your legend, word list and rules are not in this public repo: they live in the private data repo.
 
-Tests (invented data only): `python -m unittest discover tests` and `node tests/pocket.cjs` (needs ffmpeg and `pip install mutagen numpy`).
+Tests (invented data only): `python -m unittest discover tests` and `node tests/pocket.cjs` (needs ffmpeg and `pip install mutagen numpy pyrekordbox`).
 Changed `app.js`? Raise `?v=` in `index.html` and `sw.js`. Changed `desktop/app`? Raise `VERSION`, or PCs will not update.
 Plans: [fewer screens](docs/overhaul-plan.md), [one name for every release folder](docs/library-names-plan.md).

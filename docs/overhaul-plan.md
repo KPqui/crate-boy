@@ -5,12 +5,12 @@ Ten tabs on the PC become four.
 
 **Where it leads: a two-way update.** You open Crate Boy, and phone, Crate Boy and Rekordbox bring each other up to date.
 
-| Way | 2.31.0 | Still by hand | Next step |
+| Way | 2.32.0 | Still by hand | Next step |
 |---|---|---|---|
 | Phone → Crate Boy | by itself, certain ratings are ready at once | unclear ones, spoken notes | notes become cards by themselves |
 | Crate Boy → phone | by itself: lists, track lookup, what arrived | music folder by USB | none planned |
-| Rekordbox → Crate Boy | read from the export | export the collection | read Rekordbox's database directly, only reading, so no export is needed |
-| Crate Boy → Rekordbox | import file made by itself, a finished import is noticed in the next export | import it, sync the sticks | write directly, first tested on a copy (choice A in [decisions.md](decisions.md)) |
+| Rekordbox → Crate Boy | read directly from a copy of its database (switch on HOME), else from the export | nothing, once it is switched on | none planned |
+| Crate Boy → Rekordbox | import file made by itself, a finished import is noticed | export before an import (only an export has the cues), import it, sync the sticks | write directly, first tested on a copy (choice A in [decisions.md](decisions.md)) |
 
 **Rule for every removal:** whatever could be seen, changed or undone before stays reachable, and the change says where.
 
@@ -98,7 +98,7 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 2. Done in 2.31.0: HOME shows the three ways, everything on its way to Rekordbox (with CHANGE) and the next step there;
    SAVE is gone. Its parts: import file, waiting ratings, tidied comments, older export, backup reminder and import
    folder are all on HOME.
-3. New, next: read Rekordbox directly, only reading.
+3. Done in 2.32.0: read Rekordbox directly, only reading. If it fails, the last export is used.
 4. RATE from DESK + SORT + CHECK.
 5. SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS.
 6. Phone page to three tabs.

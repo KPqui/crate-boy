@@ -812,7 +812,8 @@ function syncRender(){const b=BK.s,l=S.link||{},line=(ok,name,txt,btn="")=>`<div
   const e=b.export,age=e.age_min==null?"":e.age_min<60?e.age_min+" min":e.age_min<2880?Math.round(e.age_min/60)+" h":Math.round(e.age_min/1440)+" days",old=!e.name||b.rb_changed;
   $("sync").innerHTML=`<div class="list">`+
     line(l.state==="ok"&&!l.failed,"PHONE ⇄ CRATE BOY",l.state==="ok"?`up to date, looked at ${esc(l.last)}${l.failed?` · ${l.failed} with a problem`:""}`:l.state==="off"?"not connected":esc(l.msg),`<button class="btn sm" onclick="show('dig')">SEE</button>`)+
-    line(!old,"REKORDBOX → CRATE BOY",!e.name?"no collection yet: export it from Rekordbox":`your collection from ${age} ago${b.rb_changed?" · Rekordbox changed since: export again when you like":""}`)+
+    line(b.live.state==="ok"||!old&&b.live.state!=="error","REKORDBOX → CRATE BOY",b.live.state==="ok"?`read directly: ${b.live.n.toLocaleString()} tracks, looked at ${esc(b.live.at.slice(11,16))}`:
+      b.live.state==="installing"?"setting up the reader, once…":b.live.state==="starting"?"reading…":(b.live.state==="error"?`could not read directly: ${esc(b.live.msg)}. Using your export instead: `:"")+(!e.name?"no collection yet: export it from Rekordbox":`your collection from ${age} ago${b.rb_changed?" · Rekordbox changed since: export again when you like":""}`),b.live.state==="off"?`<button class="btn sm dark" onclick="rbDirect(true)">READ DIRECTLY</button>`:b.live.state==="error"?`<button class="btn sm" onclick="rbDirect(true,true)">TRY AGAIN</button><button class="btn sm" onclick="rbDirect(false)">OFF</button>`:b.live.state==="ok"?`<button class="btn sm" onclick="rbDirect(false)" title="go back to reading your exports">OFF</button>`:"")+
     line(!b.todo&&(!b.burned.at||b.done),"CRATE BOY → REKORDBOX",b.burned.at&&!b.done?(b.imported?"imported, the last check is open (below)":`${b.ready_n+b.fixes} change${b.ready_n+b.fixes===1?"":"s"} in the file, waiting for your import (below)`):b.todo?`${b.todo} waiting for a fresh export (below)`:"nothing waiting")+`</div>`;
   const n=b.ready_n+b.fixes+b.pending;$("rdy").style.display=n?"":"none";
   $("rdy-h").textContent=`ON THE WAY TO REKORDBOX (${b.ready_n+b.fixes})${b.pending?` · ${b.pending} NOT IN YOUR COLLECTION YET`:""}`;
@@ -820,6 +821,8 @@ function syncRender(){const b=BK.s,l=S.link||{},line=(ok,name,txt,btn="")=>`<div
     (b.fixes?`<div class="item"><span class="nm">${b.fixes} tidied comment${b.fixes===1?"":"s"} from CHECK</span><button class="btn sm" onclick="fixDrop()">DROP</button></div>`:"")+
     b.ready.map(r=>`<div class="item"><span class="nm" style="white-space:normal">${esc(r.title)} · ${esc(r.artist)}<br><span class="muted">${r.rating!=null?r.rating+"★ ":""}${esc([r.tags,r.genre].filter(Boolean).join(" · "))}${r.auto?" · matched by itself":""}</span></span><button class="btn sm" data-c="${esc(r.id)}" onclick="rdyChange(this.dataset.c)" title="takes it off this list and opens it in SORT">CHANGE</button></div>`).join("")+
     (b.ready_n>b.ready.length?`<span class="muted">and ${b.ready_n-b.ready.length} more</span>`:"")}
+async function rbDirect(on,quiet){if(on&&!quiet&&!confirm("Crate Boy will read your collection from Rekordbox by itself, so you no longer export it just to keep Crate Boy current.\n\nIt only reads a copy. Rekordbox is never changed. The first time it installs a small free reader (pyrekordbox, not made by the Rekordbox company).\n\nYou still export when ratings go back, because only an export has your cues."))return;
+  try{await api("/api/back/direct",{on})}catch(e){}bkLoad()}
 async function rdyChange(id){try{const r=await api("/api/back/change",{id});await openSession(r.sid);const i=sess.cards.findIndex(c=>c.id===id);if(i>=0)go(i)}catch(e){bkLoad()}}
 async function fixDrop(){if(!confirm("Drop the tidied comments? Nothing changes in Rekordbox. CHECK finds them again."))return;await api("/api/fixes",{clear:true});bkLoad()}
 function bkRender(){const b=BK.s,el=$("back");if(!b||!el||!S.link)return;syncRender();
@@ -828,7 +831,7 @@ function bkRender(){const b=BK.s,el=$("back");if(!b||!el||!S.link)return;syncRen
   const st=[],cur=!!b.burned.at&&!b.done;
   const s2=cur, s1=s2||b.fresh, s3=cur&&b.imported, s4=s3&&b.synced_any, s5=false;
   const step=(ok,wait,n,html)=>`<div class="bkstep ${ok?"ok":wait?"wait":""}"><div class="n">${ok?"✓":n}</div><div class="b">${html}</div></div>`;
-  st.push(step(s1,false,1,s1?`Fresh collection export in Crate Boy: ${esc(b.export.name)}${b.export.age_min!=null?` (${b.export.age_min<60?b.export.age_min+" min":Math.round(b.export.age_min/60)+" h"} old)`:""}.`:
+  st.push(step(s1,false,1,s1?`${b.newer>0?`<b>${b.newer} of your ratings belong to tracks that are newer than this export: export once more so they go along.</b><br>`:""}Fresh collection export in Crate Boy: ${esc(b.export.name)}${b.export.age_min!=null?` (${b.export.age_min<60?b.export.age_min+" min":Math.round(b.export.age_min/60)+" h"} old)`:""}.`:
     `In Rekordbox: <b>File → Export Collection in xml format</b>, and save it into<br><code>${esc(b.in_dir)}</code><small>Replace the old one. Crate Boy sees it by itself. It has to be fresh, because the import copies whole tracks, cues included.</small>${b.can_burn&&b.export.name?`<div style="margin-top:6px"><button class="btn sm" onclick="if(confirm('Only if you changed no cues, grids or tags in Rekordbox since that export: the import would undo them. Use the export you have?'))bkBurn(true)">NOTHING CHANGED: USE THE ONE FROM ${b.export.age_min<2880?Math.round(b.export.age_min/60)+" H":Math.round(b.export.age_min/1440)+" DAYS"} AGO</button></div>`:""}`));
   st.push(step(s2,!s1,2,s2?`Import file made: ${b.burned.n} tracks with your new stars and tags (${esc(b.burned.at)}).`:
     `Crate Boy makes the import file by itself as soon as the export is in${b.todo?` (${b.todo} tracks waiting)`:""}.`));
@@ -839,7 +842,8 @@ function bkRender(){const b=BK.s,el=$("back");if(!b||!el||!S.link)return;syncRen
   st.push(step(s4,!s3,4,s4?`Stick${(b.sticks||[]).filter(x=>x.synced).length>1?"s":""} updated: ${(b.sticks||[]).filter(x=>x.synced).map(x=>esc(fzDrive(x.root))).join(", ")||"yes"}.`:
     `Plug in the rate stick (and your main sticks) and click each one under <b>Devices</b> in Rekordbox. Its synced playlists update by themselves: rated tracks drop out of the to-rate lists.
      <small>Only the first time: in the stick's <b>Sync Manager</b>, tick "Synchronize playlists with a device" and the playlists it should carry. Crate Boy ticks this step off when it sees the stick change.</small>`));
-  st.push(step(s5,!s4,5,s5?`Checked: all ${b.verified.of} new ratings are in the new collection export. Sticks are ready to eject.`:
+  st.push(step(s5,!s4,5,s5?`Checked: all ${b.verified.of} new ratings are in Rekordbox. Sticks are ready to eject.`:
+    b.live.state==="ok"?(b.verified?`Only ${b.verified.ok} of ${b.verified.of} ratings are in Rekordbox so far. Did Import To Collection run on all tracks? If not, do step 3 again. Crate Boy keeps looking.`:"Nothing to do: Crate Boy looks into Rekordbox and checks that every new star landed."):
     b.verified?`New export found, but only ${b.verified.ok} of ${b.verified.of} ratings are in it. Did Import To Collection run on all tracks? Do step 3 again, then export once more.`:
     `Last one: <b>File → Export Collection in xml format</b> into Crate Boy's IN again. Crate Boy checks every new star landed, and this export is already the fresh one for next time.`));
   el.innerHTML=`<div class="bk"><div class="godone">NEXT IN REKORDBOX</div>${b.rb_changed&&!s2?`<p class="fz">Rekordbox changed after that export. If you edited cues or grids since, export again first.</p>`:""}${st[[s1,s2,s3,s4,s5].indexOf(false)]||""}
@@ -1054,7 +1058,7 @@ function renderCrate(){
       <span>JUNK COMMENTS</span><span></span><b>${st.junk}</b>
       <span>NO COMMENT</span><span></span><b>${st.empty}</b>
     </div>
-    <p class="muted" style="font-size:17px;margin:10px 0 0">COMPLETE = has energy and vibe letters. Reload by exporting again into IN.</p>`;
+    <p class="muted" style="font-size:17px;margin:10px 0 0">COMPLETE = has energy and vibe letters. ${S.link&&BK.s&&BK.s.live.state==="ok"?"Updates by itself from Rekordbox.":"Reload by exporting again into IN."}</p>`;
   }
   $("crate-box").innerHTML=h;
   const q=[]; const ses=S.sessions||[];
