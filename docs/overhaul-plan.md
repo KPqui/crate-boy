@@ -94,17 +94,16 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 
 0. Done in 2.28.0, from the [field check](decisions.md): newest rating wins, daily backup, damaged files are never
    treated as empty, "fix last" on the phone.
-1. Done in 2.31.0: tapped ratings go straight to "ready". Open: spoken notes become cards by themselves.
+1. Done: tapped ratings go straight to "ready" (2.31.0), spoken notes become cards by themselves (2.35.0). A later note
+   lands on its track, unless you changed that card: then it asks. Notes from before stay in the list.
 2. Done in 2.31.0: HOME shows the three ways, everything on its way to Rekordbox (with CHANGE) and the next step there;
    SAVE is gone. Its parts: import file, waiting ratings, tidied comments, older export, backup reminder and import
    folder are all on HOME.
 3. Done in 2.32.0: read Rekordbox directly, only reading. If it fails, the last export is used.
-4. RATE from DESK + SORT + CHECK.
-5. SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS.
+4. Built for 2.35.0, not released yet: RATE from DESK + SORT + CHECK. All open cards are one pile; single days and
+   recordings, copy and paste for Claude and deleting are in its picker and under MORE.
+5. Built for 2.35.0, not released yet: SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS. The page code is
+   one file per screen in `desktop/app/ui/`. Kept although the table says merge: the order "most played" in NEW MUSIC.
+   Not built yet: SETS starting by itself when card and stick are plugged in.
 6. Phone page to three tabs.
 7. Remove what stayed hidden, and replace names and initials left in the public code with neutral words.
-
-## Questions before building
-
-1. Is the table right, above all the "remove" lines?
-2. Answered: an exact match (title and artist, one track only) skips the check.

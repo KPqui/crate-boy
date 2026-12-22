@@ -60,7 +60,7 @@ body.sz-full .fullexit{display:block}
 .tab{font-family:var(--px);font-size:11px;padding:9px 14px 7px;background:var(--g3);color:var(--g1);border:3px solid var(--g0);
   border-bottom:none;position:relative;top:3px;clip-path:polygon(0 6px,6px 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)}
 .tab.on{background:var(--g0);color:var(--g3)}
-.tab small{font-size:7px;display:block;margin-top:4px;opacity:.8}
+.tab small{font-size:9px;margin-left:7px;padding:2px 4px;background:var(--g0);color:var(--g3)}.tab.on small{background:var(--g3);color:var(--g0)}.tab small:empty{display:none}
 .tabs .sp{flex:1}
 .hud{font-family:var(--px);font-size:8px;align-self:center;color:var(--g0);text-align:right;line-height:1.6}
 .view{flex:1;overflow:auto;padding:14px 16px;display:none;font-size:21px;line-height:1.05}
@@ -178,9 +178,9 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .flag{font-family:var(--px);font-size:8px;padding:5px 7px;border:3px solid var(--g0);cursor:pointer;background:var(--g3)}
 .flag.on{background:var(--berry);color:#fff}
 .dsw{display:none}.dsw.open{display:block}
-.dl{columns:2;column-gap:22px}
+.rg .actions{position:sticky;bottom:-14px;background:var(--g3);padding:8px 0;z-index:2;flex-wrap:nowrap}.rg .actions .btn{font-size:9px;padding:9px 8px}.rg{display:grid;grid-template-columns:minmax(0,1fr) 235px;gap:14px;align-items:start}@media(max-width:1200px){.rg{grid-template-columns:1fr}.dl{columns:3;column-gap:22px}}
 .dl h4{font-family:var(--px);font-size:9px;margin:9px 0 4px;column-span:none;break-after:avoid}
-.dl .l{display:flex;gap:10px;align-items:center;break-inside:avoid;padding:1px 0;border-bottom:2px solid var(--g2);font-size:21px;line-height:.92}
+.dl .l{display:flex;gap:10px;align-items:center;break-inside:avoid;padding:1px 0;border-bottom:2px solid var(--g2);font-size:17px;line-height:.92}
 .dl .l b{min-width:28px;text-align:center;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:12px;padding:4px 0 3px}
 .dl p{font-size:18px;margin:8px 0 0;column-span:all}
 .ibx .item{padding:3px 5px;font-size:16px;align-items:flex-start}
@@ -316,40 +316,29 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
     <div class="led on" id="led"></div><span>BATTERY</span>
     <div class="screen" id="screen">
       <div class="tabs" id="tabs">
-        <button class="tab on" data-v="crate">CRATE<small>HOME</small></button>
-        <button class="tab" data-v="dig">DIG<small>INBOX</small></button>
-        <button class="tab" data-v="desk">DESK<small>MIC</small></button>
-        <button class="tab" data-v="sort">SORT<small>RATE</small></button>
-        <button class="tab" data-v="check">CHECK<small>CLEANUP</small></button>
-        <button class="tab" data-v="intake">INTAKE<small>NEW MUSIC</small></button>
-        <button class="tab" data-v="wants">WANTS<small>DIG LIST</small></button>
-        <button class="tab" data-v="fuse">GO<small>SETS IN</small></button>
-        <button class="tab" data-v="play">PLAY<small>SET + LIGHTS</small></button>
+        <button class="tab on" data-v="home">HOME</button>
+        <button class="tab" data-v="rate">RATE<small id="t-rate"></small></button>
+        <button class="tab" data-v="sets">SETS</button>
+        <button class="tab" data-v="albums">NEW MUSIC</button>
+        <button class="tab" data-v="gear">SETTINGS</button>
         <div class="sp"></div>
         <div class="hud" id="hud">LV 1 · CRATE ROOKIE<br>XP 0</div>
       </div>
 
       <div id="trouble" class="box" role="alert" style="display:none;margin:8px;background:#9b1e3c;color:#fff;font-size:18px"></div>
-      <!-- ===================== CRATE ===================== -->
-      <div class="view on" id="v-crate">
+      <!-- ===================== HOME ===================== -->
+      <div class="view on" id="v-home">
         <div class="row">
-          <div class="col" style="flex:0 0 300px">
-            <div class="box">
-              <h2 id="p-title">CRATE ROOKIE</h2>
-              <div class="mono" id="p-lvl">LV 1</div>
-              <div class="bar" style="margin:10px 0"><i id="p-bar" style="width:0%"></i></div>
-              <div class="kv">
-                <span>XP</span><span></span><b id="p-xp">0</b>
-                <span>TODAY</span><span></span><b id="p-today">0</b>
-                <span>STREAK</span><span></span><b id="p-streak">0 DAYS</b>
-              </div>
-              <p class="muted" style="margin:10px 0 0;font-size:17px">1 XP per track you burn into Rekordbox. A new level every 25.</p>
-            </div>
-            <h3>NEXT QUESTS</h3>
+          <div class="col" style="flex:0 0 330px">
+            <h2 id="quests-h">WHAT NEEDS YOU</h2>
             <div class="list" id="quests"></div>
-            <h3>WISHES FOR CLAUDE</h3>
-            <div class="box" id="wishes" style="font-size:16px;line-height:1"></div>
-            <p class="muted" id="bkline" style="font-size:16px"></p>
+            <div class="box" id="job" style="display:none;margin-top:12px"></div>
+            <div class="box" style="margin-top:14px;padding:8px 10px;font-size:17px" title="1 XP per track that goes into Rekordbox. A new level every 25.">
+              <div class="row" style="gap:8px;justify-content:space-between"><b id="p-title">CRATE ROOKIE</b><span id="p-lvl">LV 1</span></div>
+              <div class="bar" style="margin:6px 0"><i id="p-bar" style="width:0%"></i></div>
+              <span class="muted">XP <b id="p-xp">0</b> · TODAY <b id="p-today">0</b> · STREAK <b id="p-streak">0 DAYS</b></span>
+            </div>
+            <div class="box" id="crate-box" style="margin-top:14px"></div>
           </div>
           <div class="col">
             <h3 style="margin-top:0">UP TO DATE?</h3>
@@ -359,57 +348,12 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <h3>MUSIC TO RATE ON THE PHONE</h3>
             <div class="box" id="pool"></div>
             <details class="box" style="margin:12px 0"><summary class="mono" style="cursor:pointer">OR ONE FOLDER, ONCE</summary><div id="torate" style="margin-top:8px"></div></details>
-            <div class="box" id="crate-box"></div>
           </div>
         </div>
       </div>
 
-      <!-- ===================== DIG ===================== -->
-      <div class="view" id="v-dig">
-        <div class="row">
-          <div class="col">
-            <div class="drop" id="drop">DROP STUFF HERE<br><span style="font-size:8px">VOICE MEMO · NOTES .TXT · REKORDBOX COLLECTION .XML</span><br><span style="font-family:var(--vt);font-size:18px">or put it in the IN folder</span></div>
-            <h3>IN FOLDER <button class="btn sm" onclick="api('/api/open',{what:'in'})">OPEN</button></h3>
-            <div class="list" id="files"></div>
-            <h3>JOB</h3>
-            <div class="box" id="job"><span class="muted">Nothing running.</span></div>
-          </div>
-          <div class="col">
-            <h3 style="margin-top:0">PHONE LINK</h3>
-            <div class="box" id="link-box">
-              <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
-                <input id="lk-owner" placeholder="GitHub account" style="width:150px">
-                <input id="lk-repo" placeholder="crate-boy-data" style="width:170px">
-              </div>
-              <div class="row" style="gap:6px;align-items:center;margin-top:6px">
-                <input id="lk-token" type="password" placeholder="token (github_pat_…)" class="col">
-                <button class="btn sm dark" onclick="linkSave()">SAVE</button>
-                <button class="btn sm" onclick="linkSync()">SYNC NOW</button>
-              </div>
-              <div id="lk-status" style="margin-top:6px;font-size:18px"></div>
-              <div id="lk-list" class="list" style="margin-top:6px;max-height:230px;overflow:auto;font-size:17px"></div>
-              <div class="muted" style="font-size:16px;margin-top:4px">Phone app: <b>kpqui.github.io/crate-boy</b> · notes land in the DESK inbox, sets in SESSIONS.</div>
-            </div>
-            <h3>EARS</h3>
-            <div class="box">
-              <div style="margin-bottom:8px">MODEL&nbsp; <span class="seg" id="seg-model">
-                <button data-v="accurate" title="large-v3, converted by SYSTRAN (same publisher as the engine). Slower, most accurate.">ACCURATE</button>
-                <button data-v="turbo" title="large-v3-turbo, converted by Mobius Labs. Fast and good.">TURBO</button>
-                <button data-v="fast" title="small, by SYSTRAN. Fastest, makes more mistakes.">FAST</button></span></div>
-              <div>LANGUAGE&nbsp; <span class="seg" id="seg-lang">
-                <button data-v="en">EN</button><button data-v="de">DE</button><button data-v="auto">AUTO</button></span></div>
-            </div>
-            <h3>TYPE OR PASTE NOTES</h3>
-            <textarea id="paste" rows="4" placeholder="Next: track title. Four stars. Medium to high, driving, very hypnotic. Vocals. Opener. Genre: not bass."></textarea>
-            <div style="margin-top:6px"><button class="btn" onclick="fromText()">MAKE CARDS</button></div>
-            <h3>SESSIONS</h3>
-            <div class="list" id="sessions"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ===================== DESK ===================== -->
-      <div class="view" id="v-desk">
+      <!-- ===================== RATE ===================== -->
+      <div class="view" id="v-rate">
         <div class="box inv" id="desk-big" style="display:flex;align-items:center;gap:14px;padding:5px 12px">
           <div id="desk-lamp" style="font-family:var(--px);font-size:13px;min-width:96px">OFF</div>
           <div style="flex:1">
@@ -420,36 +364,29 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <button class="btn sm" onclick="$('desk-setup-wrap').classList.toggle('open')">MIC SETUP</button>
         </div>
         <div id="desk-setup-wrap" class="dsw"><div class="box" id="desk-setup" style="margin-top:8px"></div></div>
-        <div class="row" style="margin-top:7px;align-items:stretch;gap:12px">
-          <div style="flex:3;min-width:0">
-            <div class="box" id="desk-legend" style="padding:8px 12px"></div>
-          </div>
-          <div style="flex:1;min-width:0">
-            <h3 style="margin-top:0">NOTES <span class="muted" style="font-family:var(--vt);font-size:15px" id="desk-busy"></span></h3>
-            <div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:6px">
-              <button class="btn sm" onclick="inSel('today')">TODAY</button>
-              <button class="btn sm" onclick="inSel('unused')">NEW</button>
-              <button class="btn sm" onclick="inSel('none')">NONE</button>
-              <button class="btn sm" onclick="inDelete()" title="Delete the ticked notes">DEL</button>
-            </div>
-            <button class="btn sm dark" style="width:100%;margin-bottom:6px" onclick="inSession()">SORT SELECTED ▶</button>
-            <div id="inbox" class="list ibx" style="gap:3px"></div>
-          </div>
+        <div class="row" style="align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 8px">
+          <span class="seg" id="seg-check"><button data-v="cards" class="on">CARDS</button><button data-v="incomplete">INCOMPLETE</button><button data-v="note">YOUR NOTES</button><button data-v="format">TYPOS</button><button data-v="junk">JUNK COMMENTS</button></span>
         </div>
-      </div>
-
-      <!-- ===================== SORT ===================== -->
-      <div class="view" id="v-sort">
-        <div id="sort-empty" class="box">No session open. Go to <b>DIG</b> and open one, or transcribe a recording.</div>
-        <div id="sort-main" style="display:none">
-          <div class="row" style="align-items:center">
-            <select id="sess-pick" style="max-width:340px"></select>
+        <div id="rate-check" style="display:none">
+        <div class="row" style="align-items:center;margin-bottom:10px">
+          <button class="btn sm" onclick="checkAll(true)">ALL</button>
+          <button class="btn sm" onclick="checkAll(false)">NONE</button>
+          <button class="btn sm" id="chk-cards" onclick="checkToCards()">MAKE CARDS</button>
+          <button class="btn sm dark" id="chk-fix" onclick="checkFix()">QUEUE FIXES</button>
+        </div>
+        <div class="muted" id="chk-help" style="font-size:18px;margin-bottom:8px"></div>
+        <div id="chk-list"></div>
+        </div>
+        <div id="rate-cards">
+          <div class="row" style="align-items:center;flex-wrap:wrap">
+            <select id="sess-pick" style="max-width:340px" title="all open cards, or one day or recording"></select>
             <span class="mono" id="card-pos"></span>
+            <button class="btn sm dark" id="more-new" style="display:none" onclick="openSession('pile')"></button>
             <span class="sp" style="flex:1"></span>
-            <button class="btn sm" onclick="copyClaude()" title="Copies the whole transcript plus your legend. Paste it into the Claude chat.">COPY FOR CLAUDE</button>
-            <button class="btn sm dark" onclick="openModal('m-claude')">PASTE FROM CLAUDE</button>
-            <button class="btn sm" onclick="redraft()" title="Rebuild the rough cards from what you said, with the newest rules">RE-DRAFT</button>
+            <details id="sess-more"><summary class="mono" style="cursor:pointer">MORE</summary><div id="sess-acts" class="row" style="gap:6px;margin-top:6px"></div></details>
           </div>
+          <div id="sort-empty" class="box" style="margin-top:10px"></div>
+          <div class="rg" id="sort-main" style="display:none"><div>
           <div id="draft-banner" class="muted" style="font-size:16px;margin-top:4px"></div>
           <div class="dots" id="dots"></div>
           <div class="row">
@@ -466,7 +403,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
               <h3 style="margin-top:4px">RATING</h3>
               <div class="stars" id="stars"></div>
               <h3>ENERGY ARC <span class="muted" style="font-family:var(--vt);font-size:16px">click to add in order · click a placed one: + → ? → remove</span></h3>
-              <div class="row" style="gap:8px;align-items:center"><div class="chips" id="energy-add"></div><div class="seq col" id="energy-seq"></div>
+              <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap"><div class="chips" id="energy-add"></div><div class="seq col" id="energy-seq" style="min-width:130px"></div>
                 <span class="seg"><button id="ej-arc" onclick="setJoin('-')" title="from ... to ... (in that order)">ARC -</button><button id="ej-both" onclick="setJoin('&')" title="has both at once / jumps, not in between (L&amp;P)">BOTH &amp;</button></span></div>
               <h3>VIBE <span class="muted" style="font-family:var(--vt);font-size:16px">click: on → strong! → off</span></h3>
               <div class="chips" id="vibe"></div>
@@ -490,12 +427,57 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
               <div class="keys">Dashed red word = you said it but the card doesn't have that letter (click to add). Keys: 0–5 stars · letters toggle tags (Shift = strong, Shift+P = P+) · Enter keep · Delete skip · ←/→ move</div>
             </div>
           </div>
+          </div><div class="box" id="desk-legend" style="padding:8px 10px"></div></div>
+          <details class="box" id="notes" style="margin-top:14px"><summary class="mono" style="cursor:pointer">NOTES YOU SPOKE OR TAPPED <span class="muted" style="font-family:var(--vt);font-size:15px" id="desk-busy"></span></summary><div style="margin-top:8px">
+            <div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:6px">
+              <button class="btn sm" onclick="inSel('today')">TODAY</button>
+              <button class="btn sm" onclick="inSel('unused')">NEW</button>
+              <button class="btn sm" onclick="inSel('none')">NONE</button>
+              <button class="btn sm" onclick="inDelete()" title="Delete the ticked notes">DEL</button>
+            </div>
+            <button class="btn sm dark" style="margin-bottom:6px" onclick="inSession()">MAKE CARDS OF THE TICKED</button>
+            <div id="inbox" class="list ibx" style="gap:3px"></div>
+          </div></details>
         </div>
       </div>
 
-      <!-- ===================== INTAKE ===================== -->
-      <div class="view" id="v-intake">
-        <h2>INTAKE · NEW ALBUMS INTO YOUR CRATE</h2>
+      <!-- ===================== SETS: bring in, listen, lights ===================== -->
+      <div class="view" id="v-sets">
+        <div class="fzgear" id="fz-gear"></div>
+        <div id="go"></div>
+        <div id="health"></div>
+        <div id="card"></div>
+        <h2>PLAY A SET</h2>
+        <div class="row">
+          <div class="col">
+            <select id="pl-set" class="pl-big" style="width:100%;padding:6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);font-family:inherit" onchange="plPick(this.value)"></select>
+            <div class="pl-now" id="pl-now">Pick a set.</div>
+            <audio id="pl-audio" controls preload="auto" style="width:100%"></audio>
+            <div class="fz muted" id="pl-info" style="margin:4px 0"></div>
+            <div class="pl-tl" id="pl-tl"></div>
+          </div>
+          <div class="col" style="flex:0 0 330px">
+            <h3>LIGHTS · STROBOCOP</h3>
+            <div class="pl-lights" id="pl-lights"></div>
+            <h3>PHONE · COUCH</h3>
+            <div class="pl-lights" id="pl-couch"></div>
+          </div>
+        </div>
+        <details class="gohand" id="fz-hand" ontoggle="if(this.open)loadFuse()"><summary>BY HAND · one recording at a time, with every option</summary>
+        <div class="row">
+          <div class="col" style="flex:0 0 330px">
+            <h3>RECORDINGS ON THE CARD</h3>
+            <div class="fztk" id="fz-takes"></div>
+          </div>
+          <div class="col fzh" id="fz-pick"></div>
+        </div>
+        </details>
+      </div>
+
+      <!-- ===================== NEW MUSIC: want it, got it, file it ===================== -->
+      <div class="view" id="v-albums">
+        <div style="margin-bottom:12px"><span class="seg" id="seg-al"><button data-v="file" class="on">FILE NEW ALBUMS</button><button data-v="dig">DIG LIST</button></span></div>
+        <div id="al-file">
         <details class="box" id="i-setup" style="margin-bottom:10px"><summary style="cursor:pointer;font-family:var(--px);font-size:9px">FOLDERS</summary>
           <div class="ipaths" style="margin-top:8px">
             <span>NEW MUSIC <button class="btn sm" onclick="iPick('drop','NEW MUSIC')">…</button></span><input id="i-drop" placeholder="folder where new albums land, e.g. D:\New">
@@ -522,21 +504,12 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <div style="font-size:15px;margin-top:4px">Keys: 1–6 jump to a spot · N next track · P previous · space pause. Genre buttons go to this album's row.</div>
           <audio id="ip-audio" preload="auto"></audio></div>
         <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b><span id="i-dup" role="status" style="font-size:17px"></span>
-          <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
-          <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button>
-          
-          <button class="btn sm" onclick="iWebAll()" title="Looks up the albums on this page on Discogs / MusicBrainz (only artist + album name are sent)">WEB GENRES (PAGE)</button>
-          <label style="font-size:17px"><input type="checkbox" id="i-tidy" checked onchange="localStorage.cbTidy=this.checked?1:0"> tidy names + tags</label></div>
-        <div id="i-paste" class="box" style="display:none;margin:8px 0"><textarea id="i-paste-t" rows="5" style="width:100%;font-family:var(--vt);font-size:18px" placeholder="1. Dub, Soft Breaks"></textarea>
-          <button class="btn sm dark" onclick="iPaste()">APPLY</button> <span class="muted" style="font-size:15px">Lines like "12. Dub, Soft Breaks". Nothing is filed until you press FILE SELECTED and GO.</span></div>
+          <label style="font-size:17px"><input type="checkbox" id="i-tidy" checked onchange="localStorage.cbTidy=this.checked?1:0"> tidy names + tags</label>
+          <label style="font-size:17px" title="Looks up the albums on this page on Discogs / MusicBrainz (only artist + album name are sent)"><input type="checkbox" id="i-web" checked onchange="localStorage.cbWeb=this.checked?1:0;iWebAuto()"> look genres up on the web</label></div>
         <div class="iflt"><span class="seg" id="i-flt">
-          <button data-v="all" class="on" onclick="iSetF('all')">TO DO</button>
-          <button data-v="club" onclick="iSetF('club')" title="tracks you heard yourself in a club (pocket recordings)">CLUB</button>
-          <button data-v="web" onclick="iSetF('web')" title="tracks from sets you found online">WEB SETS</button>
-          <button data-v="new" onclick="iSetF('new')" title="came into NEW MUSIC this year (and the files aren't years old)">NEW</button>
-          <button data-v="old" onclick="iSetF('old')" title="had it for longer / gifted">OLDER</button>
+          <button data-v="todo" class="on" onclick="iSetF('todo')">TO DO</button>
           <button data-v="later" onclick="iSetF('later')">LATER</button>
-          <button data-v="discard" onclick="iSetF('discard')">DISCARD?</button></span>
+          <button data-v="all" onclick="iSetF('all')" title="also the ones you marked DISCARD?">ALL</button></span>
           <span class="seg" id="i-ord" style="margin-left:8px"><button data-v="prio" class="on" onclick="iSetOrd('prio')">PRIORITY</button><button data-v="played" onclick="iSetOrd('played')" title="independent DJs first (a b2b night counts once), then deep digs (5+ years old, still played more than once), loved artists, one DJ playing it in several sets, tracks heard, club, newest">MOST PLAYED</button></span></div>
         <div class="idj" id="i-dj"></div>
         <div class="igrid"><div>
@@ -552,75 +525,58 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div id="i-prev" class="box" style="display:none;margin-top:10px"></div>
         <h3>FILED: NOW INTO REKORDBOX</h3>
         <div class="ilog" id="i-log"></div>
-      </div>
-
-      <!-- ===================== WANTS ===================== -->
-      <div class="view" id="v-wants">
-        <h2>DIG LIST</h2>
+        </div>
+        <div id="al-dig" style="display:none">
         <div class="idj" id="w-dj"></div>
         <div class="wbar">
           <input id="w-q" placeholder="search album / artist" oninput="renderWants()">
-          <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="part">PART</button><button data-v="got">GOT</button><button data-v="have">HAVE</button><button data-v="maybe" title="tracks Shazam caught only once: not sure, but kept so nothing good gets lost">MAYBE</button><button data-v="all">ALL</button></span>
-          <span class="seg" id="w-s"><button data-v="list">PLAYLIST</button><button data-v="played" class="on" title="independent DJs first (a b2b night counts once), then deep digs (5+ years old, still played more than once), loved artists, one DJ playing it in several sets, tracks heard, club, newest">MOST PLAYED</button><button data-v="heard">MOST HEARD</button><button data-v="az">A-Z</button></span>
+          <span class="seg" id="w-f"><button data-v="dig" class="on">TO DIG</button><button data-v="got">GOT</button><button data-v="maybe" title="tracks Shazam caught only once: not sure, but kept so nothing good gets lost">MAYBE</button></span>
           <button class="btn sm" onclick="loadWants(true)">REFRESH</button>
         </div>
         <div class="wsum" id="w-sum"></div>
         <div class="wl" id="w-list" style="margin-top:8px"></div>
         <div style="margin-top:10px"><button class="btn sm" id="w-more" onclick="wLimit+=150;renderWants()">MORE</button></div>
-      </div>
-
-      <!-- ===================== FUSE: bring a set in ===================== -->
-      <div class="view" id="v-fuse">
-        <div class="fzgear" id="fz-gear"></div>
-        <div id="go"></div>
-        <div id="health"></div>
-        <div id="card"></div>
-        <p class="fz muted" style="font-size:17px">Your ratings go back to Rekordbox and the sticks from HOME. <button class="btn sm" onclick="show('crate')">HOME ▶</button></p>
-        <details class="gohand" id="fz-hand" ontoggle="if(this.open)loadFuse()"><summary>BY HAND · one recording at a time, with every option</summary>
-        <div class="row">
-          <div class="col" style="flex:0 0 330px">
-            <h3>RECORDINGS ON THE CARD</h3>
-            <div class="fztk" id="fz-takes"></div>
-          </div>
-          <div class="col fzh" id="fz-pick"></div>
         </div>
-        </details>
       </div>
 
-      <!-- ===================== PLAY: set on the PC, lights follow ===================== -->
-      <div class="view" id="v-play">
-        <h2>PLAY A SET</h2>
+      <!-- ===================== SETTINGS ===================== -->
+      <div class="view" id="v-gear">
         <div class="row">
           <div class="col">
-            <select id="pl-set" class="pl-big" style="width:100%;padding:6px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);font-family:inherit" onchange="plPick(this.value)"></select>
-            <div class="pl-now" id="pl-now">Pick a set.</div>
-            <audio id="pl-audio" controls preload="auto" style="width:100%"></audio>
-            <div class="fz muted" id="pl-info" style="margin:4px 0"></div>
-            <div class="pl-tl" id="pl-tl"></div>
+            <h3 style="margin-top:0">PHONE LINK</h3>
+            <div class="box" id="link-box">
+              <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">
+                <input id="lk-owner" placeholder="GitHub account" style="width:150px">
+                <input id="lk-repo" placeholder="crate-boy-data" style="width:170px">
+              </div>
+              <div class="row" style="gap:6px;align-items:center;margin-top:6px">
+                <input id="lk-token" type="password" placeholder="token (github_pat_…)" class="col">
+                <button class="btn sm dark" onclick="linkSave()">SAVE</button>
+                <button class="btn sm" onclick="linkSync()">SYNC NOW</button>
+              </div>
+              <div id="lk-status" style="margin-top:6px;font-size:18px"></div>
+              <div id="lk-list" class="list" style="margin-top:6px;max-height:230px;overflow:auto;font-size:17px"></div>
+              <div class="muted" style="font-size:16px;margin-top:4px">Phone app: <b>kpqui.github.io/crate-boy</b> · ratings, notes and sets turn into cards in RATE.</div>
+            </div>
+            <h3>EARS</h3>
+            <div class="box">
+              <div style="margin-bottom:8px">MODEL&nbsp; <span class="seg" id="seg-model">
+                <button data-v="accurate" title="large-v3, converted by SYSTRAN (same publisher as the engine). Slower, most accurate.">ACCURATE</button>
+                <button data-v="turbo" title="large-v3-turbo, converted by Mobius Labs. Fast and good.">TURBO</button>
+                <button data-v="fast" title="small, by SYSTRAN. Fastest, makes more mistakes.">FAST</button></span></div>
+              <div>LANGUAGE&nbsp; <span class="seg" id="seg-lang">
+                <button data-v="en">EN</button><button data-v="de">DE</button><button data-v="auto">AUTO</button></span></div>
+            </div>
           </div>
-          <div class="col" style="flex:0 0 330px">
-            <h3>LIGHTS · STROBOCOP</h3>
-            <div class="pl-lights" id="pl-lights"></div>
-            <h3>PHONE · COUCH</h3>
-            <div class="pl-lights" id="pl-couch"></div>
+          <div class="col">
+            <div class="drop" id="drop">DROP STUFF HERE<br><span style="font-size:8px">VOICE MEMO · NOTES .TXT · REKORDBOX COLLECTION .XML</span><br><span style="font-family:var(--vt);font-size:18px">or anywhere on this window. Recordings and notes turn into cards by themselves.</span></div>
+            <h3>IN FOLDER <button class="btn sm" onclick="api('/api/open',{what:'in'})">OPEN</button></h3>
+            <div class="list" id="files"></div>
+            <h3>WISHES FOR CLAUDE</h3>
+            <div class="box" id="wishes" style="font-size:16px;line-height:1"></div>
+            <p class="muted" id="bkline" style="font-size:16px"></p>
           </div>
         </div>
-      </div>
-
-      <!-- ===================== CHECK ===================== -->
-      <div class="view" id="v-check">
-        <h2>CRATE CHECK</h2>
-        <div class="row" style="align-items:center;margin-bottom:10px">
-          <span class="seg" id="seg-check">
-            <button data-v="format" class="on">FORMAT</button><button data-v="incomplete">INCOMPLETE</button><button data-v="junk">JUNK COMMENTS</button><button data-v="note">YOUR NOTES</button></span>
-          <span class="sp" style="flex:1"></span>
-          <button class="btn sm" onclick="checkAll(true)">ALL</button>
-          <button class="btn sm" onclick="checkAll(false)">NONE</button>
-          <button class="btn sm" id="chk-cards" onclick="checkToCards()">MAKE CARDS</button>
-          <button class="btn sm dark" id="chk-fix" onclick="checkFix()">QUEUE FIXES</button>
-        </div>
-        <div class="muted" id="chk-help" style="font-size:18px;margin-bottom:8px"></div>
-        <div id="chk-list"></div>
       </div>
 
       <!-- modals -->
@@ -654,1036 +610,17 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
   </div>
 </div>
 
+<script src="/ui/base.js"></script>
+<script src="/ui/home.js"></script>
+<script src="/ui/rate.js"></script>
+<script src="/ui/sets.js"></script>
+<script src="/ui/albums.js"></script>
+<script src="/ui/gear.js"></script>
 <script>
-/* screens are redrawn from polls every few seconds: an unchanged redraw is skipped, so nothing jumps, flickers or loses focus */
-(()=>{const D=Object.getOwnPropertyDescriptor(Element.prototype,"innerHTML");
-  Object.defineProperty(Element.prototype,"innerHTML",{configurable:true,get(){return D.get.call(this)},
-    set(v){v=String(v);if(this._cbH===v&&this._cbN===this.childNodes.length&&this.isConnected)return;D.set.call(this,v);this._cbH=v;this._cbN=this.childNodes.length}})})();
-/* ======================================================= data */
-const ENERGY="ALMHP", VIBE="WDIFUSCGQ@TY", ELEM="$XV§", ROLE="OBRE";
-let SHORT={}, SYN={};   // from your private legend.json
-const RARITY=["UNRATED","BIN IT","B-SIDE","CLUB SAFE","WEAPON","HOLY GRAIL"];
-let S={}, LEG={}, sess=null, cur=0, view="crate", checkKind="format", checkData=null, lastLevel=null, sound=true, saveT=null;
-
-const $=id=>document.getElementById(id);
-/* ---- size modes, remembered; the window size is remembered too */
-function setSize(z){if(z==="fs"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});return}
-  document.body.classList.remove("sz-s","sz-m","sz-l","sz-fit","sz-full");document.body.classList.add("sz-"+z);localStorage.cbSize=z;
-  document.querySelectorAll("#sizes button").forEach(b=>b.classList.toggle("on",b.dataset.s===z))}
-document.querySelectorAll("#sizes button").forEach(b=>b.onclick=()=>setSize(b.dataset.s));
-setSize(localStorage.cbSize||"m");
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.body.classList.contains("sz-full")&&!document.fullscreenElement)setSize("m")});
-let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setTimeout(()=>{if(document.fullscreenElement)return;
-  fetch("/api/winsize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({w:window.outerWidth,h:window.outerHeight})}).catch(()=>{})},1200)});
-/* ---- Game Boy loading bar: page requests + background work (filing, Discogs, drop folder check) */
-const LB={n:0,srv:null,tick:0,poll:null};
-const _fetch=window.fetch.bind(window);
-// background polls stay quiet: only things you asked for show LOADING (otherwise the bar twitches every few seconds)
-const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/clock","/api/play/cmd","/api/play/report","/api/play/couch","/api/pool"];
-window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.includes("/audio")||(QUIET.some(q=>u===q||u.startsWith(q+"?"))&&!(o&&o.method==="POST"&&u!=="/api/play/report")));
-  if(!quiet){if(!LB.n++)LB.since=Date.now()}
-  try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
-function lbState(){const S=LB.srv||{},I=S.intake||{},K=S.lookup||{},G=S.gear||{};
-  if(G.busy)return{t:`${G.step||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`,f:G.total?G.done/G.total:null};
-  if(S.card&&S.card.busy)return{t:`${S.card.step||"CLEARING CARD"}`,f:S.card.total?S.card.done/S.card.total:null};
-  if(S.go&&S.go.running)return{t:`GO · TRACK-ID · ${S.go.left} LEFT`,f:null};
-  if(I.busy||I.queue){const tot=I.done+I.queue+1;return{t:`FILING ${I.done+1}/${tot} · ${I.now||""}`,f:(I.done+.5)/tot}}
-  if(K.busy)return{t:`DISCOGS ${K.done}/${K.total}`,f:K.total?K.done/K.total:0};
-  if(S.arrived)return{t:"CHECKING DROP FOLDER",f:null};
-  if(LB.n>0&&Date.now()-LB.since>400)return{t:"LOADING",f:null};   // quick answers never flash the bar
-  return null}
-function lbDraw(){const st=lbState(),el=$("lb");if(!el)return;
-  $("lb-idle").style.display=st?"none":"";el.style.display=st?"flex":"none";if(!st)return;
-  const N=20;let on;
-  if(st.f===null){const p=LB.tick%(N+3);on=k=>k>=p-3&&k<p}else{const m=Math.round(st.f*N);on=k=>k<m||(k===m&&LB.tick%2)}
-  $("lb-t").textContent=st.t;$("lb-cells").innerHTML=Array.from({length:N},(_,k)=>`<i class="${on(k)?"on":""}"></i>`).join("")}
-setInterval(()=>{LB.tick++;if(lbState()||LB.n||$("lb").style.display!=="none")lbDraw()},160);
-async function lbPoll(){try{LB.srv=await _fetch("/api/busy").then(r=>r.json())}catch(e){}
-  lbDraw();const S=LB.srv||{};const active=(S.go||{}).running||(S.intake||{}).busy||(S.intake||{}).queue||(S.lookup||{}).busy||S.arrived||(S.gear||{}).busy||(S.card||{}).busy;
-  LB.poll=setTimeout(lbPoll,active?1500:6000)}
-lbPoll();
-async function api(url,body){
-  const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
-  const r=await fetch(url,o); const j=await r.json().catch(()=>({}));
-  if(!r.ok||j.error){toast(j.error||("Error "+r.status));throw new Error(j.error)}
-  return j;
-}
-function toast(t,ms=2600){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",ms)}
-function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
-
-/* ======================================================= GO: every new recording in, Track-ID by itself */
-let GOP={plan:null,pick:{},names:{},t:null};
-async function goLoad(){clearTimeout(GOP.t);let p;try{p=await api("/api/go")}catch(e){return}GOP.plan=p;
-  const c=p.chips||{cards:[],sticks:[]};
-  $("fz-gear").innerHTML=(c.cards.length?c.cards.map(r=>`<span>🎙 H6 CARD ${esc(fzDrive(r.root))} · ${r.n} RECORDINGS</span>`).join(""):`<span class="off">🎙 NO H6 CARD</span>`)+
-    (c.sticks.length?c.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""}${s.error?" · can't read":" · "+s.n+" HISTORIES"}</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
-    (p.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
-  for(const n of p.new)if(!(n.take in GOP.pick))GOP.pick[n.take]=n.on;
-  goRender();cdLoad();hlLoad();
-  if(view==="fuse")GOP.t=setTimeout(goLoad,p.go.running||(CD.p&&CD.p.job&&CD.p.job.busy)?2000:6000)}
-function goStateTxt(it){const G=(LB.srv&&LB.srv.gear)||{};
-  if(it.state==="bringing")return`${({LISTENING:"LISTENING",MASTERING:"MASTERING",COPYING:"COPYING",CHECKING:"CHECKING",JOINING:"JOINING","LISTENING CHECK":"LISTENING CHECK"})[G.step]||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`;
-  return({waiting:"WAITING",trackid:"TRACK-ID",ready:"✓ READY",error:"⚠ PROBLEM"})[it.state]||it.state.toUpperCase()}
-function goRender(){const p=GOP.plan,el=$("go");if(!p||!el)return;const g=p.go&&(p.go.running||p.go.finished!==GOP.dismissed)?p.go:{items:[]};
-  if(g.running||g.items.length){
-    const ok=g.items.filter(i=>i.state==="ready").length,bad=g.items.filter(i=>i.state==="error").length;
-    el.innerHTML=(g.running?`<div class="godone">GO · RUNNING SINCE ${esc(g.started)}</div><p class="fz muted" style="margin:0">You can close this tab or use the rest of Crate Boy meanwhile. The card and sticks are only read.</p>`:
-      `<div class="godone">DONE ${esc(g.finished)} · ${ok} READY IN PLAY${bad?` · ${bad} WITH A PROBLEM`:""}</div>`)+
-     `<div class="golist">${g.items.map(it=>`<div class="gorow ${it.state==="ready"?"ready":it.state==="error"?"error":""}" ${it.state==="ready"?`style="cursor:pointer" title="play it" onclick="goPlay(this.dataset.n)" data-n="${esc(it.name)}"`:""}><div class="gn"><b>${esc(it.name)}</b>
-       <small>${it.listened&&it.listened.unsure?`⚠ heard only ${it.listened.found} of ${it.listened.of} stick tracks: list kept as it was (is it the right stick list for this recording?)<br>`:""}${it.listened&&!it.listened.unsure?`🎧 heard ${it.listened.found} of ${it.listened.of} stick tracks at their real minute${it.listened.dropped&&it.listened.dropped.length?` · ${it.listened.dropped.length} only loaded, left out`:""}<br>`:""}${it.listen?"listening check on a set brought in earlier<br>":""}${it.fix?`FIX · replaces ${esc((it.was||[]).join(" + ")||"the old one")} (kept as .old)<br>`:""}${it.kind==="set"?esc(it.rec)+" · "+(it.tracks?`${it.tracks} tracks from the stick${it.to_rate?`, ${it.to_rate} to rate`:""}`:"no stick list"):it.state==="ready"?"brought in earlier, now analysed":"brought in earlier, Track-ID still to run"}${it.msg&&it.state!=="ready"?" · "+esc(it.msg):""}${it.check&&it.check.ok===false?" · ⚠ "+esc(fzQc(it.check)):""}</small></div>
-       <div class="gs">${goStateTxt(it)}${it.state==="ready"?"<br>▶ PLAY":""}</div></div>`).join("")}</div>`+
-     (g.running?"":`<button class="gobtn" onclick="show('play')">PLAY ▶<small>LISTEN + RATE</small></button>
-       ${p.new.length||p.trackid.length?` <button class="btn" style="margin-left:12px" onclick="goClear()">MORE TO DO: SHOW GO AGAIN</button>`:""}`);
-    return}
-  const on=p.new.filter(n=>GOP.pick[n.take]),tid=p.trackid;
-  if(!p.new.length&&!tid.length){el.innerHTML=`<div class="godone">NOTHING NEW</div><p class="fz" style="font-size:20px">${p.cards?"Every recording on the card is already in.":"Plug in the H6 SD card and your XDJ stick(s)."} Crate Boy looks every few seconds.</p>`;return}
-  el.innerHTML=`<button class="gobtn" onclick="goStart()" ${(!on.length&&!tid.length)||p.busy?"disabled":""}>GO ▶<small>${on.length?`${on.length} SET${on.length>1?"S":""}`:""}${on.length&&tid.length?" + ":""}${tid.length?`TRACK-ID ON ${tid.length}`:""}</small></button>
-   ${p.busy?`<p class="fz">A set is being brought in by hand right now. GO waits for it.</p>`:""}
-   ${p.new.length?`<div class="golist">${p.new.map(n=>`<div class="gorow ${GOP.pick[n.take]?"":"off"}"><input type="checkbox" ${GOP.pick[n.take]?"checked":""} onchange="GOP.pick['${esc(n.take)}']=this.checked;goRender()">
-     <div class="gn"><input value="${esc(GOP.names[n.take]??n.name)}" oninput="GOP.names['${esc(n.take)}']=this.value" title="the set's name in Track-ID: click to change">
-     <small>${n.kind==="listen"?`<b>LISTENING CHECK</b> · finds each of its ${n.tracks} stick tracks by sound and puts it at its real minute (old list kept as .csv.old)<br>`:""}${n.kind==="fix"?`<b>FIX</b> · replaces ${esc(n.was.join(" + "))} (the old files stay next to it as .old)<br>`:""}${esc(n.rec)} · ${esc(n.length)}${n.when&&!n.pinned?" · "+esc(n.when):""}<br>${n.lists.length?`${n.pinned?"📌 your confirmed":n.sure?"★★ sure":"★ likely, check it"} stick list · ${n.tracks} tracks${n.to_rate?`, ${n.to_rate} to rate`:""} · Track-ID without Shazam`:esc(n.note)}</small></div></div>`).join("")}</div>`:""}
-   ${tid.length?`<p class="fz" style="font-size:19px">Track-ID also runs on ${tid.length===1?"a set":"sets"} brought in earlier: ${tid.map(t=>esc(t.name)+(t.again?" (again: its result is out of date)":"")).join(" · ")}</p>`:""}
-   <p class="fz muted" style="font-size:17px">GO brings each ticked recording in (stick list, name, mastering, tidy start and end, check), then runs Track-ID on it, so it shows up ready in PLAY. The card and sticks are only read, never changed. Wrong list or name? Untick it and use BY HAND below.</p>`}
-async function goStart(){const p=GOP.plan;if(!p)return;const takes=p.new.filter(n=>GOP.pick[n.take]).map(n=>n.take);
-  const names={};for(const n of p.new)if(GOP.names[n.take]&&GOP.names[n.take]!==n.name)names[n.take]=GOP.names[n.take];
-  try{const r=await api("/api/go",{takes,names});beep(SFX.keep);GOP.plan.go=r;GOP.names={};goRender();clearTimeout(LB.poll);lbPoll();goLoad()}catch(e){}}
-function goPlay(n){localStorage.setItem("cb-play-set",n);PLY.set=null;show("play")}
-function goClear(){GOP.dismissed=GOP.plan.go.finished;goRender()}
-
-/* ======================================================= CHECK-UP: plain checks on every set brought in */
-let HL={h:null,t:0,go:""};
-async function hlLoad(force){const G=(GOP.plan&&GOP.plan.go)||{};if(G.running)return;
-  if(!force&&HL.h&&Date.now()-HL.t<60000&&HL.go===G.finished)return;HL.t=Date.now();HL.go=G.finished;
-  try{HL.h=await api("/api/health")}catch(e){return}hlRender()}
-function hlRender(){const h=HL.h,el=$("health");if(!h||!el)return;const G=(GOP.plan&&GOP.plan.go)||{};if(G.running){el.innerHTML="";return}
-  const bad=h.sets.filter(x=>!x.ok);
-  el.innerHTML=`<div class="cd"><div class="godone">CHECK-UP · ${h.ok} RIGHT${h.warn?` · ${h.warn} TO LOOK AT`:""}${h.bad?` · ${h.bad} WRONG`:""}</div>
-   ${h.so808_old?`<p class="fz" style="color:#9b1e3c">Pocket Track-ID is ${esc(h.so808)}: close it and open it again so it updates.</p>`:""}
-   ${bad.length?`<div class="golist">${bad.map(x=>`<div class="gorow ${x.bad.length?"error":""}"><div class="gn"><b>${esc(x.name)}</b><small>${[...x.bad.map(b=>"✕ "+b),...x.warn.map(w=>"? "+w)].map(esc).join("<br>")}</small></div></div>`).join("")}</div>`:
-     `<p class="fz muted" style="font-size:17px">Every set's list, date, heard minutes and Track-ID result check out.</p>`}</div>`}
-
-/* tabs too wide for the window: the mouse wheel (and shift + wheel) scrolls them sideways; the open tab stays in view */
-$("tabs").addEventListener("wheel",e=>{const t=$("tabs");if(t.scrollWidth<=t.clientWidth)return;e.preventDefault();t.scrollLeft+=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY},{passive:false});
-document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>b.scrollIntoView({block:"nearest",inline:"nearest"})));
-
-/* ======================================================= LIVE RATING: the phone's couch page on DESK and SORT while PLAY runs */
-let LR={hide:false};
-function lrPlace(){if(view==="play")LR.hide=false;const A=$("pl-audio"),on=!!(PLY.set&&A&&A.currentTime>0)&&(view==="desk"||view==="sort")&&!LR.hide;
-  let box=$("lr");if(!box){box=document.createElement("div");box.id="lr";
-    box.innerHTML=`<div class="lrh"><span>🎧 LIVE RATING · WHAT PLAY IS PLAYING NOW</span><button onclick="LR.hide=true;lrPlace()">HIDE</button></div><iframe title="live rating"></iframe>`}
-  if(on){const v=$("v-"+view);if(box.parentNode!==v)v.prepend(box);const f=box.querySelector("iframe");if(!f.src)f.src="/couch/?in=1"}
-  box.classList.toggle("on",on)}
-setInterval(lrPlace,1000);
-
-/* ======================================================= CARD: clear the H6 card once GO has it all */
-let CD={p:null,on:{},keep:{},sure:false,seen:""};
-async function cdLoad(){try{CD.p=await api("/api/card")}catch(e){return}
-  for(const r of CD.p.rows){if(!(r.take in CD.on))CD.on[r.take]=r.on;if(!(r.take in CD.keep))CD.keep[r.take]=r.keep}
-  cdRender()}
-function cdRender(){const p=CD.p,el=$("card");if(!p||!el)return;const j=p.job||{};const G=GOP.plan&&GOP.plan.go||{};
-  if(j.busy){el.innerHTML=`<div class="cd"><div class="godone">${esc(j.step||"CLEARING CARD")} · ${j.done|0}/${j.total}</div><p class="fz muted">Leave the card in until this says done.</p></div>`;return}
-  const res=j.result&&j.result.at!==CD.seen?j.result:null;
-  const head=res?`<div class="godone">✓ CARD CLEARED ${esc(res.at)} · ${res.cleared.length} RECORDING${res.cleared.length===1?"":"S"}</div>
-    ${res.kept.length?`<p class="fz">Raw WAV kept: ${res.kept.map(k=>esc(k.split(/[\\/]/).pop())).join(" · ")}</p>`:""}
-    ${res.problems.length?`<p class="fz" style="color:#9b1e3c">Left on the card: ${res.problems.map(esc).join(" · ")}</p>`:""}
-    <button class="btn" onclick="CD.seen=CD.p.job.result.at;cdRender()">OK</button>`:"";
-  if(G.running||p.go_busy||!p.rows.length){el.innerHTML=head?`<div class="cd">${head}</div>`:"";return}
-  const on=p.rows.filter(r=>CD.on[r.take]),gb=on.reduce((a,r)=>a+r.gb,0),kgb=on.filter(r=>CD.keep[r.take]).reduce((a,r)=>a+r.gb,0);
-  const nb=p.rows.filter(r=>r.brought).length;
-  el.innerHTML=`<div class="cd">${head}<div class="godone">H6 CARD · ${nb} RECORDING${nb===1?"":"S"} ALREADY IN</div>
-   <p class="fz" style="font-size:19px">Clear them so your next set starts on an empty card. Your sets are safe as MP3s in my sets. Tick <b>KEEP RAW</b> to put the untouched WAV on this PC first (${esc(p.raw_dir)}${p.free_gb!=null?`, ${p.free_gb} GB free`:""}).</p>
-   <div class="golist">${p.rows.map(r=>`<div class="gorow ${CD.on[r.take]?"":"off"}"><input type="checkbox" ${CD.on[r.take]?"checked":""} onchange="CD.on[this.dataset.t]=this.checked;CD.sure=false;cdRender()" data-t="${esc(r.take)}" title="clear it from the card">
-     <div class="gn"><b>${esc(r.set||r.rec)}</b><small>${esc(r.rec)} · ${esc(r.length)} · ${r.gb} GB · ${esc(r.note)}</small></div>
-     <label class="kr"><input type="checkbox" ${CD.keep[r.take]?"checked":""} onchange="CD.keep[this.dataset.t]=this.checked;CD.sure=false;cdRender()" data-t="${esc(r.take)}">KEEP RAW</label></div>`).join("")}</div>
-   ${on.length?(CD.sure?`<button class="gobtn" onclick="cdClear()">SURE? CLEAR ${on.length}<small>DELETES ${gb.toFixed(1)} GB FROM THE CARD${kgb?` · ${kgb.toFixed(1)} GB KEPT FIRST`:""}</small></button> <button class="btn" style="margin-left:12px" onclick="CD.sure=false;cdRender()">CANCEL</button>`:
-     `<button class="btn" onclick="CD.sure=true;cdRender()">CLEAR ${on.length} FROM THE CARD…</button>`):""}
-   ${p.waiting?`<p class="fz muted" style="font-size:17px">${p.waiting} recording${p.waiting===1?" is":"s are"} still waiting for GO and stay${p.waiting===1?"s":""} on the card.</p>`:""}</div>`}
-async function cdClear(){const p=CD.p;const clear=p.rows.filter(r=>CD.on[r.take]).map(r=>r.take),keep=clear.filter(t=>CD.keep[t]);
-  CD.sure=false;try{await api("/api/card",{clear,keep});beep(SFX.keep);clearTimeout(LB.poll);lbPoll();cdLoad()}catch(e){cdLoad()}}
-
-/* ======================================================= BACK: ratings into Rekordbox, sticks refreshed */
-let BK={s:null,burning:false};
-async function bkLoad(){BK.at=Date.now();try{BK.s=await api("/api/back")}catch(e){return}
-  if(BK.s.fresh&&BK.s.can_burn)return bkBurn();bkRender()}
-async function bkBurn(anyway){if(BK.burning)return;BK.burning=true;
-  try{await api("/api/back/burn",{anyway:!!anyway});beep(SFX.keep)}catch(e){}
-  try{BK.s=await api("/api/back")}catch(e){}BK.burning=false;bkRender()}
-/* the three ways, in one look: phone, Rekordbox to here, here to Rekordbox */
-function syncRender(){const b=BK.s,l=S.link||{},line=(ok,name,txt,btn="")=>`<div class="item"><span class="pill">${ok?"✓":"!"}</span><span class="nm" style="white-space:normal"><b>${name}</b><br>${txt}</span>${btn}</div>`;
-  const e=b.export,age=e.age_min==null?"":e.age_min<60?e.age_min+" min":e.age_min<2880?Math.round(e.age_min/60)+" h":Math.round(e.age_min/1440)+" days",old=!e.name||b.rb_changed;
-  $("sync").innerHTML=`<div class="list">`+
-    line(l.state==="ok"&&!l.failed,"PHONE ⇄ CRATE BOY",l.state==="ok"?`up to date, looked at ${esc(l.last)}${l.failed?` · ${l.failed} with a problem`:""}`:l.state==="off"?"not connected":esc(l.msg),`<button class="btn sm" onclick="show('dig')">SEE</button>`)+
-    line(b.live.state==="ok"||!old&&b.live.state!=="error","REKORDBOX → CRATE BOY",b.live.state==="ok"?`read directly: ${b.live.n.toLocaleString()} tracks, looked at ${esc(b.live.at.slice(11,16))}`:
-      b.live.state==="installing"?"setting up the reader, once…":b.live.state==="starting"?"reading…":(b.live.state==="error"?`could not read directly: ${esc(b.live.msg)}. Using your export instead: `:"")+(!e.name?"no collection yet: export it from Rekordbox":`your collection from ${age} ago${b.rb_changed?" · Rekordbox changed since: export again when you like":""}`),b.live.state==="off"?`<button class="btn sm dark" onclick="rbDirect(true)">READ DIRECTLY</button>`:b.live.state==="error"?`<button class="btn sm" onclick="rbDirect(true,true)">TRY AGAIN</button><button class="btn sm" onclick="rbDirect(false)">OFF</button>`:b.live.state==="ok"?`<button class="btn sm" onclick="rbDirect(false)" title="go back to reading your exports">OFF</button>`:"")+
-    line(!b.todo&&(!b.burned.at||b.done),"CRATE BOY → REKORDBOX",b.burned.at&&!b.done?(b.imported?"imported, the last check is open (below)":`${b.ready_n+b.fixes} change${b.ready_n+b.fixes===1?"":"s"} in the file, waiting for your import (below)`):b.todo?`${b.todo} waiting for a fresh export (below)`:"nothing waiting")+`</div>`;
-  const n=b.ready_n+b.fixes+b.pending;$("rdy").style.display=n?"":"none";
-  $("rdy-h").textContent=`ON THE WAY TO REKORDBOX (${b.ready_n+b.fixes})${b.pending?` · ${b.pending} NOT IN YOUR COLLECTION YET`:""}`;
-  $("rdy-l").innerHTML=(b.pending?`<div class="item"><span class="nm" style="white-space:normal">${b.pending} rated, but the track is not in your collection yet. They go along by themselves once it is.</span><button class="btn sm" onclick="openSession('pending')">OPEN</button></div>`:"")+
-    (b.fixes?`<div class="item"><span class="nm">${b.fixes} tidied comment${b.fixes===1?"":"s"} from CHECK</span><button class="btn sm" onclick="fixDrop()">DROP</button></div>`:"")+
-    b.ready.map(r=>`<div class="item"><span class="nm" style="white-space:normal">${esc(r.title)} · ${esc(r.artist)}<br><span class="muted">${r.rating!=null?r.rating+"★ ":""}${esc([r.tags,r.genre].filter(Boolean).join(" · "))}${r.auto?" · matched by itself":""}</span></span><button class="btn sm" data-c="${esc(r.id)}" onclick="rdyChange(this.dataset.c)" title="takes it off this list and opens it in SORT">CHANGE</button></div>`).join("")+
-    (b.ready_n>b.ready.length?`<span class="muted">and ${b.ready_n-b.ready.length} more</span>`:"")}
-async function rbDirect(on,quiet){if(on&&!quiet&&!confirm("Crate Boy will read your collection from Rekordbox by itself, so you no longer export it just to keep Crate Boy current.\n\nIt only reads a copy. Rekordbox is never changed. The first time it installs a small free reader (pyrekordbox, not made by the Rekordbox company).\n\nYou still export when ratings go back, because only an export has your cues."))return;
-  try{await api("/api/back/direct",{on})}catch(e){}bkLoad()}
-async function rdyChange(id){try{const r=await api("/api/back/change",{id});await openSession(r.sid);const i=sess.cards.findIndex(c=>c.id===id);if(i>=0)go(i)}catch(e){bkLoad()}}
-async function fixDrop(){if(!confirm("Drop the tidied comments? Nothing changes in Rekordbox. CHECK finds them again."))return;await api("/api/fixes",{clear:true});bkLoad()}
-function bkRender(){const b=BK.s,el=$("back");if(!b||!el||!S.link)return;syncRender();
-  const active=b.todo||(b.burned.at&&!b.done);
-  if(!active){el.innerHTML=b.burned.at&&b.done&&b.burned_age_h<36?`<div class="bk"><div class="godone">✓ ALL BACK · ${b.burned.n} TRACKS IN REKORDBOX${b.synced_any?" · STICKS READY TO EJECT":" · SYNC YOUR STICKS NEXT"}</div></div>`:"";return}
-  const st=[],cur=!!b.burned.at&&!b.done;
-  const s2=cur, s1=s2||b.fresh, s3=cur&&b.imported, s4=s3&&b.synced_any, s5=false;
-  const step=(ok,wait,n,html)=>`<div class="bkstep ${ok?"ok":wait?"wait":""}"><div class="n">${ok?"✓":n}</div><div class="b">${html}</div></div>`;
-  st.push(step(s1,false,1,s1?`${b.newer>0?`<b>${b.newer} of your ratings belong to tracks that are newer than this export: export once more so they go along.</b><br>`:""}Fresh collection export in Crate Boy: ${esc(b.export.name)}${b.export.age_min!=null?` (${b.export.age_min<60?b.export.age_min+" min":Math.round(b.export.age_min/60)+" h"} old)`:""}.`:
-    `In Rekordbox: <b>File → Export Collection in xml format</b>, and save it into<br><code>${esc(b.in_dir)}</code><small>Replace the old one. Crate Boy sees it by itself. It has to be fresh, because the import copies whole tracks, cues included.</small>${b.can_burn&&b.export.name?`<div style="margin-top:6px"><button class="btn sm" onclick="if(confirm('Only if you changed no cues, grids or tags in Rekordbox since that export: the import would undo them. Use the export you have?'))bkBurn(true)">NOTHING CHANGED: USE THE ONE FROM ${b.export.age_min<2880?Math.round(b.export.age_min/60)+" H":Math.round(b.export.age_min/1440)+" DAYS"} AGO</button></div>`:""}`));
-  st.push(step(s2,!s1,2,s2?`Import file made: ${b.burned.n} tracks with your new stars and tags (${esc(b.burned.at)}).`:
-    `Crate Boy makes the import file by itself as soon as the export is in${b.todo?` (${b.todo} tracks waiting)`:""}.`));
-  st.push(step(s3,!s2,3,s3?"Imported into your Rekordbox collection.":
-    `First a backup: <b>File → Library → Backup Library</b>. Then in Rekordbox: left side <b>rekordbox xml</b> (click its ⟳ refresh) → <b>Playlists → ${esc(b.burned.playlist||"Crate Boy …")}</b> → click a track, <b>Ctrl+A</b> → right-click → <b>Import To Collection</b>.
-     ${b.set_up?"":`<small>Only the first time: Rekordbox → Preferences → Advanced → Database → rekordbox xml → Imported Library = <code>${esc(b.fixed)}</code> (always the same file from now on). Try 2 or 3 tracks first and check that cues, grid and key stayed.</small>`}
-     ${s2?`<div style="margin-top:8px"><button class="btn dark" onclick="bkMark({imported:true,ts:BK.s.ts})">DONE IN REKORDBOX ▶</button></div>`:""}`));
-  st.push(step(s4,!s3,4,s4?`Stick${(b.sticks||[]).filter(x=>x.synced).length>1?"s":""} updated: ${(b.sticks||[]).filter(x=>x.synced).map(x=>esc(fzDrive(x.root))).join(", ")||"yes"}.`:
-    `Plug in the rate stick (and your main sticks) and click each one under <b>Devices</b> in Rekordbox. Its synced playlists update by themselves: rated tracks drop out of the to-rate lists.
-     <small>Only the first time: in the stick's <b>Sync Manager</b>, tick "Synchronize playlists with a device" and the playlists it should carry. Crate Boy ticks this step off when it sees the stick change.</small>`));
-  st.push(step(s5,!s4,5,s5?`Checked: all ${b.verified.of} new ratings are in Rekordbox. Sticks are ready to eject.`:
-    b.live.state==="ok"?(b.verified?`Only ${b.verified.ok} of ${b.verified.of} ratings are in Rekordbox so far. Did Import To Collection run on all tracks? If not, do step 3 again. Crate Boy keeps looking.`:"Nothing to do: Crate Boy looks into Rekordbox and checks that every new star landed."):
-    b.verified?`New export found, but only ${b.verified.ok} of ${b.verified.of} ratings are in it. Did Import To Collection run on all tracks? Do step 3 again, then export once more.`:
-    `Last one: <b>File → Export Collection in xml format</b> into Crate Boy's IN again. Crate Boy checks every new star landed, and this export is already the fresh one for next time.`));
-  el.innerHTML=`<div class="bk"><div class="godone">NEXT IN REKORDBOX</div>${b.rb_changed&&!s2?`<p class="fz">Rekordbox changed after that export. If you edited cues or grids since, export again first.</p>`:""}${st[[s1,s2,s3,s4,s5].indexOf(false)]||""}
-    <details ${BK.all?"open":""} ontoggle="BK.all=this.open"><summary class="fz" style="cursor:pointer;font-size:17px">all 5 steps</summary>${st.join("")}</details>
-    ${b.burned.at?`<p class="fz muted" style="font-size:16px"><a href="#" onclick="bkMark({reset:true});return false">start over</a> · <a href="#" onclick="api('/api/open',{what:'out'});return false">open the folder with the import files</a></p>`:""}</div>`}
-async function bkMark(o){try{BK.s=await api("/api/back/mark",o);beep(SFX.tick)}catch(e){}bkLoad()}
-
-/* ======================================================= FUSE: bring a set in (card + sticks are only read) */
-let FZ={cin:"",cout:"",replace:true,b2b:false,partner:"",master:true,trim:true,g:null,take:null,hist:"",hist2:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
-function fzLen(s){if(!s)return"?";s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${String(m).padStart(2,"0")}m`:`${m} min`}
-function fzDrive(r){return String(r||"").replace(/[\\/]+$/,"")}
-async function loadFuse(){clearTimeout(FZ.t);if(!$("fz-hand").open)return;
-  try{FZ.g=await api("/api/gear")}catch(e){return}
-  const g=FZ.g,takes=g.recorders.flatMap(r=>r.takes.map(t=>({...t,root:r.root})));
-  if(!takes.length){$("fz-takes").innerHTML=`<p class="muted">Plug in the H6 SD card and your XDJ stick(s). Crate Boy looks every few seconds.</p>`;$("fz-pick").innerHTML="";}
-  else{if(!FZ.take||!takes.find(t=>t.id===FZ.take))fzTake(takes[0].id,true);
-    $("fz-takes").innerHTML=takes.slice(0,24).map(t=>`<button class="${t.id===FZ.take?"on":""}" onclick="fzTake(this.dataset.id)" data-id="${esc(t.id)}">${esc(t.name)} · ${fzLen(t.secs)}${t===takes[0]?" · NEWEST":""}<br><small>${t.when?"🕒 "+esc(t.when)+"<br>":""}${t.file&&!t.file.toUpperCase().startsWith(t.name.toUpperCase())?esc(t.file)+"<br>":""}${t.brought?"✓ brought in as "+esc(t.brought.name):"not brought in yet"}${fzSugTxt(t)}</small></button>`).join("");
-    if(!$("fz-pick").innerHTML)fzRender()}
-  if(view==="fuse")FZ.t=setTimeout(()=>{if(!FZ.g||!(LB.srv&&LB.srv.gear&&LB.srv.gear.busy))loadFuse();else FZ.t=setTimeout(loadFuse,3000)},6000)}
-function fzSecs(v){v=String(v||"").trim();if(!v)return "";const p=v.split(":").map(Number);if(p.some(isNaN))return null;return p.reduce((a,x)=>a*60+x,0)}
-function fzMs(s){s=Math.round(s||0);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-function fzPlan(p){if(!p||!p.trim)return p&&p.master?" Mastered.":"";
-  return ` ${p.master?"Mastered, ":""}cut ${fzMs(p.cut_in)} at the start${p.cut_out<p.secs-1?`, ${fzMs(p.secs-p.cut_out)} at the end`:""}, fade in ${p.fade_in} s, fade out ${p.fade_out} s${p.abrupt_end?" (the recording stopped mid-track)":""}. Now ${fzLen(p.out_secs)}.`}
-function fzDraw(env,p,label){if(!env||!env.avg||!env.avg.length)return"";
-  const id="fzc"+Math.random().toString(36).slice(2);setTimeout(()=>{const c=$(id);if(!c)return;const W=c.width=c.clientWidth*2,H=c.height=140,x=c.getContext("2d"),cs=getComputedStyle(document.body),
-    g0=cs.getPropertyValue("--g0")||"#0f380f",g1=cs.getPropertyValue("--g1")||"#306230",g2=cs.getPropertyValue("--g2")||"#8bac0f";
-    const n=env.avg.length,bw=W/n,y=v=>H-(Math.max(0,v+60)/60)*H;
-    for(let i=0;i<n;i++){x.fillStyle=g2;x.fillRect(i*bw,y(env.top[i]),Math.ceil(bw),H-y(env.top[i]));x.fillStyle=g0;x.fillRect(i*bw,y(env.avg[i]),Math.ceil(bw),H-y(env.avg[i]))}
-    if(p){const X=t=>t/env.secs*W;x.fillStyle="rgba(155,30,60,.35)";
-      if(p.cut_in>0)x.fillRect(0,0,X(p.cut_in),H);if(p.cut_out<env.secs)x.fillRect(X(p.cut_out),0,W-X(p.cut_out),H);
-      x.strokeStyle="#9b1e3c";x.lineWidth=3;x.beginPath();x.moveTo(X(p.cut_in),H);x.lineTo(X(p.cut_in+p.fade_in),0);x.moveTo(X(p.cut_out-p.fade_out),0);x.lineTo(X(p.cut_out),H);x.stroke()}},0);
-  return `<div class="fz" style="margin:4px 0 2px">${label}</div><canvas id="${id}" style="width:100%;height:70px;border:3px solid var(--g0);background:var(--g3)"></canvas>`}
-async function fzWave(){const t=fzTakeObj(),el=$("fz-wave");if(!t||!el)return;
-  try{const r=await api("/api/gear/preview?take="+encodeURIComponent(t.id));const b=r.before;
-    el.innerHTML=b&&b.env?fzDraw(b.env,b,`BEFORE · red = cut, slopes = fades ·${fzPlan(Object.assign({trim:true,out_secs:b.cut_out-b.cut_in},b))}`)+(r.after?fzDraw(r.after,null,"AFTER (mastered)"):""):`<span class="muted fz">Press SHOW CUTS to see where it would cut and fade (takes a short listen, the card is only read).</span>`}catch(e){}}
-async function fzPreview(){const t=fzTakeObj();if(!t)return;try{await api("/api/gear/preview",{take:t.id});clearTimeout(LB.poll);lbPoll();
-  const w=async()=>{const j=await api("/api/gear");if(j.job&&j.job.busy){$("fz-wave").innerHTML=`<span class="muted fz">Listening … ${j.job.done}%</span>`;return setTimeout(w,1500)}fzWave()};setTimeout(w,800)}catch(e){}}
-function fzSugTxt(t){const sg=t.suggest||[];if(!sg.length)return "<br>no stick history fits";
-  return "<br>list: "+sg.map(x=>{const st=(FZ.g.sticks.find(s=>s.root===x.root)||{histories:[]}),h=st.histories.find(h=>h.id===x.id);return esc(fzDrive(x.root))+" "+esc(h?h.name.replace("HISTORY ",""):x.id)+(x.sure?" ★★":" ★")}).join(" + ")}
-function fzQc(qc){if(!qc)return"";if(qc.ok)return"Checked: plays clean, no gaps or clicks.";if(qc.ok===null)return"(The check could not run.)";
-  const h=qc.holes||[],rec=h.filter(x=>x.in_recording).length;
-  return "⚠ "+(qc.problems||[]).slice(0,4).join("; ")+(h.length?(rec===h.length?" (already in the recording on the card)":rec?` (${rec} of them already in the recording)`:" (made by the conversion: bring it in again)"):"")}
-function fzTakeObj(){const g=FZ.g;return g?g.recorders.flatMap(r=>r.takes).find(t=>t.id===FZ.take):null}
-async function fzTake(id,auto){FZ.take=id;FZ.edited=false;FZ.cin="";FZ.cout="";const t=fzTakeObj();
-  const sg=(t&&t.suggest||[]);FZ.hist=sg[0]?sg[0].root+"|"+sg[0].id:"";FZ.hist2=sg[1]?sg[1].root+"|"+sg[1].id:"";
-  document.querySelectorAll("#fz-takes button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
-  await fzHist(FZ.hist)}
-async function fzHist(v,v2){FZ.hist=v;if(v2!==undefined)FZ.hist2=v2;if(!v)FZ.hist2="";FZ.tracks=[];FZ.bpm="";FZ.style="";FZ.arc="";
-  if(v){const [root,id]=v.split("|"),[root2,id2]=(FZ.hist2||"|").split("|");try{const r=await api(`/api/gear/history?root=${encodeURIComponent(root)}&id=${id}&root2=${encodeURIComponent(root2||"")}&id2=${id2||""}`);FZ.tracks=r.tracks||[];FZ.bpm=r.bpm||"";FZ.style=r.style||"";FZ.arc=r.arc||""}catch(e){}}
-  fzRender()}
-function fzAuto(){const t=fzTakeObj()||{},d=new Date(),dd=t.day||(String(d.getDate()).padStart(2,"0")+"."+String(d.getMonth()+1).padStart(2,"0")+"."+d.getFullYear());
-  const me=FZ.me||(FZ.g&&FZ.g.me)||"me",b2b=FZ.b2b&&FZ.partner.trim()?`${me} b2b ${FZ.partner.trim()}`:"";
-  return [dd,b2b,FZ.word,FZ.bpm,FZ.style||(!FZ.word&&!FZ.bpm?"set":""),[t.length,FZ.arc].filter(Boolean).join(" ")].filter(Boolean).join(" - ")}
-function fzRender(){const t=fzTakeObj();if(!t){$("fz-pick").innerHTML="";return}
-  const g=FZ.g,sug=new Map((t.suggest||[]).map(s=>[s.root+"|"+s.id,s.sure]));
-  const optsFor=(sel,skipRoot)=>g.sticks.filter(s=>s.root!==skipRoot).flatMap(s=>s.histories.slice().reverse().map(h=>{const v=s.root+"|"+h.id;
-    return `<option value="${esc(v)}" ${v===sel?"selected":""}>${sug.has(v)?(sug.get(v)?"★★ ":"★ "):""}${esc(fzDrive(s.root))} ${esc(h.name)} · ${h.n} tracks · ${esc(h.first)}</option>`}));
-  const opts=optsFor(FZ.hist,""),r1=(FZ.hist||"|").split("|")[0],opts2=FZ.hist&&g.sticks.length>1?optsFor(FZ.hist2,r1):[];
-  if(!FZ.edited)FZ.name=fzAuto();
-  const busy=LB.srv&&LB.srv.gear&&LB.srv.gear.busy;
-  $("fz-pick").innerHTML=`<h3>${esc(t.name)} · ${fzLen(t.secs)}</h3>
-   ${t.brought?`<p class="fz">✓ Already brought in as <b>${esc(t.brought.name)}</b> (${esc(t.brought.on)}).${fzPlan(t.brought.plan)} ${fzQc(t.brought.check)} To make it again, tick "replaces" further down.</p>`:""}
-   <p class="fz" style="margin:6px 0">TRACKLIST FROM THE STICK<br><select onchange="fzHist(this.value)" style="width:100%"><option value="">none: Track-ID finds the tracks by listening</option>${opts.join("")}</select>
-   ${opts2.length?`<br><span style="display:block;margin-top:6px">ALSO FROM THE OTHER STICK (optional)</span><select onchange="fzHist(FZ.hist,this.value)" style="width:100%"><option value="">nothing from the other stick</option>${opts2.join("")}</select>`:""}
-   <br><small class="muted">★★ = sure match, ★ = likely, picked by lining up the card's recordings with each stick's histories in play order (plus your phone notes and set lists). Each stick only knows the tracks loaded from it; in a b2b the other DJ's tracks stay gaps.</small></p>
-   ${FZ.tracks.length?`<div class="fzlist">${FZ.tracks.map(x=>`<div class="${x.stars?"":"u"}">${x.n}. ${esc(x.artist)} - ${esc(x.title)}${x.stars?" · "+"★".repeat(x.stars):" · to rate"}${x.placed?" · other stick, spot guessed by BPM":""}</div>`).join("")}</div>`:""}
-   <p class="fz" style="margin:10px 0 4px">NAME IN TRACK-ID</p>
-   <input id="fz-word" placeholder="optional: the night's name" value="${esc(FZ.word)}" oninput="FZ.word=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
-   <label class="fz" style="display:block;margin:2px 0 6px"><input type="checkbox" ${FZ.b2b?"checked":""} onchange="FZ.b2b=this.checked;fzRender()"> B2B</label>
-   ${FZ.b2b?`<input id="fz-b2b" list="fz-partners" placeholder="b2b with who?" value="${esc(FZ.partner)}" oninput="FZ.partner=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">
-   ${g.me?"":`<input placeholder="your DJ name (asked once)" value="${esc(FZ.me||"")}" oninput="FZ.me=this.value;if(!FZ.edited){FZ.name=fzAuto();$('fz-name').value=FZ.name}" style="width:100%;margin-bottom:6px">`}
-   <datalist id="fz-partners">${(g.b2b_partners||[]).map(p=>`<option value="${esc(p)}">`).join("")}</datalist>`:""}
-   <input id="fz-name" value="${esc(FZ.name)}" oninput="FZ.name=this.value;FZ.edited=true" style="width:100%">
-   <p class="fz" style="margin:10px 0 4px">START + END <button class="btn sm" onclick="fzPreview()" ${busy?"disabled":""}>SHOW CUTS</button></p>
-   <div id="fz-wave"></div>
-   <p class="fz" style="margin:6px 0 0">BY HAND (optional, time in the recording): START <input id="fz-cin" placeholder="auto" value="${esc(FZ.cin)}" oninput="FZ.cin=this.value" style="width:110px"> END <input id="fz-cout" placeholder="auto" value="${esc(FZ.cout)}" oninput="FZ.cout=this.value" style="width:110px">
-   <br><small class="muted">e.g. 1:09:18. A soft fade lands right there.</small></p>
-   <p class="fz" style="margin:10px 0 0"><label><input type="checkbox" ${FZ.master?"checked":""} onchange="FZ.master=this.checked"> MASTER with your Ableton set chain</label><br>
-   <label><input type="checkbox" ${FZ.trim?"checked":""} onchange="FZ.trim=this.checked"> TIDY START + END (cut the quiet bits, fade where it sounds better)</label></p>
-   ${t.brought?`<div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn dark" onclick="fzRetrack()" ${busy?"disabled":""}>CHANGE TRACKLIST ▶</button>
-   <span class="muted fz">Puts the list picked above next to <b>${esc(t.brought.name)}</b> (old list kept as backup, no new MP3). Then run Pocket Track-ID on it again, with Shazam on, so it checks the list.</span></div>`:""}
-   ${t.brought?`<p class="fz" style="margin:12px 0 0"><label><input type="checkbox" ${FZ.replace?"checked":""} onchange="FZ.replace=this.checked"> BRING IN AGAIN replaces <b>${esc(t.brought.name)}</b> (the old MP3 + list stay next to it as .old)</label></p>`:""}
-   <div style="margin-top:12px;display:flex;gap:10px;align-items:center"><button class="btn ${t.brought?"":"dark"}" onclick="fzBring()" ${busy||!g.dest_ok?"disabled":""}>BRING IN ▶</button>
-   <span class="muted fz" id="fz-msg">${busy?"Bringing in "+esc(LB.srv.gear.name)+" …":"Makes an MP3 320 in Track-ID's my sets with the tracklist next to it. The recording on the card and the stick are only read, never changed."}</span></div>`;fzWave()}
-async function fzRetrack(){const t=fzTakeObj();if(!t)return;const [root,hid]=(FZ.hist||"|").split("|");
-  const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
-  try{const [root2,hid2]=(FZ.hist2||"|").split("|");const r=await api("/api/gear/retrack",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",root2:FZ.hist?root2:"",hid2:FZ.hist?hid2:"",hname});beep(SFX.keep);
-    toast(r.tracks?`✓ New tracklist (${r.tracks} tracks). Now run Pocket Track-ID on it again.`:"✓ Tracklist removed: Track-ID will find the tracks by listening.",7000);$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
-async function fzBring(){const t=fzTakeObj();if(!t)return;const ci=fzSecs(FZ.cin),co=fzSecs(FZ.cout);
-  if(ci===null||co===null){toast("Write the times like 1:09:18");return}const [root,hid]=(FZ.hist||"|").split("|");
-  const h=FZ.g.sticks.find(s=>s.root===root),hname=h?(h.histories.find(x=>String(x.id)===hid)||{}).name:"";
-  try{const [root2,hid2]=(FZ.hist2||"|").split("|");const r=await api("/api/gear/bring",{take:t.id,root:FZ.hist?root:"",hid:FZ.hist?hid:"",root2:FZ.hist?root2:"",hid2:FZ.hist?hid2:"",hname,name:FZ.name,master:FZ.master,trim:FZ.trim,b2b:FZ.b2b?FZ.partner.trim():"",me:FZ.me||"",cut_in:ci,cut_out:co,replace:!!(t.brought&&FZ.replace)});
-    beep(SFX.tick);toast("Bringing in "+r.name);clearTimeout(LB.poll);lbPoll();fzWait(r.name)}catch(e){}}
-async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||{};
-  if(job.busy){$("fz-msg")&&($("fz-msg").textContent=`${({LISTENING:"Listening to",MASTERING:"Mastering",COPYING:"Copying",CHECKING:"Checking"})[job.step]||"Bringing in"} ${name} … ${job.total?Math.round(100*job.done/job.total):0}%`);return setTimeout(()=>fzWait(name),2000)}
-  if(job.error){toast("Could not bring it in: "+job.error,6000);return}
-  const qc=job.result&&job.result.check;
-  toast(`✓ ${name} is in Track-ID's my sets${job.result&&job.result.tracks?" with "+job.result.tracks+" tracks":""}. ${fzQc(qc)}`,qc&&qc.ok===false?15000:7000);FZ.last=job.result;FZ.g=j;$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
-
-/* ======================================================= PLAY: the PC plays, StroboCop + phone follow this clock */
-let PLY={sets:[],prefs:{lights:true,lead_ms:180},set:null,cur:-1,test:null,lastRep:0,clock:null};
-function plHms(t){t=Math.max(0,Math.round(t||0));return Math.floor(t/3600)+":"+String(Math.floor(t%3600/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")}
-async function plLoad(){try{const r=await api("/api/play/sets");PLY.sets=r.sets;PLY.prefs=r.prefs}catch(e){return}
-  const v=PLY.set?PLY.set.name:(localStorage.getItem("cb-play-set")||"");
-  $("pl-set").innerHTML=`<option value="">— pick a set —</option>`+PLY.sets.map(s=>`<option ${s.name===v?"selected":""} value="${esc(s.name)}">${esc(s.name)}${s.to_rate?" · "+s.to_rate+" to rate":""}${s.analysed?"":" · not analysed yet"}</option>`).join("");
-  if(v&&(!PLY.set||PLY.set.name!==v))plPick(v,true);else if(PLY.set){PLY.set=PLY.sets.find(s=>s.name===PLY.set.name)||PLY.set;plRenderTl()}
-  plLights();try{COUCHS=await api("/api/play/couch")}catch(e){}plCouchDraw()}
-function plPick(name,quiet){const A=$("pl-audio");PLY.set=PLY.sets.find(s=>s.name===name)||null;PLY.cur=-1;PLY.test=null;localStorage.setItem("cb-play-set",name||"");
-  if(!PLY.set){A.removeAttribute("src");A.load();$("pl-now").textContent="Pick a set.";$("pl-tl").innerHTML="";$("pl-info").textContent="";plReport("stopped");plLights();return}
-  A.src="/api/play/audio?set="+encodeURIComponent(name);A.load();
-  const s=PLY.set;$("pl-info").textContent=!s.analysed?"Track-ID hasn't analysed this set yet: no tracklist and no light map. Run it in Pocket Track-ID, then come back.":
-    `${s.tracks.length} tracks · ${s.to_rate} still to rate${s.map?" · light map ready":" · no light map yet"}`;
-  plRenderTl();plTick(true);plReport("stopped",true);plLights()}
-function plRenderTl(){const T=PLY.set?PLY.set.tracks:[];
-  $("pl-tl").innerHTML=T.map((t,i)=>`<div class="${i===PLY.cur?"on":i<PLY.cur?"done":""}" onclick="plSeek(${i})"><b>${plHms(t.t).replace(/^0:/,"")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><span class="r">${t.stars?"★".repeat(t.stars):t.rate?"TO RATE":""}</span></div>`).join("")}
-function plSeek(i){const A=$("pl-audio"),t=PLY.set&&PLY.set.tracks[i];if(!t)return;PLY.test=null;A.currentTime=t.t+0.5;if(A.paused)A.play().catch(()=>{});plTick(true);plReport(null,true)}
-function plTick(force){const A=$("pl-audio"),T=PLY.set?PLY.set.tracks:[];if(!T.length)return;
-  let i=-1;for(let k=0;k<T.length;k++)if(T[k].t<=A.currentTime+0.5)i=k;if(i===PLY.cur&&!force)return;
-  const ch=i!==PLY.cur;PLY.cur=i;plRenderTl();const t=T[i];
-  $("pl-now").innerHTML=t?`<small>NOW · TRACK ${i+1}/${T.length}${t.rate?" · TO RATE ★":""}</small>${esc(t.artist)} – ${esc(t.title)}`:`<small>${esc(PLY.set.name)}</small>▶ press play`;
-  const row=$("pl-tl").children[i];if(row&&ch)row.scrollIntoView({block:"nearest"})}
-async function plReport(state,seek){const A=$("pl-audio");const st=state||(PLY.test?"test":A.paused?"paused":"playing");PLY.lastRep=Date.now();
-  try{PLY.clock=await api("/api/play/report",{set:PLY.set?PLY.set.name:"",state:PLY.set?st:"stopped",pos_s:A.currentTime||0,seek:!!seek})}catch(e){}}
-(function(){const A=$("pl-audio");
-  ["play","pause","seeked","ended"].forEach(ev=>A.addEventListener(ev,()=>{plReport(ev==="ended"?"stopped":null,ev==="seeked");plLights()}));
-  A.addEventListener("timeupdate",()=>{plTick();
-    if(PLY.test&&A.currentTime>=PLY.test.to){A.currentTime=PLY.test.from;plReport("test",true)}
-    if(Date.now()-PLY.lastRep>1000&&!A.paused)plReport()})})();
-setInterval(async()=>{if(view!=="play")return;try{PLY.clock=await api("/api/play/clock")}catch(e){}plLights(true)},2000);
-function plLights(soft){const el=$("pl-lights");if(!el)return;const c=PLY.clock||{},sc=c.strobocop,P=PLY.prefs,s=PLY.set;
-  if(soft&&document.activeElement&&document.activeElement.id==="pl-lead")return;
-  el.classList.toggle("on",!!sc);
-  el.innerHTML=`<p class="fz" style="margin:0 0 8px">${sc?`● StroboCop ${esc(sc.status||"on")}${sc.bulbs!=null?` · ${sc.connected??"?"}/${sc.bulbs} bulbs`:""}`:"○ StroboCop is not running. The set plays anyway; start StroboCop to get the light show."}</p>
-   <label class="fz"><input type="checkbox" ${P.lights?"checked":""} onchange="plPref({lights:this.checked})"> LIGHT SHOW ON</label>
-   <p class="fz" style="margin:10px 0 4px">${s&&s.map?"Light map ready for this set.":s?"No light map yet: Track-ID makes it when it analyses the set.":""}</p>
-   <button class="btn" onclick="plTest()" ${s&&s.map?"":"disabled"}>${PLY.test?"■ STOP TEST":"SYNC TEST"}</button>
-   ${PLY.test?`<p class="fz" style="margin:8px 0 4px">Watch the flashes: they should hit with the kick. Move the slider until they do.</p>
-   <div class="fz">LIGHTS EARLIER ◀ ▶ LATER</div>
-   <input id="pl-lead" type="range" min="-100" max="400" step="10" value="${P.lead_ms}" style="width:100%" oninput="$('pl-lead-v').textContent=this.value+' ms'" onchange="plPref({lead_ms:+this.value})">
-   <div class="fz"><b id="pl-lead-v">${P.lead_ms} ms</b> lead</div>
-   <button class="btn dark" style="margin-top:8px" onclick="plTestDone()">LOOKS RIGHT ▶ PLAY</button>`:`<p class="fz muted" style="margin:8px 0 0">Light lead: ${P.lead_ms} ms</p>`}`}
-let COUCHS={on:false,url:""};
-async function plCouch(on,newKey){try{COUCHS=await api("/api/play/couch",{on,new_key:!!newKey})}catch(e){}plCouchDraw()}
-function plCouchDraw(){const el=$("pl-couch");if(!el)return;el.classList.toggle("on",COUCHS.on);
-  el.innerHTML=COUCHS.on?`<p class="fz" style="margin:0 0 6px">Open this on your phone (same Wi-Fi as the PC):</p>
-   <div style="font-size:19px;word-break:break-all;background:var(--g0);color:var(--g3);padding:8px;user-select:all">${esc(COUCHS.url)}</div>
-   <p class="fz muted" style="margin:6px 0">It's also in Crate Boy Pocket (SET PLAYER → COUCH) after the next sync. The phone sees the tracklist and sends stars, nothing else. If Windows asks about Crate Boy and networks: Allow on private networks.</p>
-   <button class="btn sm" onclick="plCouch(false)">PHONE OFF</button> <button class="btn sm" onclick="plCouch(true,true)">NEW LINK</button>`:
-   `<p class="fz" style="margin:0 0 8px">Follow PLAY on your phone: live tracklist, ⏯ ⏭ and a rate pop-up 45 s into every track that still needs stars.</p><button class="btn" onclick="plCouch(true)">PHONE ON</button>${COUCHS.error?`<p class="fz">Could not open: ${esc(COUCHS.error)}</p>`:""}`}
-setInterval(async()=>{if(!PLY.set)return;try{const r=await _fetch("/api/play/cmd").then(r=>r.json());const A=$("pl-audio"),T=PLY.set.tracks;
-  for(const c of r.cmds||[]){if(c==="toggle"){if(A.paused)A.play().catch(()=>{});else A.pause()}
-    else if(T.length){const i=Math.max(0,Math.min(T.length-1,PLY.cur+(c==="next"?1:-1)));plSeek(i)}}}catch(e){}},1000);
-async function plPref(o){try{PLY.prefs=await api("/api/play/prefs",o)}catch(e){}plLights()}
-async function plTest(){const A=$("pl-audio");if(PLY.test){PLY.test=null;A.pause();plReport("paused",true);plLights();return}
-  try{const r=await api("/api/play/test?set="+encodeURIComponent(PLY.set.name));PLY.test=r;A.currentTime=r.from;await A.play().catch(()=>{});plReport("test",true);plLights()}catch(e){}}
-function plTestDone(){const A=$("pl-audio");PLY.test=null;A.currentTime=0;A.play().catch(()=>{});plReport("playing",true);plLights()}
-
-/* ======================================================= sound */
-let ac=null;
-function beep(seq){ if(!sound)return; try{ac=ac||new AudioContext();let t=ac.currentTime;
-  for(const [f,d,type] of seq){const o=ac.createOscillator(),g=ac.createGain();o.type=type||"square";o.frequency.value=f;
-   g.gain.setValueAtTime(.06,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d);t+=d*.9}}catch(e){}}
-const SFX={keep:[[660,.07],[990,.1]],skip:[[330,.07],[220,.1]],tick:[[1200,.03]],pend:[[520,.07],[520,.07]],
-  lvl:[[523,.1],[659,.1],[784,.1],[1047,.25]],burn:[[392,.08],[523,.08],[659,.08],[784,.2]]};
-function toggleSound(){sound=!sound;$("snd-l").textContent=sound?"SOUND ON":"SOUND OFF";api("/api/settings",{sound}).catch(()=>{});beep(SFX.tick)}
-
-/* ======================================================= tabs / views */
-function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
-  document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
-  if(v==="dig")pollLink();
-  if(v==="crate")loadWishes();
-  if(v==="check")loadCheck(); if(v==="crate"){bkLoad();poolLoad()} if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="fuse"){goLoad();loadFuse()} if(v==="play")plLoad(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
-$("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
-const ORDER=["crate","dig","desk","sort","check","intake","wants","fuse","play"];
-
-/* ======================================================= polling */
-async function poll(){
-  try{S=await api("/api/state");}catch(e){$("led").classList.remove("on");return}
-  const bad=[...S.damaged.map(f=>`${f} is damaged. Crate Boy stopped using it and keeps it as it is`),...(S.stopped&&!S.damaged.length?[S.stopped]:[]),...(S.backup.error?["Backup: "+S.backup.error]:[])];
-  $("trouble").style.display=bad.length?"":"none";
-  $("trouble").innerHTML=bad.map(x=>`<div>⚠ ${esc(x)}.</div>`).join("")+(S.damaged.length?`<div>${S.backup.last?`Last good copy: crateboy-${esc(S.backup.last)}.zip in ${esc(S.backup.dir)}. To repair it: close Crate Boy, open that zip and copy the same file over the damaged one in ${esc(S.backup.data)}`:"There is no backup yet"}.</div>`:"");
-  if(S.stopped){$("led").classList.remove("on");$("ver").textContent="v"+S.version;return}
-  $("bkline").textContent=S.backup.last?`Backup: ${S.backup.last} · ${S.backup.n} day${S.backup.n===1?"":"s"} kept`:"No backup yet";
-  $("led").classList.add("on"); LEG=S.legend||{}; SHORT=S.short||{}; SYN=S.syn||{};
-  $("ver").textContent="v"+(S.version||"?");
-  if(lastLevel===null){lastLevel=S.xp.level;sound=S.settings.sound!==false;$("snd-l").textContent=sound?"SOUND ON":"SOUND OFF"}
-  if(S.xp.level>lastLevel){lastLevel=S.xp.level;levelUp()}
-  LK=S.link;renderHud();renderCrate();renderRate();renderDig();renderLink();if(view==="crate"&&Date.now()-(BK.at||0)>5000){bkLoad();poolLoad()}
-}
-function renderHud(){const x=S.xp;$("hud").innerHTML=`LV ${x.level} · ${x.title}<br>XP ${x.xp} · TODAY ${x.today}`;
-  $("p-title").textContent=x.title;$("p-lvl").textContent="LV "+x.level+"  ·  "+x.into+"/"+x.need+" TO NEXT";
-  $("p-bar").style.width=(100*x.into/x.need)+"%";$("p-xp").textContent=x.xp;$("p-today").textContent=x.today;$("p-streak").textContent=x.streak+(x.streak===1?" DAY":" DAYS")}
-function pct(a,b){return b?Math.round(100*a/b):0}
-function renderCrate(){
-  const L=S.library, st=L.stats;
-  let h="";
-  if(!L.loaded){
-    h=`<h2>NO CRATE LOADED</h2>${L.error?`<p>${esc(L.error)}</p>`:""}
-    <p>Rekordbox → File → <b>Export Collection in xml format</b> → save it into the <b>IN</b> folder (or drop it on this window).</p>
-    <p class="muted">It stays on this PC. Crate Boy only reads it to find your tracks and builds a separate import file.</p>`;
-  }else{
-    const mx=Math.max(...st.stars,1);
-    h=`<h2>${esc(L.name)}</h2><div class="mono" style="margin-bottom:12px">${st.total.toLocaleString()} TRACKS IN THE CRATE</div>
-    <div class="kv">
-      <span>RATED</span><div class="bar"><i style="width:${pct(st.rated,st.total)}%"></i></div><b>${pct(st.rated,st.total)}%</b>
-      <span>TAGGED</span><div class="bar"><i style="width:${pct(st.tagged,st.total)}%"></i></div><b>${pct(st.tagged,st.total)}%</b>
-      <span>COMPLETE</span><div class="bar"><i style="width:${pct(st.complete,st.total)}%"></i></div><b>${pct(st.complete,st.total)}%</b>
-    </div>
-    <h3>STARS</h3><div class="hist" style="margin:22px 4px 30px">${st.stars.map((n,i)=>`<div style="height:${Math.max(3,70*n/mx)}px"><em>${n}</em><span>${i?i+"★":"–"}</span></div>`).join("")}</div>
-    <div class="kv">
-      <span>TAG TYPOS</span><span></span><b>${st.fix}</b>
-      <span>JUNK COMMENTS</span><span></span><b>${st.junk}</b>
-      <span>NO COMMENT</span><span></span><b>${st.empty}</b>
-    </div>
-    <p class="muted" style="font-size:17px;margin:10px 0 0">COMPLETE = has energy and vibe letters. ${S.link&&BK.s&&BK.s.live.state==="ok"?"Updates by itself from Rekordbox.":"Reload by exporting again into IN."}</p>`;
-  }
-  $("crate-box").innerHTML=h;
-  const q=[]; const ses=S.sessions||[];
-  const open=ses.filter(s=>s.id!=="pending"&&s.done<s.n);
-  const pend=ses.find(s=>s.id==="pending");
-  if(S.job.state==="running"||S.job.state==="loading")q.push(["DIG","Listening… "+(S.job.progress||0)+"%","dig"]);
-  if(!S.legend_loaded)q.push(["LINK","Connect the phone link (DIG) so your legend loads","dig"]);
-  if(!L.loaded)q.push(["CRATE","Export your collection into IN","dig"]);
-  if(S.link.state==="error")q.push(["PHONE","⚠ Phone link: "+S.link.msg,"dig"]);
-  if(S.link.failed)q.push(["PHONE",`⚠ ${S.link.failed} from the phone had a problem: see why`,"dig"]);
-  if(S.link.unsorted)q.push(["PHONE",`${S.link.unsorted} from the phone arrived, not sorted yet`,"desk"]);
-  open.slice(0,3).forEach(s=>q.push(["SORT",`${s.n-s.done} cards waiting in ${s.name}`,"sort:"+s.id]));
-  if(pend&&pend.ready)q.push(["SORT",`${pend.ready} pending tracks are in your crate now`,"sort:pending"]);
-  if(L.loaded&&st.fix)q.push(["CHECK",`Fix ${st.fix} tag typos`,"check"]);
-  if(!q.length)q.push(["DIG","Play a set, talk to your phone, drop the memo in","dig"]);
-  $("quests").innerHTML=q.map(([k,t,go])=>`<div class="item" style="cursor:pointer" onclick="quest('${go}')"><span class="pill">${k}</span><span class="nm" style="white-space:normal">${esc(t)}</span><span>▶</span></div>`).join("");
-}
-function renderRate(){const R=S.rate,st=S.library.stats;
-  $("torate").innerHTML=!st?'<span class="muted">Load your collection first.</span>':
-   `<p style="margin:0 0 8px;font-size:19px;line-height:1.1"><b>${st.stars[0].toLocaleString()}</b> tracks have no stars. Copy the newest MP3s of them into a folder (originals stay untouched), then drag that folder onto the phone by USB. On the phone: Crate Boy → LIST → OPEN MP3s.</p>
-   ${[25,50,100,200].map(n=>`<button class="btn sm dark" ${R.busy?"disabled":""} onclick="rateFolder(${n})">${n} TRACKS</button>`).join(" ")}
-   ${R.busy?`<p style="margin:8px 0 0">Copying ${R.done}/${R.total||"…"}</p>`:R.msg?`<p style="margin:8px 0 0">${esc(R.msg)}${R.path?`<br><code style="overflow-wrap:anywhere">${esc(R.path)}</code>`:""}</p>`:""}`}
-/* the "2 rate" folder: pick playlists, see how big, let it follow Rekordbox */
-let PO=null;
-async function poolLoad(){const open=PO&&PO.open;try{PO=await api("/api/pool")}catch(e){return}PO.open=open;poolRender()}
-function poolRender(){const P=PO,el=$("pool");if(!P||el.contains(document.activeElement)&&document.activeElement.tagName==="SELECT")return;
-  if(!P.live){el.innerHTML=`<p style="margin:0;font-size:19px;line-height:1.1">A folder that always holds the unrated tracks of your playlists. For this, switch on <b>READ DIRECTLY</b> above: only then can Crate Boy see your playlists.</p>${P.on?`<p style="margin:8px 0 0">Paused: Rekordbox is not being read right now. The folder stays as it is.</p>`:""}`;return}
-  const rate=p=>/rate/i.test(p.name)||P.lists.includes(p.id),row=p=>`<label class="item" style="cursor:pointer"><input type="checkbox" class="pl-c" value="${esc(p.id)}" ${P.lists.includes(p.id)?"checked":""} ${p.error?"disabled":""} onchange="poolSet()" style="width:20px;height:20px">
-    <span class="nm" style="white-space:normal">${esc(p.name)}${p.folder?` <span class="muted">in ${esc(p.folder)}</span>`:""}${p.error?`<br><span class="muted">can't be read: ${esc(p.error)}</span>`:""}</span><span class="muted" title="all tracks in this playlist: should be the number Rekordbox shows">${p.all} in the list</span><b>${p.n} · ${p.gb} GB</b></label>`;
-  const a=P.playlists.filter(rate),o=P.playlists.filter(p=>!rate(p)),T=P.total||{n:0,gb:0},F=P.fits||T;
-  el.innerHTML=`<p style="margin:0 0 8px;font-size:19px;line-height:1.1">A folder that follows your playlists: new tracks come in, rated ones go. Right: MP3s still without stars.</p>
-   <div class="list">${a.map(row).join("")||'<span class="muted">No playlist with "rate" in its name. Pick from the others.</span>'}</div>
-   ${o.length?`<details ${PO.open?"open":""} ontoggle="PO.open=this.open" style="margin-top:6px"><summary class="muted" style="cursor:pointer">${o.length} other playlists</summary><div class="list" style="max-height:220px;overflow:auto">${o.map(row).join("")}</div></details>`:""}
-   <p style="margin:10px 0"><b>TOGETHER: ${T.n} tracks · ${T.gb} GB</b> <span class="muted">(each track once)</span><br>At most <select id="pool-gb" onchange="poolSet()">${[[0,250],[0,500],[0,1000],[5,0],[10,0],[20,0],[30,0],[50,0],[100,0],[0,0]].map(([g,m])=>`<option value="${g},${m}" ${g===P.gb&&m===P.max?"selected":""}>${m?m+" tracks":g?g+" GB":"everything"}</option>`).join("")}</select>${F.n<T.n?` → ${F.n} tracks · ${F.gb} GB`:""}${T.n?`<br><span class="muted">In INTAKE's order: ${(P.prio||[]).map((n,i)=>`${n} ${["heard in clubs","from sets online","new this year","others"][i]}`).join(" · ")}</span>`:""}</p>
-   <button class="btn ${P.on?"":"dark"}" ${!P.on&&!P.lists.length?"disabled":""} onclick="poolSet(${!P.on})">${P.on?"STOP UPDATING":"KEEP THIS FOLDER UP TO DATE"}</button> <button class="btn sm" onclick="api('/api/open',{what:'pool'})" ${P.at||P.have?"":"disabled"}>OPEN FOLDER</button>
-   ${P.on||P.have?`<p style="margin:8px 0 0">${esc(P.msg||(P.on?"starting…":P.have+" tracks in the folder, not updated"))}<br><code style="overflow-wrap:anywhere">${esc(P.dir)}</code></p>`:""}`}
-async function poolSet(on){const open=PO.open,body={lists:[...document.querySelectorAll(".pl-c:checked")].map(c=>c.value),gb:+$("pool-gb").value.split(",")[0],max:+$("pool-gb").value.split(",")[1]};if(on!==undefined)body.on=on;
-  document.activeElement.blur();try{PO=await api("/api/pool",body);PO.open=open}catch(e){}poolRender()}
-async function rateFolder(n){beep(SFX.keep);await api("/api/ratefolder",{n});poll()}
-async function loadWishes(){try{const w=await api("/api/wishes");
-  $("wishes").innerHTML=(w.length?w.slice().reverse().slice(0,6).map(x=>`<div style="margin-bottom:5px">${x.sent?"✓":"…"} <span class="muted">${esc(x.when.slice(5))}</span> ${esc(x.text)}</div>`).join(""):'<span class="muted">Say "note to Claude: …" or "Crate Boy should …" in any voice note.</span>')+
-  '<div class="muted" style="font-size:14px;margin-top:4px">✓ = in your private repo (wishes.md). Ask Claude to "check my Crate Boy wishes".</div>'}catch(e){}}
-setInterval(()=>{if(view==="crate")loadWishes()},10000);
-function quest(go){beep(SFX.tick);if(go.startsWith("sort:")){openSession(go.slice(5));}else show(go)}
-
-/* ======================================================= dig */
-function setSeg(id,val){document.querySelectorAll("#"+id+" button").forEach(b=>b.classList.toggle("on",b.dataset.v===val))}
-document.querySelectorAll("#seg-model button").forEach(b=>b.onclick=()=>{setSeg("seg-model",b.dataset.v);api("/api/settings",{model:b.dataset.v}).then(()=>{});beep(SFX.tick)});
-document.querySelectorAll("#seg-lang button").forEach(b=>b.onclick=()=>{setSeg("seg-lang",b.dataset.v);api("/api/settings",{language:b.dataset.v}).then(()=>{});beep(SFX.tick)});
-function renderDig(){
-  setSeg("seg-model",S.settings.model);setSeg("seg-lang",S.settings.language);
-  const busy=S.job.state==="running"||S.job.state==="loading";
-  const ic={audio:"♪",notes:"✎",crate:"▤",xml:"▤",other:"·"};
-  $("files").innerHTML=(S.files.length?S.files:[{name:"(empty)",kind:"none"}]).map(f=>{
-    let act="";
-    if(f.kind==="audio")act=`<button class="btn sm dark" ${busy?"disabled":""} onclick="transcribe('${esc(f.name)}')">LISTEN</button>`;
-    else if(f.kind==="notes")act=`<button class="btn sm" onclick="fromFile('${esc(f.name)}')">MAKE CARDS</button>`;
-    else if(f.kind==="crate")act=`<span class="pill">LOADED</span>`;
-    else if(f.kind==="xml")act=`<span class="pill">OLDER XML</span>`;
-    return `<div class="item"><span class="ic">${ic[f.kind]||""}</span><span class="nm">${esc(f.name)}</span><span class="muted">${f.mb?f.mb+" MB":""}</span>${act}</div>`}).join("");
-  const j=S.job; let jh='<span class="muted">Nothing running.</span>';
-  if(j.state&&j.state!=="idle"){
-    jh=`<div class="mono" style="margin-bottom:8px">${esc((j.file||"").toUpperCase())}</div>
-    <div class="bar"><i style="width:${j.progress||0}%"></i></div><div style="margin-top:6px">${esc(j.msg||"")}</div>`;
-    if(j.state==="done"&&j.session)jh+=`<div style="margin-top:8px"><button class="btn dark" onclick="openSession('${j.session}')">SORT THEM ▶</button></div>`;
-    if(j.state==="error")jh+=`<div style="margin-top:8px" class="muted">If it keeps failing, start CrateBoy_debug.bat and screenshot the window for Claude.</div>`;
-    if(busy)jh+=`<div class="muted" style="margin-top:6px;font-size:17px">You can close the window: it keeps going and the cards show up in SESSIONS.</div>`;
-  }
-  $("job").innerHTML=jh;
-  $("sessions").innerHTML=(S.sessions.length?S.sessions:[]).map(s=>`<div class="item">
-    <span class="nm" title="${esc(s.name)}">${esc(s.name)} <span class="muted" style="font-size:15px">${esc((s.created||"").replace("T"," "))}</span></span><span class="muted">${s.done}/${s.n}</span>
-    ${s.ready?`<span class="pill">${s.ready} READY</span>`:""}
-    <button class="btn sm dark" onclick="openSession('${s.id}')">SORT</button>
-    <button class="btn sm" onclick="delSession('${s.id}')" title="Delete session">✕</button></div>`).join("")||'<span class="muted">No sessions yet.</span>';
-}
-async function transcribe(f){beep(SFX.keep);await api("/api/transcribe",{file:f});toast("Listening to "+f);poll()}
-async function fromFile(f){const s=await api("/api/session/from_file",{file:f});beep(SFX.keep);openSession(s.id)}
-async function fromText(){const t=$("paste").value.trim();if(!t)return toast("Type some notes first.");
-  const s=await api("/api/session/from_text",{text:t});$("paste").value="";beep(SFX.keep);openSession(s.id)}
-async function delSession(id){if(!confirm(id==="pending"?"Clear all pending cards?":"Delete this session? Burned tracks stay in Rekordbox."))return;
-  await api("/api/session/delete",{id});if(sess&&sess.id===id){sess=null;}poll()}
-
-/* phone link */
-let LK=null, lkFilled=false;
-async function pollLink(){try{LK=await api("/api/link")}catch(e){return}renderLink()}
-function renderLink(){
-  if(!lkFilled){$("lk-owner").value=LK.owner||"KPqui";$("lk-repo").value=LK.repo||"crate-boy-data";
-    $("lk-token").placeholder=LK.has_token?"saved · paste a new one to replace":"token (github_pat_…)";lkFilled=true}
-  const st={off:"Not connected yet.",ok:"Connected ✓",error:"⚠ "+LK.msg}[LK.state]||LK.state;
-  const day=iso=>{const [d,t]=iso.split("T");return (d===today()?"today":d.split("-").reverse().slice(0,2).join("."))+" "+t.slice(0,5)};
-  $("lk-status").innerHTML=`${esc(st)}${LK.last?` · last check ${esc(LK.last)}`:""}${LK.state==="error"&&LK.ok_at?` · last worked ${esc(day(LK.ok_at))}`:""}${LK.pulled?` · ${LK.pulled} arrived since start`:""}${LK.busy||LK.queue?` · writing down ${LK.busy+LK.queue}`:""}<br><span class="muted" style="font-size:16px">${LK.legend?"Legend loaded":"Legend not loaded yet"} · the phone's things only arrive while Crate Boy is open</span>`;
-  $("lk-list").innerHTML=LK.problems.map(p=>`<div class="item"><span class="pill">STUCK</span><span class="nm" style="white-space:normal">${esc(p.name)}: ${esc(p.why)}. It stays safe in the inbox and is tried again every minute.</span></div>`).join("")+
-    LK.arrived.map(x=>`<div class="item"><span class="pill">${x.state==="done"?"✓":x.state==="error"?"⚠":"…"}</span><span class="nm" style="white-space:normal">${esc(x.label)}${x.why?`<br>${esc(x.why)}. The recording is kept in OUT/phone and tried again at the next start.`:x.state==="waiting"?" · writing down":""}</span><span class="muted">${esc(day(x.got))}</span></div>`).join("")}
-async function linkSave(){try{await api("/api/link/save",{owner:$("lk-owner").value,repo:$("lk-repo").value,token:$("lk-token").value});
-  $("lk-token").value="";lkFilled=false;toast("Phone link connected ✓");beep(SFX.keep);setTimeout(pollLink,1500);setTimeout(poll,4000)}catch(e){beep(SFX.skip)}}
-async function linkSync(){await api("/api/link/sync",{});toast("Checking the phone inbox…");setTimeout(pollLink,3000)}
-setInterval(()=>{if(view==="dig")pollLink()},4000);
-
-/* drag & drop anywhere */
-let dragN=0;
-addEventListener("dragenter",e=>{e.preventDefault();dragN++;document.body.classList.add("dragging")});
-addEventListener("dragleave",e=>{dragN--;if(dragN<=0)document.body.classList.remove("dragging")});
-addEventListener("dragover",e=>e.preventDefault());
-addEventListener("drop",async e=>{e.preventDefault();dragN=0;document.body.classList.remove("dragging");
-  for(const f of e.dataTransfer.files){toast("Copying "+f.name+" into IN…",60000);
-    await fetch("/api/upload?name="+encodeURIComponent(f.name),{method:"POST",body:f});}
-  toast("In the IN folder ✓");beep(SFX.keep);show("dig");poll()});
-
-/* ======================================================= sort */
-async function openSession(id){sess=await api("/api/session?id="+encodeURIComponent(id));
-  cur=Math.max(0,sess.cards.findIndex(c=>c.status==="new"&&!c.exported));if(cur<0)cur=0;show("sort")}
-function renderSessPick(){const ses=S.sessions||[];
-  $("sess-pick").innerHTML=ses.map(s=>`<option value="${s.id}" ${sess&&s.id===sess.id?"selected":""}>${esc(s.name)} (${s.done}/${s.n})</option>`).join("")}
-$("sess-pick").onchange=e=>openSession(e.target.value);
-function card(){return sess&&sess.cards[cur]}
-function fmtTags(t){const p=[];const both=t.ejoin==="+"||t.ejoin==="&";
-  if(t.energy.length)p.push((both?[...t.energy].sort((a,b)=>ENERGY.indexOf(a[0])-ENERGY.indexOf(b[0])):t.energy).map(([c,m])=>c+m).join(both?"&":"-"));
-  for(const [g,o] of [["vibe",VIBE],["elem",ELEM],["role",ROLE]]){const d=t[g];const s=[...o].filter(c=>c in d).map(c=>c+d[c]);if(s.length)p.push(s.join("-"))}
-  return p.join(" / ")}
-function starSvg(on){const c=on?"var(--g0)":"none";return `<svg viewBox="0 0 9 9" shape-rendering="crispEdges"><path d="M4 0h1v2h1v1h3v1h-1v1h-1v2h1v2h-1v-1h-1v-1h-1v1h-1v1h-1v1h-1v-2h1v-2h-1v-1h-1v-1h3v-1h1z" fill="${c}" stroke="var(--g0)" stroke-width=".6"/></svg>`}
-function renderSort(){
-  if(!sess){$("sort-empty").style.display="block";$("sort-main").style.display="none";return}
-  $("sort-empty").style.display="none";$("sort-main").style.display="block";renderSessPick();
-  const c=card(); if(!c){$("sort-main").innerHTML+="";return}
-  const auto=sess.cards.filter(x=>x.auto&&x.status==="keep"&&!x.exported).length;
-  const open_=sess.cards.filter(x=>x.status==="new"&&!x.exported).length;
-  $("draft-banner").textContent=auto?`${auto} card(s) found for sure and kept automatically. ${open_?open_+" need you (track not sure or no stars).":"Nothing left to check: they are on their way, see HOME."}`:"";
-  $("card-pos").textContent=`CARD ${cur+1}/${sess.cards.length}${c.exported?" · BURNED":""}${c.auto&&c.status==="keep"?" · AUTO-KEPT":""}${c.source==="claude"?" · BY CLAUDE":c.source==="draft"?" · DRAFT":""}`;
-  $("dots").innerHTML=sess.cards.map((x,i)=>`<div class="dot ${x.status} ${x.exported?"exp":""} ${i===cur?"cur":""}" title="${esc(x.title||x.text.slice(0,40))}" onclick="go(${i})"></div>`).join("");
-  // sleeve
-  const m=c.match; const r=c.rating??(m?m.rating:0);
-  $("sleeve").className="sleeve"+(c.status==="keep"?" spin":"")+(r===5?" holo":"");
-  $("cover").innerHTML=m?`<b>${esc(m.name)}</b><div style="font-size:17px">${esc(m.artist)}<br><span class="muted">${esc(m.album)}</span></div><div class="mono" style="font-size:7px">${esc(m.bpm?Math.round(m.bpm)+" BPM":"")} ${esc(m.key||"")}</div>`
-    :`<b>${esc(c.title||"???")}</b><div style="font-size:17px">${esc(c.artist||"")}</div><div class="mono" style="font-size:7px">NOT IN CRATE?</div>`;
-  let mb="";
-  if(m){mb=`<div class="mono" style="font-size:7px;margin-bottom:4px">IN YOUR CRATE NOW</div>
-    <div style="font-size:17px">★ ${m.rating||"–"} · ${esc(m.comment||"(no comment)")}<br><span class="muted">${esc(m.genre||"(no genre)")}</span></div>
-    <button class="btn sm" style="margin-top:6px" onclick="unmatch()">WRONG TRACK?</button>`;}
-  else{mb=`<input id="find" style="width:100%" value="${esc(c.title||"")}" placeholder="search your crate">
-    <div class="list" id="cands" style="margin-top:6px;gap:4px">${(c.cands||[]).map((k,i)=>candHtml(k,i)).join("")||'<span class="muted" style="font-size:17px">No match yet. Search, or mark PENDING if you don\'t own it yet.</span>'}</div>`}
-  $("matchbox").innerHTML=mb;
-  if(!m){const f=$("find");let tt=null;f.oninput=()=>{c.title=f.value;clearTimeout(tt);tt=setTimeout(()=>search(f.value),250);dirty()};}
-  $("flags").innerHTML=`<span class="flag ${(c.flags||[]).includes("grid")?"on":""}" onclick="toggleFlag('grid')" title="You mentioned fixing the beat grid: the track goes into a 'fix grid' playlist on import">GRID FIX</span>`;
-  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">${c.source==="claude"?"CLAUDE":"NOTE"}: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${hilite(x,c)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")}</span> ${hilite(c.text,c)}`);
-  // stars
-  let sh="";for(let i=1;i<=5;i++)sh+=`<button class="star" onclick="setStars(${i})">${starSvg((c.rating||0)>=i)}</button>`;
-  sh+=`<span class="rar">${c.rating==null?"(unchanged)":RARITY[c.rating]}</span><button class="btn sm" style="margin-left:10px" onclick="setStars(null)">KEEP OLD</button>`;
-  $("stars").innerHTML=sh;
-  // energy
-  $("energy-add").innerHTML=[...ENERGY].map(l=>chip(l,"","addE('"+l+"')")).join("");
-  $("ej-arc").classList.toggle("on",(c.tags.ejoin||"-")==="-");$("ej-both").classList.toggle("on",c.tags.ejoin==="+"||c.tags.ejoin==="&");
-  $("energy-seq").innerHTML=c.tags.energy.map(([l,mo],i)=>`<div class="chip on" onclick="cycE(${i})" title="${esc(LEG[l]||"")}">${esc(l+mo)}</div>`).join("")||'<span class="muted" style="font-size:17px">no energy yet</span>';
-  for(const [g,o] of [["vibe",VIBE],["elem",ELEM],["role",ROLE]])
-    $(g).innerHTML=[...o].map(l=>{const st=c.tags[g][l];return chip(l,st===undefined?"":st==="!"?"strong":"on",`cyc('${g}','${l}')`)}).join("");
-  $("tagline").textContent=fmtTags(c.tags)||"(no tags = comment unchanged)";
-  $("genre").value=c.genre_spec||"";
-  genrePrev();
-}
-/* highlight the words that turn into letters / stars, and show whether the card has them */
-let SYNRE=null,SYNKEY="";
-function synRe(){const keys=Object.keys(SYN||{}).filter(k=>SYN[k]);const key=keys.length+"";if(key!==SYNKEY){SYNKEY=key;
-  SYNRE=keys.length?new RegExp("\\b("+keys.sort((a,b)=>b.length-a.length).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")\\b","gi"):null}return SYNRE}
-function hasLetter(c,L){if(ENERGY.includes(L))return c.tags.energy.some(e=>e[0]===L);const g=VIBE.includes(L)?"vibe":ELEM.includes(L)?"elem":"role";return L in c.tags[g]}
-function hilite(text,c){
-  const re=synRe(); let out="",last=0; const t=String(text||"");
-  const marks=[];
-  if(re){re.lastIndex=0;let m;while((m=re.exec(t))){const L=SYN[m[1].toLowerCase()];if(L)marks.push([m.index,m.index+m[0].length,L])}}
-  const sr=/\b(zero|one|two|three|four|five|[0-5])[\s-]*stars?\b/gi;let m2;while((m2=sr.exec(t)))marks.push([m2.index,m2.index+m2[0].length,"★"]);
-  marks.sort((a,b)=>a[0]-b[0]);
-  for(const [a,b,L] of marks){if(a<last)continue;out+=esc(t.slice(last,a));
-    const cls=L==="★"?"st":(hasLetter(c,L)?"":"miss");
-    out+=`<mark class="hl ${cls}" ${L!=="★"?`onclick="hlToggle('${L}')"`:""} title="${L==="★"?"rating":esc(LEG[L]||"")}">${esc(t.slice(a,b))}<sup>${esc(L)}</sup></mark>`;last=b}
-  return out+esc(t.slice(last))}
-function hlToggle(L){const c=card();if(ENERGY.includes(L)){const i=c.tags.energy.findIndex(e=>e[0]===L);if(i<0)c.tags.energy.push([L,""]);else c.tags.energy.splice(i,1)}
-  else{const g=VIBE.includes(L)?"vibe":ELEM.includes(L)?"elem":"role";if(L in c.tags[g])delete c.tags[g][L];else c.tags[g][L]=""}
-  beep(SFX.tick);dirty();renderSort()}
-function toggleFlag(f){const c=card();c.flags=c.flags||[];const i=c.flags.indexOf(f);if(i<0)c.flags.push(f);else c.flags.splice(i,1);beep(SFX.tick);dirty();renderSort()}
-function chip(l,cls,on){return `<div class="chip ${cls}" onclick="${on}" title="${esc(LEG[l]||"")}">${esc(l)}<small>${esc(SHORT[l]||"")}</small></div>`}
-function candHtml(k,i){return `<div class="cand" onclick="pick(${i})"><span class="sc">${Math.round(k.score*100)}</span><span class="nm" style="flex:1">${esc(k.artist)} – ${esc(k.name)}<br><span class="muted" style="font-size:15px">${esc(k.album)} · ★${k.rating||"–"}</span></span></div>`}
-async function search(q){const c=card();c.cands=await api("/api/search?q="+encodeURIComponent(q));
-  $("cands").innerHTML=c.cands.map((k,i)=>candHtml(k,i)).join("")||'<span class="muted" style="font-size:17px">Nothing found.</span>'}
-function pick(i){const c=card();c.match=c.cands[i];beep(SFX.tick);dirty();renderSort()}
-function unmatch(){const c=card();c.match=null;dirty();renderSort();search(c.title||"")}
-function go(i){cur=i;beep(SFX.tick);renderSort()}
-function move(d){if(!sess)return;cur=(cur+d+sess.cards.length)%sess.cards.length;beep(SFX.tick);renderSort()}
-function setStars(n){const c=card();c.rating=(n!==null&&c.rating===n&&n===1)?0:n;beep(SFX.tick);dirty();renderSort()}
-function addE(l){const c=card();if(c.tags.energy.some(x=>x[0]===l))return;c.tags.energy.push([l,""]);beep(SFX.tick);dirty();renderSort()}
-function cycE(i){const c=card(),e=c.tags.energy[i];const n={"":"+","+":"?","?":null}[e[1]];
-  if(n===null||n===undefined)c.tags.energy.splice(i,1);else e[1]=n;beep(SFX.tick);dirty();renderSort()}
-function setJoin(j){card().tags.ejoin=j;beep(SFX.tick);dirty();renderSort()}
-function cyc(g,l){const d=card().tags[g];if(!(l in d))d[l]="";else if(d[l]==="")d[l]="!";else delete d[l];beep(SFX.tick);dirty();renderSort()}
-$("genre").oninput=()=>{card().genre_spec=$("genre").value;genrePrev();dirty()};
-function applyGenre(cur,spec){spec=(spec||"").trim();if(!spec)return cur||"";if(!"+-".includes(spec[0]))return spec;
-  let g=(cur||"").split(",").map(x=>x.trim()).filter(Boolean);const n=s=>s.toLowerCase().replace(/[^\w ]/g," ").replace(/\s+/g," ").trim();
-  for(const op of spec.split(";").map(x=>x.trim()).filter(Boolean)){const nm=op.slice(1).trim();
-    if(op[0]==="-")g=g.filter(x=>n(x)!==n(nm)&&!n(x).split(" ").includes(n(nm)));else if(!g.some(x=>n(x)===n(nm)))g.push(nm)}
-  return g.join(", ")}
-function genrePrev(){const c=card(),m=c.match;$("genre-prev").textContent=m?`now: ${m.genre||"–"}  →  ${applyGenre(m.genre,c.genre_spec)||"–"}`:(c.genre_spec?"applied when the track is matched":"")}
-function setStatus(st){const c=card();if(!c)return;
-  if(st==="keep"&&!c.match){toast("No track matched: search for it, or press PENDING.");beep(SFX.skip);return}
-  c.status=st;beep(st==="keep"?SFX.keep:st==="skip"?SFX.skip:SFX.pend);dirty();
-  const nx=sess.cards.findIndex((x,i)=>i>cur&&x.status==="new"&&!x.exported);
-  if(nx>=0)cur=nx;else if(cur<sess.cards.length-1)cur++;else toast("End of the session. The kept ones are on their way: see HOME.");
-  renderSort()}
-function dirty(){clearTimeout(saveT);saveT=setTimeout(()=>api("/api/session/save",{session:sess}).then(poll).catch(()=>{}),400)}
-async function copyClaude(){const j=await api("/api/prompt?id="+encodeURIComponent(sess.id));
-  try{await navigator.clipboard.writeText(j.text);toast("Copied. Paste it into the Claude chat.")}
-  catch(e){$("claude-in").value=j.text;openModal("m-claude");toast("Copy the text from the box manually.")}}
-async function pasteClaude(){const r=await api("/api/session/claude",{id:sess.id,text:$("claude-in").value});
-  sess=r.session;cur=0;closeModal("m-claude");$("claude-in").value="";toast(r.rebuilt?`${r.updated} tracks from Claude`:`${r.updated} cards updated by Claude`);beep(SFX.keep);renderSort()}
-async function redraft(){if(!confirm("Rebuild the rough draft cards from what you said? Cards you edited or got from Claude in this session are replaced (burned and tapped ones stay)."))return;
-  sess=await api("/api/session/redraft",{id:sess.id});cur=0;beep(SFX.keep);toast(sess.cards.length+" cards");renderSort()}
-function openModal(id){$(id).classList.add("on")}function closeModal(id){$(id).classList.remove("on")}
-
-/* ======================================================= save */
-/* ======================================================= check */
-document.querySelectorAll("#seg-check button").forEach(b=>b.onclick=()=>{checkKind=b.dataset.v;setSeg("seg-check",checkKind);renderCheck()});
-async function loadCheck(){checkData=await api("/api/check");renderCheck()}
-function renderCheck(){
-  if(!checkData||!checkData.stats){$("chk-list").innerHTML='<div class="box">Load your collection first.</div>';return}
-  const items=checkData.issues.filter(i=>i.kind===checkKind);
-  const help={format:"Tags with typos or letters out of legend order. QUEUE FIXES rewrites them in clean form (rating and genre untouched). They disappear from this list after you import and export your collection again.",
-    incomplete:"Tagged, but missing energy or vibe letters. MAKE CARDS opens them in SORT so you can finish them by clicking.",
-    junk:"Comments that aren't your tags (ripper emails, download sites, old stuff), grouped by text. Tick a group, QUEUE FIXES empties them all. Your own notes like \"delete\" are NOT in here (see YOUR NOTES).",
-    note:"Your own notes (delete, deletable, delete?…). Crate Boy never clears these. MAKE CARDS opens them if you want to deal with them."}[checkKind];
-  $("chk-help").textContent=help+` (${items.length})`;
-  $("chk-fix").style.display=checkKind==="incomplete"||checkKind==="note"?"none":"";
-  if(checkKind==="junk"){const G={};items.forEach(i=>{const k=(i.comment||"").trim();(G[k]=G[k]||[]).push(i)});
-    const gs=Object.entries(G).sort((a,b)=>b[1].length-a[1].length);
-    $("chk-list").innerHTML=gs.length?`<table><tr><th></th><th>COMMENT</th><th>TRACKS</th><th>FOR EXAMPLE</th></tr>${gs.map(([k,v],n)=>`<tr>
-      <td><input type="checkbox" class="ck" data-g="${n}"></td><td>${esc(k)}</td><td><b>${v.length}</b></td><td class="muted">${v.slice(0,2).map(i=>esc(i.artist+" – "+i.name)).join("<br>")}</td></tr>`).join("")}</table>`:'<div class="box">Clean. Nothing here.</div>';
-    $("chk-list")._groups=gs.map(g=>g[1]);$("chk-list")._items=items;return}
-  $("chk-list")._groups=null;
-  $("chk-list").innerHTML=items.length?`<table><tr><th></th><th>TRACK</th><th>NOW</th>${checkKind==="incomplete"?"":"<th>AFTER</th>"}</tr>${items.slice(0,1500).map((i,n)=>`<tr>
-    <td><input type="checkbox" class="ck" data-i="${n}"></td><td>${esc(i.artist)} – ${esc(i.name)}</td><td>${esc(i.comment)}</td>
-    ${checkKind==="incomplete"?"":`<td><b>${esc(i.fixed||"(empty)")}</b></td>`}</tr>`).join("")}</table>`:'<div class="box">Clean. Nothing here.</div>';
-  $("chk-list")._items=items}
-function checkAll(v){document.querySelectorAll(".ck").forEach(c=>c.checked=v)}
-function picked(){const it=$("chk-list")._items||[],G=$("chk-list")._groups;
-  if(G)return [...document.querySelectorAll(".ck:checked")].flatMap(c=>G[+c.dataset.g]);
-  return [...document.querySelectorAll(".ck:checked")].map(c=>it[+c.dataset.i])}
-async function checkFix(){const p=picked();if(!p.length)return toast("Tick some rows first.");
-  await api("/api/fixes",{add:p.map(i=>({trackid:i.trackid,comment:i.fixed||""}))});
-  toast(`${p.length} fixes queued. They go along with your next import (see HOME).`);beep(SFX.keep)}
-async function checkToCards(){const p=picked();if(!p.length)return toast("Tick some rows first.");
-  const s=await api("/api/session/from_tracks",{trackids:p.map(i=>i.trackid),name:"Crate "+checkKind+" "+new Date().toLocaleDateString()});beep(SFX.keep);openSession(s.id)}
-
-/* ======================================================= desk */
-let DK=null, dkSetupKey="", dkCapture=false;
-async function pollDesk(){try{DK=await api("/api/desk")}catch(e){return}renderDesk()}
-function renderDesk(){
-  if(!DK)return;
-  // setup box: only re-render when something structural changed (keeps the dropdown usable)
-  const {gain_db,...cfgNoGain}=DK.cfg||{};
-  const key=JSON.stringify([DK.available,DK.on,cfgNoGain,DK.install,DK.capture,DK.devices.length,DK.why]);
-  if(key!==dkSetupKey&&!(document.activeElement&&["desk-dev","desk-gain"].includes(document.activeElement.id))){
-    dkSetupKey=key;let h="";
-    if(!DK.available){
-      h=`<p style="margin:0 0 10px">The desk mic needs two small extra parts (audio input + key listener). One click, about a minute.</p>
-      <button class="btn dark" ${DK.install==="installing"?"disabled":""} onclick="deskInstall()">${DK.install==="installing"?"INSTALLING…":"INSTALL DESK PARTS"}</button>
-      ${DK.install&&DK.install!=="installing"?`<p>${esc(DK.install)}</p>`:""}`;
-    }else{
-      const devs=DK.devices||[];
-      h=`<div class="mono" style="font-size:8px;margin-bottom:4px">INPUT</div>
-      <select id="desk-dev" style="width:100%" ${DK.on?"disabled":""}>${devs.map(d=>`<option value="${d.index}" ${d.index==DK.cfg.device?"selected":""}>${esc(d.name)} · ${esc(d.api)}</option>`).join("")}</select>
-      <div style="margin:10px 0">CHANNEL&nbsp; <span class="seg" id="desk-ch">${[1,2].map(c=>`<button data-v="${c}" class="${(DK.cfg.channel||1)==c?"on":""}" ${DK.on?"disabled":""} onclick="deskCh(${c})">${c}</button>`).join("")}</span></div>
-      <div style="margin:10px 0">BOOST&nbsp; <input type="range" id="desk-gain" min="0" max="40" step="1" value="${DK.cfg.gain_db||0}" style="width:150px;vertical-align:middle;border:none;padding:0" oninput="deskGain(this.value)"> <b id="desk-gain-v">+${DK.cfg.gain_db||0} dB</b></div>
-      <div style="margin:10px 0">TALK KEY&nbsp; <span class="pill" style="font-size:10px">${esc((DK.cfg.key||"ctrl_r").toUpperCase())}</span>
-        <button class="btn sm" onclick="deskKey()" ${DK.on?"":"disabled"}>${DK.capture?"PRESS A KEY…":"CHANGE"}</button></div>
-      ${DK.on?`<p class="muted" style="margin:4px 0">To pick another input: SWITCH OFF first.</p>`:""}
-      <button class="btn ${DK.on?"":"dark"}" onclick="deskPower()">${DK.on?"SWITCH OFF":"SWITCH ON"}</button>
-      <button class="btn sm" onclick="deskRestart()" title="Re-scan audio devices and reconnect (after sleep, USB re-plug, interface restart)">RESTART MIC</button>
-      ${DK.err?`<p style="color:var(--berry)">${esc(DK.err)}</p>`:""}
-      ${DK.why?`<p class="muted">${esc(DK.why)}</p>`:""}`;
-    }
-    $("desk-setup").innerHTML=h;
-  }
-  if($("desk-legend").dataset.n!==String(Object.keys(LEG).length)){
-    $("desk-legend").dataset.n=String(Object.keys(LEG).length);
-    $("desk-legend").innerHTML=Object.keys(LEG).length?`<div class="dl">${[["ENERGY",ENERGY],["VIBE",VIBE],["ELEMENTS",ELEM],["ROLE",ROLE]].map(([g,o])=>
-      `<h4>${g}</h4>`+[...o].map(c=>`<div class="l"><b>${esc(c)}</b><span>${esc(LEG[c]||"")}</span></div>`).join("")).join("")}
-      <p>- from … to … · &amp; both at once · + stronger · ! very (rare)</p></div>`:'<span class="muted">Your legend shows up here once the phone link is connected (DIG).</span>';}
-  if(!DK.on&&!window._dkOpened){window._dkOpened=true;$("desk-setup-wrap").classList.add("open")}
-  const key2=(DK.cfg.key||"ctrl_r").toUpperCase().replace("_R"," RIGHT").replace("_L"," LEFT");
-  $("desk-lamp").textContent=!DK.on?"OFF":DK.rec?"● REC":"READY";
-  $("desk-big").style.background=DK.rec?"var(--berry)":"";
-  $("desk-hint").innerHTML=!DK.available?"Install the desk parts first.":!DK.on?"Switch the mic on.":DK.capture?"Press the key you want to use…":`HOLD <b>${esc(key2)}</b> AND TALK · let go when done`;
-  const db=DK.level>0?20*Math.log10(DK.level):-90;$("desk-meter").style.width=Math.max(0,Math.min(100,(db+60)/60*100))+"%";
-  $("desk-db").textContent=DK.on?`LEVEL ${DK.rms_db>-100?DK.rms_db:"–∞"} dB · PEAK ${DK.peak_db>-100?DK.peak_db:"–∞"} dB`:"";
-  $("desk-warn").textContent=!DK.on?"":DK.peak>0.97?"CLIPPING: TURN BOOST OR GAIN DOWN":db<-58?"NO SIGNAL? PRESS RESTART MIC (MIC SETUP) · CHECK INPUT 1, 48V, GAIN":(DK.rec&&DK.peak_db<-30)?"QUIET: TURN UP BOOST (CLIPS GET LEVELLED BEFORE TRANSCRIBING ANYWAY)":"";
-  $("desk-busy").textContent=DK.busy?`· writing down ${DK.busy} note${DK.busy>1?"s":""}…`:"";
-  if(DK.inbox_n!==dkInboxN){dkInboxN=DK.inbox_n;loadInbox()}
-  if(dkCapture&&!DK.capture){dkCapture=false;toast("Talk key set: "+key2);beep(SFX.keep)}
-}
-async function deskRestart(){beep(SFX.tick);toast("Reconnecting the mic…");
-  try{DK=await api("/api/desk/start",{refresh:true});toast("Mic reconnected")}catch(e){toast("Mic: "+e.message,6000)}
-  dkSetupKey="";renderDesk()}
-async function deskInstall(){await api("/api/desk/install",{});toast("Installing… keep the window open.");pollDesk()}
-async function deskPower(){beep(SFX.tick);
-  if(DK.on){DK=await api("/api/desk/stop",{});}
-  else{const dev=$("desk-dev")?+$("desk-dev").value:DK.cfg.device;
-    DK=await api("/api/desk/start",{device:dev,channel:DK.cfg.channel||1,key:DK.cfg.key||"ctrl_r"});toast("Desk mic on. It keeps listening for the key even when this window is closed.",4000)}
-  dkSetupKey="";renderDesk()}
-document.addEventListener("change",e=>{if(e.target.id==="desk-dev"&&DK){DK.cfg.device=+e.target.value}});
-function deskCh(c){DK.cfg.channel=c;dkSetupKey="";renderDesk()}
-async function deskKey(){await api("/api/desk/key",{});dkCapture=true;pollDesk()}
-let dkInboxN=-1, IB=[], ibSel=new Set(), ibLastLen=-1, gainT=null;
-function deskGain(v){$("desk-gain-v").textContent="+"+v+" dB";DK.cfg.gain_db=+v;clearTimeout(gainT);gainT=setTimeout(()=>api("/api/desk/gain",{gain_db:+v}),150)}
-async function loadInbox(){IB=await api("/api/inbox");renderInbox()}
-function today(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
-function renderInbox(){
-  if(!IB.length){$("inbox").innerHTML='<span class="muted" style="font-size:16px">No notes yet.</span>';return}
-  let h="",day="";
-  for(const i of IB.slice().reverse()){
-    if(i.day!==day){day=i.day;h+=`<div class="day">${day===today()?"TODAY":day.split("-").reverse().join(".")}</div>`}
-    const tag=i.src==="phone"?"📱":i.src==="tap"?"✎":"";
-    const lb=i.label||(i.text||"").split(" ").slice(0,6).join(" ")+"…";
-    h+=`<div class="item ${ibOpen.has(i.id)?"open":""}" style="${i.used?"opacity:.5":""}">
-      <input type="checkbox" ${ibSel.has(i.id)?"checked":""} onchange="ibToggle('${i.id}',this.checked)" style="width:16px;height:16px;margin-top:1px">
-      <span class="ni" onclick="ibUnfold('${i.id}')" title="Click to see what you said"><span class="lb">${tag} ${esc(lb)}</span>
-        <span class="tx"><span class="mono" style="font-size:6px">${esc(i.t.slice(0,5))}${i.used?" · SORTED":""}</span> ${esc(i.text)}
-        <br><a href="#" onclick="event.stopPropagation();inEdit('${i.id}');return false">edit</a>${i.wav?` · <a href="#" onclick="event.stopPropagation();inPlay('${esc(i.wav)}','${i.src||""}');return false">play</a>`:""}</span></span></div>`}
-  $("inbox").innerHTML=h}
-let ibOpen=new Set();
-function ibUnfold(id){ibOpen.has(id)?ibOpen.delete(id):ibOpen.add(id);renderInbox()}
-function ibToggle(id,on){on?ibSel.add(id):ibSel.delete(id)}
-function inSel(m){ibSel=new Set(IB.filter(i=>m==="today"?i.day===today():m==="unused"?!i.used:false).map(i=>i.id));renderInbox();beep(SFX.tick)}
-let ibAudio=null;function inPlay(w,src){if(ibAudio)ibAudio.pause();ibAudio=new Audio("/api/clip?name="+encodeURIComponent(w)+(src?"&src="+src:""));ibAudio.play().catch(()=>toast("Can't play this clip."))}
-async function inEdit(id){const i=IB.find(x=>x.id===id);const t=prompt("Fix the text of this note:",i.text);if(t===null||t.trim()===i.text)return;
-  await api("/api/inbox/edit",{id,text:t});loadInbox()}
-async function inDelete(){if(!ibSel.size)return toast("Tick some notes first.");if(!confirm(`Delete ${ibSel.size} note(s) and their audio?`))return;
-  await api("/api/inbox/delete",{ids:[...ibSel]});ibSel.clear();beep(SFX.skip);loadInbox()}
-async function inSession(){if(!ibSel.size)return toast("Tick some notes first (TODAY selects today's).");
-  const s=await api("/api/inbox/session",{ids:IB.filter(i=>ibSel.has(i.id)).map(i=>i.id)});ibSel.clear();beep(SFX.keep);
-  toast("Session made. Only the cards that are not sure wait for you.",3500);loadInbox();openSession(s.id)}
-setInterval(()=>{if(view==="desk"||(DK&&DK.rec))pollDesk()},300);
-setInterval(()=>{if(view!=="desk")pollDesk()},5000);
-
-/* ======================================================= level up */
-function levelUp(){$("lvl-name").textContent="LV "+S.xp.level+" · "+S.xp.title;$("lvlup").classList.add("on");beep(SFX.lvl)}
-$("lvlup").onclick=()=>$("lvlup").classList.remove("on");
-
-/* ======================================================= pad + keys */
-function pad(k){
-  if($("lvlup").classList.contains("on")){$("lvlup").classList.remove("on");return}
-  if(k==="select"){show(ORDER[(ORDER.indexOf(view)+1)%ORDER.length]);beep(SFX.tick);return}
-  if(k==="start"){show("crate");beep(SFX.tick);return}
-  if(view==="sort"&&sess){if(k==="left")move(-1);if(k==="right")move(1);if(k==="a")setStatus("keep");if(k==="b")setStatus("skip");
-    if(k==="up")setStars(Math.min(5,(card().rating||0)+1));if(k==="down")setStars(Math.max(0,(card().rating||0)-1));return}
-  const v=document.querySelector(".view.on");if(k==="up")v.scrollBy(0,-120);if(k==="down")v.scrollBy(0,120);
-  if(k==="left")show(ORDER[(ORDER.indexOf(view)+ORDER.length-1)%ORDER.length]);if(k==="right")show(ORDER[(ORDER.indexOf(view)+1)%ORDER.length]);
-}
-addEventListener("keydown",e=>{
-  if(e.target.matches("input,textarea,select"))return;
-  if($("lvlup").classList.contains("on")){$("lvlup").classList.remove("on");return}
-  if(view!=="sort"||!sess||!card())return;
-  const k=e.key,c=card();
-  if(k==="ArrowLeft")return move(-1);if(k==="ArrowRight")return move(1);
-  if(k==="Enter")return setStatus("keep");if(k==="Delete")return setStatus("skip");
-  if(/^[0-5]$/.test(k)&&!e.shiftKey){c.rating=+k;beep(SFX.tick);dirty();return renderSort()}
-  const L=k.length===1?k.toUpperCase():"";
-  if(!L)return;
-  if(ENERGY.includes(L)){const i=c.tags.energy.findIndex(x=>x[0]===L);
-    if(i<0)c.tags.energy.push([L,e.shiftKey&&L==="P"?"+":""]);else c.tags.energy.splice(i,1);}
-  else{const g=VIBE.includes(L)?"vibe":ELEM.includes(L)?"elem":ROLE.includes(L)?"role":null;if(!g)return;
-    const d=c.tags[g];const strong=e.shiftKey&&L!=="@"&&L!=="$";
-    if(strong)d[L]=d[L]==="!"?"":"!";else if(L in d)delete d[L];else d[L]=""}
-  e.preventDefault();beep(SFX.tick);dirty();renderSort()});
-
 /* ======================================================= boot */
 setInterval(()=>{$("clock").textContent=new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})},1000);
-poll();setInterval(poll,2500);loadWishes();
+poll().then(()=>show("home"));setInterval(poll,2500);pollDesk();
 addEventListener("pagehide",()=>{try{navigator.sendBeacon("/api/bye","{}")}catch(e){}});
-
-/* ======================================================= wants (digging list) */
-let W=null,wF="dig",wS="played",wLimit=150,wPoll=null;
-async function loadWants(force){
-  if(W&&!force){renderWants();return}
-  const r=await fetch("/api/wants");W=await r.json().catch(()=>({albums:[],error:"Could not load the dig list"}));renderWants()}
-function wHeard(a){return a.tracks.length}
-// priority: independent DJs (a b2b night counts once) > one DJ playing it in several sets > several tracks of the release
-// heard > heard in a club (pocket) > most recent night
-// + artists you already rate 4-5 stars in your collection (right after independent DJs), sure IDs before shaky ones
-// DEEP DIG: a release 5+ years old that still got played more than once (several DJs, or one DJ in several sets)
-function wAge(a){const y=parseInt(a.year)||0;return y?new Date().getFullYear()-y:0}
-function deep(a){const f=a.found||{};return wAge(a)>=5&&Math.max(f.indep||0,f.repeat||0)>=2}
-function plays(a){const f=a.found||{},d=deep(a);return [f.indep||0,d?1:0,(a.love||0)>=2?1:0,f.repeat||0,f.n||0,d?wAge(a):0,a.love||0,f.sure||0,f.club||0,f.last||0]}
-function byPlays(x,y){const a=plays(x),b=plays(y);for(let i=0;i<a.length;i++)if(b[i]!==a[i])return b[i]-a[i];return 0}
-function playedTxt(f){if(!f||!(f.djs||[]).length)return"";const dj=f.djs.filter(d=>d!=="my sets");
-  return " · <b>played by "+esc(dj.join(", ")||f.djs.join(", "))+"</b>"+(f.indep>1?` · ${f.indep} independent DJs`:"")+(f.repeat_dj?` · ${esc(f.repeat_dj)} ${f.repeat}×`:"")+((f.recs||[]).length>1?` · ${f.recs.length} sets`:"")+(f.n>1?` · ${f.n} tracks`:"")}
-function wLinks(a){const q=encodeURIComponent(a.q);
-  return `<a class="btn sm" target="_blank" href="https://bandcamp.com/search?q=${q}&item_type=a">BANDCAMP</a>`+
-    `<a class="btn sm" target="_blank" href="https://www.discogs.com/search/?q=${q}&type=all">DISCOGS</a>`+
-    (a.url?`<a class="btn sm" target="_blank" href="${esc(a.url)}">${a.src==="trackid"?"SHAZAM":a.src==="discogs"?"THIS RELEASE":"TIDAL"}</a>`:"")}
-let wDJ=new Set();function wToggleDJ(d){d===""?wDJ.clear():wDJ.has(d)?wDJ.delete(d):wDJ.add(d);renderWants()}
-function renderWants(){
-  if(!W)return;
-  const L=$("w-list");
-  if(W.error&&!W.albums.length){L.innerHTML=`<div class="box">${esc(W.error)}<br><span class="muted">Ask Claude to export your TIDAL "All Nights" playlist with albums.</span></div>`;$("w-sum").textContent="";$("w-more").style.display="none";return}
-  const A=W.albums,c={dig:0,part:0,got:0,have:0,maybe:0};A.forEach(a=>c[a.status]=(c[a.status]||0)+1);
-  const LK=W.lookup||{};clearTimeout(wPoll);if((LK.busy||W.arrived_busy)&&view==="wants")wPoll=setTimeout(()=>loadWants(true),W.arrived_busy?3000:8000);
-  $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE · ${c.maybe} MAYBE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`+
-    (W.arrived_busy?`<br><b>📥 Checking your drop folder for wants you already got…</b>`:"")+(LK.busy?`<br><b>🔎 Finding the releases of your Track-ID tracks on Discogs: ${LK.done}/${LK.total}…</b>`:"")+
-    (!W.has_discogs&&A.some(a=>a.src==="trackid")?`<br><span class="muted">Add your Discogs token in INTAKE (setup) so the Track-ID tracks get their release names.</span>`:"");
-  const q=$("w-q").value.trim().toLowerCase();
-  let rows=A.filter(a=>(wF==="all"||a.status===wF)&&(!q||(a.album+" "+a.artist+" "+a.tracks.map(t=>t.artist+" "+t.title).join(" ")).toLowerCase().includes(q)));
-  const dc={};rows.forEach(a=>((a.found||{}).djs||[]).forEach(d=>dc[d]=(dc[d]||0)+1));[...wDJ].forEach(d=>{if(!dc[d])wDJ.delete(d)});
-  $("w-dj").innerHTML=Object.keys(dc).length?`<b>PLAYED BY</b><button class="${wDJ.size?"":"on"}" onclick="wToggleDJ('')">ANY</button>`+Object.entries(dc).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).map(([d,n])=>`<button class="${wDJ.has(d)?"on":""}" onclick='wToggleDJ(${JSON.stringify(d).replace(/'/g,"&#39;")})'>${esc(d)} ${n}</button>`).join(""):"";
-  if(wDJ.size)rows=rows.filter(a=>((a.found||{}).djs||[]).some(d=>wDJ.has(d)));
-  if(wS==="played")rows=rows.slice().sort((x,y)=>byPlays(x,y)||x.first-y.first);
-  if(wS==="heard")rows=rows.slice().sort((x,y)=>wHeard(y)-wHeard(x)||x.first-y.first);
-  if(wS==="az")rows=rows.slice().sort((x,y)=>(x.artist+x.album).localeCompare(y.artist+y.album));
-  const lbl={dig:"TO DIG",part:"PART",got:"GOT",have:"IN CRATE",maybe:"MAYBE"};
-  L.innerHTML=rows.slice(0,wLimit).map(a=>{const i=A.indexOf(a);
-    return `<div class="wa ${a.status}">
-      <div><div class="t"><b>${esc(a.album)}</b></div>
-        <div class="m">${esc(a.artist)}${a.year?" · "+esc(a.year):""}${a.type?" · "+esc(a.type.toLowerCase()):""}${a.label?" · "+esc(a.label):""}${a.format?" · "+esc(a.format):""}${(a.weak_recs||[]).length?" · <b>Shazam caught it once in: "+esc(a.weak_recs.slice(0,3).join(", "))+"</b>":""}${a.ntracks?" · "+esc(a.ntracks)+" tracks":""} · heard ${wHeard(a)}${playedTxt(a.found)}${deep(a)?` · <b>⛏ DEEP DIG: ${wAge(a)} years old, still played</b>`:""}${a.love?` · <b>♥ ${a.love} of your 4-5★ by ${esc(a.love_artist)}</b>`:""}${a.owned?" · own "+a.owned:""}${a.in_coll?" · "+a.in_coll+" in crate":""}${a.arrived?` · <b>📥 ${esc(a.arrived.where)}: ${a.arrived.files}${a.ntracks?"/"+esc(a.ntracks):""} files${a.arrived.complete?" ✓":""}</b>`:a.got_on&&a.status==="got"?" · got "+esc(a.got_on):""}</div></div>
-      <div class="acts"><span class="st ${a.status}">${lbl[a.status]}</span>${wLinks(a)}
-        <button class="btn sm" onclick="wCopy(${i})">COPY</button>
-        <button class="btn tick" title="Got it (bought / downloaded)" onclick="wTick(${i})" ${a.status==="have"?"disabled":""}>✓</button></div>
-      <details ontoggle="if(this.open)wWhy(${i},this)"><summary>📥 already got it? where Crate Boy looked</summary><div class="why">checking…</div></details>
-      <details><summary>tracks you heard</summary>${a.tracks.map(t=>`${t.own==="yes"?"■":t.own?"◩":"□"} ${esc(t.artist)} – ${esc(t.title)}${t.coll?` <span class="muted">(crate: ${esc(t.coll)}${t.stars?" "+"★".repeat(t.stars):""})</span>`:""}`).join("<br>")}</details>
-    </div>`}).join("")||`<div class="box">Nothing here.</div>`;
-  $("w-more").style.display=rows.length>wLimit?"":"none"}
-async function wWhy(i,el){const a=W.albums[i],box=el.querySelector(".why");
-  const r=await fetch("/api/wants/why?key="+encodeURIComponent(a.key)).then(x=>x.json()).catch(()=>({error:"no answer"}));
-  if(r.error){box.textContent=r.error;return}
-  const need=r.ntracks?`needs ${r.ntracks} different tracks`:"track count unknown, so never ticked by itself";
-  box.innerHTML=(r.candidates.length?r.candidates.map(c=>`<div>• <b>${esc(c.folder||c.album)}</b> (${esc(c.where)}) · album tag "${esc(c.album)}" · ${c.different} different tracks${r.ntracks?" of "+esc(r.ntracks):""} · ${c.heard_found}/${r.heard} heard tracks found · name match ${Math.round(c.name_match*100)}%</div>`).join("")
-    :`Nothing like it in ${esc(r.drop||"the drop folder")} or in what INTAKE filed.`)+
-    `<div class="muted">Auto-GOT ${need}. If you know it's complete, press ✓.</div>`}
-async function wTick(i){const a=W.albums[i];const got=a.status!=="got";
-  await api("/api/wants/tick",{key:a.key,got});beep(got?SFX.keep:SFX.skip);
-  a.status=got?"got":(a.owned||a.in_coll?"part":"dig");a.got_on=got?new Date().toLocaleDateString("sv"):"";renderWants();
-  toast(got?"Scratched off: "+a.album:"Back on the list: "+a.album)}
-async function wCopy(i){const a=W.albums[i];try{await navigator.clipboard.writeText(a.q);toast("Copied: "+a.q)}catch(e){toast(a.q,5000)}}
-$("w-f").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;wF=b.dataset.v;wLimit=150;[...$("w-f").children].forEach(x=>x.classList.toggle("on",x===b));renderWants()});
-$("w-s").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;wS=b.dataset.v;[...$("w-s").children].forEach(x=>x.classList.toggle("on",x===b));renderWants()});
-
-/* ======================================================= intake */
-let IT=null,iFocus=-1,iTimer=null,iLimit=60,iF="all";
-function iSetF(v){iRemember();iF=v;document.querySelectorAll("#i-flt button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
-async function loadIntake(fresh){
-  iRemember();const r=await fetch("/api/intake"+(fresh===true?"?fresh=1":""));IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
-let iKeep=(()=>{try{return JSON.parse(localStorage.cbIKeep||"{}")}catch(e){return{}}})();   // ticks + genres survive filters, MORE and restarts
-function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}});
-  if(IT?.albums){const live=new Set(IT.albums.map(a=>a.path));for(const k in iKeep)if(!live.has(k))delete iKeep[k]}
-  try{localStorage.cbIKeep=JSON.stringify(iKeep)}catch(e){}}
-let iDJ=new Set(),iOrd="prio";
-function iSetOrd(v){iRemember();iOrd=v;document.querySelectorAll("#i-ord button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
-function iKind(a){const k=(a.found||{}).kinds||[];return k.includes("pocket")?"club":(a.pocket||k.includes("web"))?"web":a.new?"new":"old"}
-function iPass(a,f){if(f==="later"||f==="discard")return a.mark===f;if(a.mark)return false;
-  const k=(a.found||{}).kinds||[];
-  if(f==="club")return k.includes("pocket");
-  if(f==="web")return k.includes("web")||(!!a.pocket&&!k.includes("pocket"));
-  if(f==="new")return !!a.new;
-  if(f==="old")return !a.new&&!k.length&&!a.pocket;
-  return true}
-function iToggleDJ(d){iRemember();d===""?iDJ.clear():iDJ.has(d)?iDJ.delete(d):iDJ.add(d);renderIntake()}
-function iGroupClick(g){const i=iFocus;if(i<0||!$("i-f"+i))return toast("Click an album row first");$("i-f"+i).value=g;beep(SFX.tick)}
-function iSetFocus(i){iFocus=i;document.querySelectorAll(".ia").forEach((r,k)=>r.classList.toggle("focus",k===i));iPanel()}
-function iPanel(){const a=IT._shown?.[iFocus];const cur=a&&$("i-g"+iFocus)?$("i-g"+iFocus).value.split(",").map(x=>x.trim().toLowerCase()):[];
-  $("i-for").textContent=a?"FOR: "+a.album+" · "+a.artist:"click an album row, then genres";
-  $("i-chips").innerHTML=(IT.groups||[]).map(g=>`<div class="ipg"><h4 onclick='iGroupClick(${JSON.stringify(g.folder).replace(/'/g,"&#39;")})' title="click: file the album in this folder"><span>${esc(g.folder)}</span><small>${g.love?"★"+g.love:""}</small></h4>
-    <div class="w">${g.words.map(w=>`<button class="${cur.includes(w.toLowerCase())?"in":""}" onclick="iChip(this.textContent);iPanel()">${esc(w)}</button>`).join("")}</div></div>`).join("")||`<div class="ipg"><h4>YOUR GENRE WORDS</h4><div class="w">`+(IT.words||[]).map(w=>`<button class="${cur.includes(w.toLowerCase())?"in":""}" onclick="iChip(this.textContent);iPanel()">${esc(w)}</button>`).join("")+`</div></div>`}
-function renderIntake(){
-  const P=IT.paths||{};
-  if(!$("i-drop").matches(":focus")){$("i-drop").value=P.drop||"";$("i-flac").value=P.flac||"";$("i-mp3").value=P.mp3||P.mp3_guess||""}
-  const ready=P.drop&&P.flac&&P.mp3;$("i-setup").open=!ready;$("i-dt-s").textContent=IT.has_discogs?"saved ✓":"none yet";
-  const opts=f=>`<option value="">genre folder…</option>`+(IT.folders||[]).map(x=>`<option ${x===f?"selected":""}>${esc(x)}</option>`).join("");
-  const Y=new Date().getFullYear();
-  const base=IT.albums.filter(a=>iPass(a,iF));
-  // DJs who played tracks from the albums in this view
-  const dc={};base.forEach(a=>((a.found||{}).djs||[]).forEach(d=>dc[d]=(dc[d]||0)+1));
-  [...iDJ].forEach(d=>{if(!dc[d])iDJ.delete(d)});
-  const djs=Object.entries(dc).sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0]));
-  $("i-dj").innerHTML=djs.length?`<b>PLAYED BY</b><button class="${iDJ.size?"":"on"}" onclick="iToggleDJ('')">ANY</button>`+djs.map(([d,n])=>`<button class="${iDJ.has(d)?"on":""}" onclick='iToggleDJ(${JSON.stringify(d).replace(/'/g,"&#39;")})'>${esc(d)} ${n}</button>`).join(""):"";
-  let list=iDJ.size?base.filter(a=>((a.found||{}).djs||[]).some(d=>iDJ.has(d))):base;
-  if(iOrd==="played")list=list.slice().sort((x,y)=>byPlays(x,y)||(x.prio??3)-(y.prio??3));
-  const cnt=f=>IT.albums.filter(a=>iPass(a,f)).length;
-  const L={all:"TO DO",club:"CLUB",web:"WEB SETS",new:"NEW "+Y,old:"OLDER",later:"LATER",discard:"DISCARD?"};
-  $("i-flt").querySelectorAll("button").forEach(b=>b.textContent=`${L[b.dataset.v]} (${cnt(b.dataset.v)})`);
-  if(localStorage.cbTidy==="0")$("i-tidy").checked=false;
-  const badges=a=>{const f=a.found||{},k=f.kinds||[];let h="";
-    if(a.mark)h+=`<span class="mkb">${a.mark==="later"?"LATER":"DISCARD?"}</span>`;
-    if(k.includes("pocket"))h+=`<span class="bdg club" title="${esc((f.recs||[]).join(" · "))}">CLUB</span>`;
-    if(k.includes("web")||(a.pocket&&!k.includes("pocket")))h+=`<span class="bdg" title="${esc((f.recs||[]).join(" · ")||("heard: "+(a.pocket?.heard||[]).join(" · ")))}">WEB SET</span>`;
-    if(k.includes("mine"))h+=`<span class="bdg old">MY SET</span>`;
-    h+=a.new?`<span class="bdg new">NEW ${esc((a.added||"").slice(0,7))}</span>`:`<span class="bdg old" title="files from ${esc(a.filedate||"?")}">${esc((a.added||"").slice(0,4))}</span>`;
-    return h};
-  const dupHtml=a=>{const d=a.dup;if(!d)return"";const fold=w=>w.replace(/[\\/]+$/,"").split(/[\\/]/).slice(-2).join(" / ");
-    const line=(x,place)=>x?`<div class="${x.strong?"dup":"why"}">${x.strong?"⚠ DOUBLE? ":""}${x.n} of ${x.of} track${x.of===1?"":"s"} already ${place}: <span title="${esc(x.where)}">${esc(fold(x.where))}</span>${x.better?" · the library has no lossless copy, this one is better":""}</div>`:"";
-    return line(d.lib,"in the library")+line(d.new,"in NEW MUSIC")};
-  IT._dup=dupHtml;
-  const dc2=IT.dupcheck||{},nd=IT.albums.filter(a=>a.dup&&((a.dup.lib||{}).strong||(a.dup.new||{}).strong)).length;
-  $("i-dup").textContent=!ready?"":dc2.busy?"Looking for doubles in your library…":dc2.error?"⚠ The check for doubles failed: "+dc2.error:nd?`⚠ ${nd} may be doubles`:"No doubles found";
-  $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
-    (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${iKind(a)==="club"&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}" onclick="if(!event.target.closest('button,select'))iSetFocus(${i})">
-      <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":""}>
-      <div><div style="font-size:22px">${badges(a)}${esc(a.album)}</div>
-        <div class="why">${esc(a.artist)}${playedTxt(a.found)}</div>
-        ${dupHtml(a)}
-        <div class="why">${a.rel.includes("/")||a.rel.includes("\\")?"in "+esc(a.rel.replace(/[\\/][^\\/]*$/,""))+" · ":""}${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div>
-        <div style="margin-top:4px"><button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button>
-        <button class="btn sm" onclick="iMark(${i},'later')" title="push back: leaves TO DO">${a.mark==="later"?"UN-LATER":"LATER"}</button>
-        <button class="btn sm" onclick="iMark(${i},'discard')" title="only a mark: nothing is deleted or moved">${a.mark==="discard"?"KEEP":"DISCARD?"}</button></div></div>
-      <div><input type="text" id="i-g${i}" value="${esc(a.sug.genre)}" placeholder="e.g. Dub, Soft Breaks" onfocus="iSetFocus(${i})" oninput="iAutoFolder(${i});$('i-c${i}').checked=!!this.value.trim();iPanel()">
-        <div class="why">${a.sug.why?(a.sug.genre?"my guess: ":"")+esc(a.sug.why):"no guess: pick genres on the right or look it up"}</div>
-        <div class="webt" id="i-w${i}">${iWebHtml(a,i)}</div></div>
-      <select id="i-f${i}">${opts(a.sug.folder)}</select></div>`).join(""):`<div class="box">${iF!=="all"||iDJ.size?"Nothing in this view.":"No new albums in "+esc(P.drop)+". Drop album folders there and press RESCAN."}</div>`);
-  $("i-head").style.display=ready&&list.length?"":"none";
-  IT._shown=list.slice(0,iLimit);
-  IT._shown.forEach((a,i)=>{const k=iKeep[a.path];if(k&&!a.queued&&$("i-g"+i)){$("i-g"+i).value=k.g;$("i-f"+i).value=k.f;$("i-c"+i).checked=k.c}});
-  $("i-more").style.display=list.length>iLimit?"":"none";
-  $("i-count").textContent=ready?`${list.length} shown · ${IT.albums.filter(a=>!a.mark).length} to do`:"";
-  if(iFocus>=IT._shown.length)iFocus=-1;iSetFocus(iFocus);
-  const J=IT.job||{};
-  $("i-job").style.display=J.busy||J.done?.length||J.errors?.length?"block":"none";
-  $("i-job").innerHTML=(J.busy?`WORKING: ${esc((J.now||"").split(/[\\/]/).pop())} · ${esc(J.step)}${IT.queue?" · "+IT.queue+" waiting":""}<br>`:"")+
-    (J.done?.length?`✓ filed: ${J.done.map(esc).join(", ")}<br>`:"")+(J.errors?.length?`✗ stopped, original untouched: ${J.errors.map(esc).join("<br>")}`:"");
-  const todo=(IT.log||[]).map((e,k)=>[e,k]).filter(([e])=>!e.rb),done=(IT.log||[]).map((e,k)=>[e,k]).filter(([e])=>e.rb);
-  const byF={};todo.forEach(([e])=>(byF[e.folder]=byF[e.folder]||[]).push(e.t));
-  const X=IT.export||{},inx=e=>e.inxml===undefined?"":e.inxml>=e.files?`<span class="bdg new" title="found in ${esc(X.name||"")}">✓ ALL ${e.files} IN YOUR EXPORT</span>`:e.inxml?`<span class="mkb">ONLY ${e.inxml}/${e.files} IN EXPORT</span>`:`<span class="bdg old">NOT IN EXPORT</span>`;
-  const sure=todo.filter(([e])=>e.inxml!==undefined&&e.inxml>=e.files).map(([e])=>e.t);
-  $("i-log").innerHTML=(todo.length?`<div style="margin-bottom:6px"><b>${todo.length} still to bring into Rekordbox</b> <button class="btn sm" onclick="iInRb(null)" title="tick them all off: only this list changes">ALL IN REKORDBOX ✓</button>`+
-      (X.date?` <span class="muted">checked against your collection export from ${esc(X.date)}</span>`+(sure.length?` <button class="btn sm" onclick='iInRbTs(${JSON.stringify(sure)})'>TICK OFF THE ${sure.length} FOUND IN THE EXPORT</button>`:""):"")+`</div>`+
-      `<div class="box" style="margin-bottom:8px"><b>GENRE FOLDERS TO DRAG IN</b> <span class="muted">(drag the whole folder onto its playlist, skip duplicates)</span>`+
-      Object.entries(byF).sort((x,y)=>x[0].localeCompare(y[0])).map(([f,ts])=>`<div style="margin-top:4px">📁 <b>${esc(f)}</b> · ${ts.length} new album(s) <button class="btn sm" onclick='iShowFolder(${JSON.stringify(f).replace(/'/g,"&#39;")})'>OPEN FOLDER</button> <button class="btn sm" onclick='iInRbTs(${JSON.stringify(ts).replace(/'/g,"&#39;")})'>FOLDER DONE ✓</button></div>`).join("")+`</div>`
-    :`<div class="muted" style="margin-bottom:6px">Nothing waiting for Rekordbox.</div>`)+
-    todo.map(([e,k])=>`<div id="i-l${k}">${inx(e)} ${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iShow(${k})" title="opens the MP3 album in Explorer: drag it onto Collection in Rekordbox">SHOW MP3</button> <button class="btn sm" onclick="iInRb(${k})" title="it's in Rekordbox now: scratch it off this list">IN REKORDBOX ✓</button> <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")+
-    (done.length?`<details style="margin-top:8px"><summary style="cursor:pointer" class="muted">${done.length} recently ticked off (in Rekordbox)</summary>`+
-      done.map(([e,k])=>`<div class="muted">✓ ${esc(e.rb)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} <button class="btn sm" onclick="iShow(${k})">SHOW MP3</button> <button class="btn sm" onclick="iInRb(${k},false)" title="put it back on the to-do list">NOT YET</button></div>`).join("")+`</details>`:"");
-  clearTimeout(iTimer);const again=()=>{if(view!=="intake")return;if(!J.busy&&document.activeElement.closest("#i-list"))iTimer=setTimeout(again,1500);else loadIntake()};   // never redraw under your typing
-  if((J.busy||dc2.busy)&&view==="intake")iTimer=setTimeout(again,1500)}
-/* ---- listen: jump through spots of every track (like clicking around in Rekordbox / VLC) */
-const SPOTS=[0.08,0.25,0.4,0.55,0.7,0.85];let IP={tracks:[],t:0,i:-1,tour:false,tt:null,spot:-1};
-const ipA=()=>$("ip-audio");
-async function ipOpen(i){const a=IT._shown[i];iSetFocus(i);
-  const tr=await api("/api/intake/tracks?path="+encodeURIComponent(a.path));if(!tr.length)return toast("No tracks found");
-  IP={...IP,tracks:tr,t:0,i,album:a.album};$("i-play").style.display="block";$("ip-alb").textContent=a.album;ipLoad(0,0);
-  $("i-g"+i)?.scrollIntoView({block:"center",behavior:"smooth"})}
-function ipLoad(t,spot){const tr=IP.tracks[t];if(!tr)return;IP.t=t;IP.spot=spot;
-  if(/^aiff?$/.test(tr.kind)){$("ip-trk").textContent=`${t+1}/${IP.tracks.length} · ${tr.name} · AIFF can't play here`;return}
-  const A=ipA();A.src="/api/intake/audio?path="+encodeURIComponent(tr.path);
-  A.onloadedmetadata=()=>{if(spot>=0)A.currentTime=A.duration*SPOTS[spot];A.play().catch(()=>{})};
-  $("ip-trk").textContent=`${t+1}/${IP.tracks.length} · ${tr.name}`;ipSpots()}
-function ipSpots(){$("ip-spots").innerHTML=SPOTS.map((p,k)=>`<button class="${k===IP.spot?"on":""}" onclick="ipSpot(${k})">${k+1} · ${Math.round(p*100)}%</button>`).join("")}
-function ipSpot(k){const A=ipA();if(!A.duration)return;IP.spot=k;A.currentTime=A.duration*SPOTS[k];A.play().catch(()=>{});ipSpots()}
-function ipTrack(d){const t=Math.max(0,Math.min(IP.tracks.length-1,IP.t+d));ipLoad(t,1)}
-function ipToggle(){const A=ipA();A.paused?A.play():A.pause()}
-function ipClose(){ipA().pause();ipA().removeAttribute("src");IP.tour=false;clearTimeout(IP.tt);$("i-play").style.display="none";$("ip-tour").classList.remove("dark")}
-function ipSeekBar(e){const A=ipA(),r=$("ip-bar").getBoundingClientRect();if(A.duration)A.currentTime=A.duration*(e.clientX-r.left)/r.width}
-function ipTourToggle(){IP.tour=!IP.tour;$("ip-tour").classList.toggle("dark",IP.tour);clearTimeout(IP.tt);if(IP.tour)ipTourStep(true)}
-function ipTourStep(first){if(!IP.tour)return;const order=[1,3,5];
-  let k=order.indexOf(IP.spot);
-  if(first&&k<0){ipSpot(1)}else if(k<order.length-1){ipSpot(order[k+1])}else if(IP.t<IP.tracks.length-1){ipLoad(IP.t+1,1)}else{IP.tour=false;$("ip-tour").classList.remove("dark");return}
-  IP.tt=setTimeout(()=>ipTourStep(false),12000)}
-setInterval(()=>{const A=$("ip-audio");if(!A||!A.duration)return;$("ip-pos").style.width=(100*A.currentTime/A.duration)+"%";$("ip-pp").textContent=A.paused?"▶":"❚❚"},300);
-document.addEventListener("keydown",e=>{if(view!=="intake"||$("i-play").style.display==="none")return;
-  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||""))return;
-  if(e.key>="1"&&e.key<="6"){ipSpot(+e.key-1);e.preventDefault()}else if(e.key==="n"||e.key==="N")ipTrack(1);else if(e.key==="p"||e.key==="P")ipTrack(-1);
-  else if(e.key===" "){ipToggle();e.preventDefault()}});
-$("ip-audio").addEventListener("ended",()=>{if(IP.t<IP.tracks.length-1)ipLoad(IP.t+1,-1)});
-function iWebHtml(a,i){const w=a.web;
-  if(!w)return `<button onclick="iWeb(${i})" title="Discogs / MusicBrainz lookup with artist + album name only">WEB?</button>`;
-  if(!w.tags?.length)return `<span class="why">web: ${esc(w.note||w.error||"nothing found")}</span>`;
-  const mine=new Set((w.mine||[]).map(x=>x.toLowerCase()));
-  return `<span class="why">${esc(w.source)}:</span>`+w.tags.map(t=>`<button class="${mine.has(t.toLowerCase())?"mine":""}" onclick="iAdd(${i},this.textContent)">${esc(t)}</button>`).join("")+
-    (w.url?` <a class="why" href="${esc(w.url)}" target="_blank">open</a>`:"")}
-function iAdd(i,w){const own=(IT.words||[]).concat(IT.all_words||[]).find(x=>x.toLowerCase()===w.toLowerCase());
-  iFocus=i;iChip(own||w.replace(/\b\w/g,c=>c.toUpperCase()))}
-async function iWeb(i){const a=IT._shown[i];$("i-w"+i).innerHTML='<span class="why">looking…</span>';
-  const r=await api("/api/intake/web",{artist:a.artist,album:a.album}).catch(()=>({note:"no connection"}));
-  a.web=r;$("i-w"+i).innerHTML=iWebHtml(a,i);
-  const g=$("i-g"+i);if(g&&!g.value.trim()&&r.mine?.length){g.value=r.mine.slice(0,3).join(", ");iAutoFolder(i)}}
-async function iWebAll(){const n=(IT._shown||[]).length;toast(`Looking up ${n} album(s)…`);
-  for(let i=0;i<n;i++){if(!IT._shown[i].web&&!IT._shown[i].queued){await iWeb(i);await new Promise(r=>setTimeout(r,800))}}
-  toast("Web lookup done")}
-function iChip(w){const i=iFocus>=0?iFocus:IT._shown.findIndex((a,k)=>!a.queued);if(i<0)return;const el=$("i-g"+i);
-  const cur=el.value.split(",").map(x=>x.trim()).filter(Boolean);if(!cur.includes(w))cur.push(w);el.value=cur.join(", ");iAutoFolder(i);$("i-c"+i).checked=true;beep(SFX.tick)}
-function iFolderFor(g){const first=(g.split(",")[0]||"").trim().toLowerCase();if(!first)return"";
-  const F=IT.folders||[];return F.find(f=>f.toLowerCase().split(",").map(x=>x.trim()).includes(first))||F.find(f=>f.toLowerCase().includes(first))||""}
-let iAF={};function iAutoFolder(i){clearTimeout(iAF[i]);iAF[i]=setTimeout(async()=>{const g=$("i-g"+i)?.value||"";if(!g.trim())return;
-  const r=await fetch("/api/intake/folderfor?g="+encodeURIComponent(g)).then(x=>x.json()).catch(()=>({}));
-  const f=r.folder||iFolderFor(g);if(f&&$("i-f"+i))$("i-f"+i).value=f},250)}
-async function iShow(k){await api('/api/intake/show',{t:IT.log[k].t});
-  const r=$("i-l"+k);if(r){r.classList.add("focus");r.querySelectorAll("button")[1]?.classList.add("dark")}
-  toast("Imported into Rekordbox? Then click IN REKORDBOX ✓ to scratch it off",6000)}
-async function iShowFolder(f){const r=await api("/api/intake/showfolder",{folder:f}).catch(()=>null);if(r)toast("Drag it onto its playlist in Rekordbox, then click FOLDER DONE ✓",6000)}
-function iInRbTs(ts){return iInRb(null,true,ts)}
-async function iInRb(k,on=true,only){const ts=only||(k===null?(IT.log||[]).filter(e=>!e.rb).map(e=>e.t):[IT.log[k].t]);iRemember();
-  IT=await api("/api/intake/inrb",{ts,on});beep(SFX.tick);toast(on?`Scratched off: ${ts.length} album(s)`:"Back on the list");renderIntake()}
-function iItems(){iRemember();const tidy=$("i-tidy").checked;   // every ticked album, also ones in other views / pages
-  return IT.albums.filter(a=>!a.queued&&iKeep[a.path]?.c).map(a=>({path:a.path,genre:(iKeep[a.path].g||"").trim(),folder:iKeep[a.path].f||"",tidy,album:a.album}))}
-async function iMark(i,m){const a=IT._shown[i];iRemember();
-  IT=await api("/api/intake/mark",{paths:[a.path],mark:a.mark===m?"":m});beep(SFX.tick);
-  toast(a.mark===m?"Back in TO DO":m==="later"?"Pushed back: now under LATER":"Moved to DISCARD? (only a mark, nothing deleted)");renderIntake()}
-async function iSaveDiscogs(){const r=await api("/api/intake/discogs",{token:$("i-dt").value});$("i-dt").value="";
-  $("i-dt-s").textContent=r.has_token?"saved ✓":"removed";toast(r.has_token?"Discogs token saved (stays on this PC)":"Discogs token removed")}
-async function iSavePaths(){iRemember();IT=await api("/api/intake/paths",{drop:$("i-drop").value,flac:$("i-flac").value,mp3:$("i-mp3").value});toast("Folders saved");renderIntake()}
-async function iPreview(){const items=iItems();if(!items.length)return toast("Tick at least one album");
-  const miss=items.filter(x=>!x.genre||!x.folder);
-  if(miss.length)return toast(`${miss.length} ticked album(s) still need a genre and a folder: ${miss.slice(0,3).map(x=>x.album).join(", ")}`,6000);
-  const pl=await api("/api/intake/plan",{items});
-  $("i-prev").style.display="block";
-  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO · ${pl.length} ALBUM(S)</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:8px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}${IT._dup(IT.albums.find(a=>a.path===p.src)||{})}`+
-    (p.tidy?(p.renames.length?`<details><summary style="cursor:pointer">${p.renames.length} file name(s) tidied${p.changes.length?" · "+p.changes.length+" tag fix(es)":""}</summary>`+
-      p.renames.map(r=>`<div class="why">${esc(r[0])}<br>&nbsp;→ <b>${esc(r[1])}</b></div>`).join("")+p.changes.map(c=>`<div class="why">${esc(c)}</div>`).join("")+`</details>`:
-      `<div class="why">names already tidy</div>`):`<div class="why">keeping original names and tags</div>`)+`</div>`).join("")+
-    `<button class="btn dark" onclick='iGo()'>GO</button> <button class="btn sm" onclick='$("i-prev").style.display="none"'>CANCEL</button>`}
-async function iGo(){const items=iItems();await api("/api/intake/run",{items});$("i-prev").style.display="none";beep(SFX.burn);toast(`Filing ${items.length} album(s)…`);loadIntake()}
-async function iUndo(k){const e=IT.log[k];iRemember();IT=await api("/api/intake/undo",{t:e.t,flac:e.flac});toast("Put back");renderIntake()}
-
-async function iCopyClaude(){const L=IT.albums.slice(0,iLimit).map((a,i)=>`${i+1}. ${a.artist} — ${a.album}${a.file_genre?" [file: "+a.file_genre+"]":""}${a.sug.genre?" [my guess: "+a.sug.genre+"]":""}`);
-  const txt="Crate Boy INTAKE: give each album my genres (my own genre words, most important first), one line per album as \"N. Genre, Genre\". Use my genre words: "+(IT.words||[]).join(", ")+"\n\n"+L.join("\n");
-  try{await navigator.clipboard.writeText(txt);toast(`Copied ${L.length} album names. Paste them in the Claude chat.`)}catch(e){toast("Copy failed")}}
-function iPaste(){let n=0;for(const ln of $("i-paste-t").value.split(/\n/)){const m=ln.match(/^\s*(\d+)[.):]\s*(.+)$/);if(!m)continue;const i=+m[1]-1,el=$("i-g"+i);
-    if(!el||IT.albums[i].queued)continue;el.value=m[2].replace(/[*_`]/g,"").trim();iAutoFolder(i);$("i-c"+i).checked=!!$("i-f"+i).value;n++}
-  iRemember();
-  $("i-paste").style.display="none";toast(`${n} album(s) filled in. Check them, then FILE SELECTED.`)}
-
-async function iPick(k,lab){toast("A folder window opened (it may be behind this one)",4000);
-  const r=await api("/api/pickfolder",{title:"Crate Boy: "+lab,start:$("i-"+k).value});
-  if(r.path){$("i-"+k).value=r.path;await iSavePaths()}}
 </script>
 </body>
 </html>

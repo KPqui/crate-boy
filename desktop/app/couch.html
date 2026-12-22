@@ -39,7 +39,7 @@ h1{font-size:15px;letter-spacing:2px;margin:0 0 8px}
 .muted{opacity:.7;font-size:15px}
 </style></head><body>
 <h1 id="h1">CRATE BOY · COUCH</h1>
-<div class="now" id="now">Waiting for PLAY on the PC…</div>
+<div class="now" id="now">Waiting for a set on the PC…</div>
 <div class="bar"><i id="bar" style="width:0"></i></div>
 <div class="ctl"><button id="b-prev">⏮</button><button id="b-play">⏯</button><button id="b-next">⏭</button></div>
 <p class="muted" id="info"></p>
@@ -52,10 +52,10 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 let C=null,SET="",TR=[],cur=-1,done=JSON.parse(localStorage.getItem("cb-couch-done")||"{}"),popFor=-1,later={};
 function hms(t){t=Math.max(0,Math.round(t||0));return Math.floor(t/3600)+":"+String(Math.floor(t%3600/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")}
 function pos(){if(!C)return 0;return C.pos_s+(C.state==="playing"?(Date.now()-C.at_ms+C.skew)/1000:0)}
-async function poll(){try{const t0=Date.now();const r=await fetch("clock?k="+K);if(!r.ok){$("now").textContent=r.status===403?"This link is old. Open the new one from Crate Boy's PLAY tab.":"Crate Boy is not answering.";return}
+async function poll(){try{const t0=Date.now();const r=await fetch("clock?k="+K);if(!r.ok){$("now").textContent=r.status===403?"This link is old. Open the new one from Crate Boy, under SETS.":"Crate Boy is not answering.";return}
   const j=await r.json();j.skew=(j.now_ms?(t0+Date.now())/2-j.now_ms:0)*-1;C=j;
   if(j.set!==SET){SET=j.set;TR=j.tracks||[];cur=-1;render()}else if(j.tracks&&j.tracks.length!==TR.length){TR=j.tracks;render()}}catch(e){$("now").textContent="Crate Boy is not answering. Same Wi-Fi as the PC?"}}
-function tick(){if(!C||!SET){$("now").textContent=C?"Nothing playing. Press PLAY in Crate Boy.":"Connecting…";return}
+function tick(){if(!C||!SET){$("now").textContent=C?"Nothing playing. Start a set in Crate Boy, under SETS.":"Connecting…";return}
   const p=pos();let i=-1;TR.forEach((t,k)=>{if(t.t<=p+0.5)i=k});
   if(i!==cur){cur=i;render();const row=$("tl").children[i];row&&row.scrollIntoView({block:"center",behavior:"smooth"})}
   const t=TR[i],nx=TR[i+1],len=nx?nx.t-(t?t.t:0):null;

@@ -368,7 +368,7 @@ def cards_from_notes(notes):
 
 def auto_keep(c):
     """The owner doesn't want to check every card: a card whose track was found for sure and that has stars
-    is kept right away. SORT then only stops at the cards that really need a look."""
+    is kept right away. RATE then only stops at the cards that really need a look."""
     if c.get("status") != "new" or c.get("exported"):
         return
     if c.get("match") is None and (c.get("title") or c.get("artist")):
@@ -458,7 +458,7 @@ SORTED = {"sig": None}
 
 def auto_sort():
     """Tapped ratings and spoken notes become cards by themselves, one session per day. Certain ones are ready at once, the others wait
-    in SORT. With a new collection export, cards whose track was missing are looked at again. Waits for a collection."""
+    in RATE. With a new collection export, cards whose track was missing are looked at again. Waits for a collection."""
     lib = library()
     if lib is None:
         return
@@ -476,7 +476,7 @@ def auto_sort():
                     old = [x["id"] for x in o["cards"] if x.get("pid") == i["fixes"] and not x.get("exported")]
                     if old:
                         o["cards"] = [x for x in o["cards"] if x["id"] not in old]
-                        o["replaced"] = o.get("replaced", []) + old       # an open SORT window must not bring it back
+                        o["replaced"] = o.get("replaced", []) + old       # an open window must not bring it back
                         if o is not s:
                             save_session(o)
             if not any(x.get("pid") and x["pid"] == c["pid"] for x in s["cards"]):
@@ -897,7 +897,7 @@ def my_set_tracklists():
 
 def note_lists():
     """Spoken notes that are (mostly) just track names, in the order they were said: one list per day of
-    unsorted notes, plus recent SORT sessions. Only tracks without stars yet. For the phone's LIST tab."""
+    unsorted notes, plus recent sessions with open cards. Only tracks without stars yet. For the phone's LIST tab."""
     out = []
     by_day = collections.defaultdict(list)
     for i in inbox():
@@ -919,7 +919,7 @@ def note_lists():
         tr = [{"title": c["title"], "artist": c.get("artist", ""), "at": c.get("t", "")} for c in ss.get("cards", [])
               if (c.get("title") or "").strip() and c.get("rating") is None and c.get("status") != "skip" and c.get("source") != "tap"]
         if tr:
-            out.append({"name": "SORT: " + (ss.get("name") or ss["id"]), "kind": "notes", "tracks": tr})
+            out.append({"name": "TO SORT: " + (ss.get("name") or ss["id"]), "kind": "notes", "tracks": tr})
     return out
 
 
@@ -1631,7 +1631,7 @@ def prio(kinds, pocket, new):
 
 
 def pool_tracks(lib, lists):
-    """[(priority, track)] of the MP3s without stars in these playlists, each once, in INTAKE's order. Within
+    """[(priority, track)] of the MP3s without stars in these playlists, each once, in NEW MUSIC's order. Within
     club and web finds: most independent DJs, then old ones that are still played (5+ years, more than once), then newest."""
     ids = {i for p in lib.lists if p["id"] in lists and not p["error"] for i in p["ids"]}
     found = T.load(trackid_out(), dj_table()) if trackid_out() else {}
@@ -1826,7 +1826,7 @@ ARR = {"busy": False, "data": None}
 
 def arrived_refresh():
     """Read the drop folder + filed albums in the background (a big drop folder takes a while the first time),
-    so WANTS opens right away and fills in GOT / PART when this is done."""
+    so the DIG LIST opens right away and fills in GOT / PART when this is done."""
     if ARR["busy"]:
         return
     ARR["busy"] = True
@@ -1893,7 +1893,7 @@ def mark_arrived(data):
 
 
 def wants_why(key):
-    """For one WANTS row: the closest albums in the drop folder / filed, and why they did or didn't count."""
+    """For one row of the DIG LIST: the closest albums in the drop folder / filed, and why they did or didn't count."""
     a = next((x for x in WANTS_CACHE.get("data") or [] if x["key"] == key), None)
     if a is None:
         return {"error": "Not found - press REFRESH"}
@@ -3245,7 +3245,7 @@ def go_start(d):
             except Exception as ex:
                 log("go: track-id error", traceback.format_exc())
                 err = str(ex)
-            it.update(state="error" if err else "ready", msg=err or "ready in PLAY")
+            it.update(state="error" if err else "ready", msg=err or "ready to play")
 
     def bring_all():
         tw = threading.Thread(target=tid_worker, daemon=True)
@@ -3605,7 +3605,7 @@ def rb_master_db():
     return p if p.is_file() else None
 
 
-FIXES = DATA / "fixes.json"                 # tidied comments from CHECK, waiting for the next import file
+FIXES = DATA / "fixes.json"                 # tidied comments, waiting for the next import file
 
 
 def rb_waiting(f):
@@ -3654,7 +3654,7 @@ def rb_ready():
 
 
 def rb_take_back(cid):
-    """CHANGE on HOME: the card goes back to SORT and stays there until you decide."""
+    """CHANGE on HOME: the card goes back to RATE and stays there until you decide."""
     rb_unburn()
     with SESS_LOCK:
         for s in list(all_sessions(strict=True)) + [{"id": "pending", "cards": E.load_json(DATA / "pending.json", [])}]:
@@ -4013,7 +4013,7 @@ def couch_vocab():
 
 
 def couch_post(p, d):
-    """Taps from the couch page: on the phone (home network) or inside Crate Boy itself (LIVE RATING on DESK/SORT).
+    """Taps from the couch page: on the phone (home network) or inside Crate Boy itself (LIVE RATING on RATE).
     Genre check first, then feel letters and stars together; any of them may be left out."""
     if p == "/rate":
         r = d.get("rating")
@@ -4573,7 +4573,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/back/direct":
                 rb_direct(d.get("on"))
                 return self.send(rb_info())
-            if u.path == "/api/fixes":                  # tidied comments from CHECK: add some, or drop all that wait
+            if u.path == "/api/fixes":                  # tidied comments: add some, or drop all that wait
                 with SESS_LOCK:
                     if d.get("clear"):
                         rb_unburn()

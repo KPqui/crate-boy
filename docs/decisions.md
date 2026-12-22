@@ -13,10 +13,10 @@ because months of ratings are in it.
 | Part | Finished tool | Verdict |
 |---|---|---|
 | Listen, tag on the phone | **Rekordbox's own Android app**: edits track and My Tag information, plays your library, syncs over the same Wi-Fi without a paid plan [1] | Closest replacement. **Try it once before building more phone features.** Not confirmed: stars on Android, and edits flowing back to the PC. Users report connection trouble [2]. It does not know your letters, spoken notes or genre picker. |
-| Library care, tags, writing to Rekordbox | **Lexicon**: ratings, comments, own tags, duplicate and broken files, phone app in the paid plans (from $10.49 a month) [3] | Strong. Worth it only if CHECK and NEW MUSIC should grow. No sign that it does your spoken notes or set recordings. |
+| Library care, tags, writing to Rekordbox | **Lexicon**: ratings, comments, own tags, duplicate and broken files, phone app in the paid plans (from $10.49 a month) [3] | Strong. Worth it only if TYPOS and NEW MUSIC should grow. No sign that it does your spoken notes or set recordings. |
 | Playing files on the phone | **Musicolet**: offline, lock screen, headphone clicks, remembers the queue [4] | A better player than ours, but the rating would live elsewhere. Ours stays because rating is the point. |
 | Tidying tags in files | **Mp3tag** [5] | Use it for one-off jobs. Do not build a tag editor. |
-| Filing new albums | **beets** [6] | Same idea as INTAKE. INTAKE works, so no change, but its rules are worth copying (below). |
+| Filing new albums | **beets** [6] | Same idea as NEW MUSIC. That works, so no change, but its rules are worth copying (below). |
 | Set recordings, lists, listening check, lights | nothing found, not searched in depth | Keep ours. |
 
 **So:** the special parts are the letters, the voice notes and the sets. The player, tag editor and library manager
