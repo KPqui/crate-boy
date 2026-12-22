@@ -413,6 +413,10 @@ class ReadRekordbox(TwoWay):
         self.assertEqual(live(T1=4), [2, 3])
         cfg(gb=4)
         self.assertEqual(live(T1=4), [3])                          # the newest fit
+        cfg(max=2)
+        self.assertEqual(live(T1=4), [2, 3])                       # at most so many tracks
+        cfg(gb=4)
+        self.assertEqual(live(T1=4), [3])
         tid = TMP / "pooltid"
         for kind, who in (("pocket", "T0"), ("web", "T2")):
             d = tid / next(k for k, v in S.T.KINDS.items() if v == kind) / f"{kind}_trackid"

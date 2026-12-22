@@ -135,6 +135,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await pc.click('#pool label:has-text("2 rate") input'); await until("together", async () => /TOGETHER: 3 tracks/.test(await pc.textContent("#pool")));
   await pc.click('#pool label:has-text("2rate tunes") input'); await sleep(300); assert.match(await pc.textContent("#pool"), /TOGETHER: 3 tracks/); assert.ok(!fs.existsSync(POOL), "nothing is copied before you say so");
   await pc.click('#pool button:text-is("KEEP THIS FOLDER UP TO DATE")'); await until("folder filled", async () => fs.existsSync(POOL) && fs.readdirSync(POOL).length === 3 && /3 tracks in the folder/.test(await pc.textContent("#pool")));
+  await pc.selectOption("#pool-gb", { label: "500 tracks" }); await until("limit saved", async () => (await api("/api/pool")).max === 500 && await pc.inputValue("#pool-gb") === "0,500");
   await pc.locator("#pool").scrollIntoViewIfNeeded(); await shot("7d-pc-pool", pc);
   await pc.click('#sync button:text-is("OFF")'); await until("off again", async () => /your collection from/.test(await pc.textContent("#sync"))); fs.utimesSync(path.join(CB, "IN/collection.xml"), new Date(), new Date());
   // a tidied comment from CHECK joins the next file

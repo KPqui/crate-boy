@@ -1547,7 +1547,7 @@ POOL = {"busy": False, "msg": "", "at": "", "now": False}
 
 
 def pool_cfg():
-    return {"lists": [], "gb": 20, "on": False, **settings().get("pool", {})}
+    return {"lists": [], "gb": 20, "max": 0, "on": False, **settings().get("pool", {})}
 
 
 def prio(kinds, pocket, new):
@@ -1571,11 +1571,12 @@ def pool_tracks(lib, lists):
     return [(x[0], x[3]) for x in sorted(out, key=lambda x: x[:3])]
 
 
-def pool_fit(tracks, gb):
+def pool_fit(tracks, gb, most=0):
+    """As many as fit: up to gb gigabytes and most tracks (0 = no limit)."""
     out, left = [], gb * 1e9 if gb else float("inf")
     for p, t in tracks:
         left -= int(t.get("Size") or 0)
-        if left < 0:
+        if left < 0 or most and len(out) >= most:
             break
         out.append((p, t))
     return out
@@ -1593,7 +1594,7 @@ def pool_info():
             out["playlists"].append({"id": p["id"], "name": p["name"], "folder": p["folder"], "smart": p["smart"], "error": p["error"], "all": len(ts),
                                      **total([t for t in ts if id(t) in ready])})
         want = pool_tracks(lib, cfg["lists"])
-        fit = pool_fit(want, cfg["gb"])
+        fit = pool_fit(want, cfg["gb"], cfg["max"])
         out.update(total=total([t for _, t in want]), fits=total([t for _, t in fit]), prio=[sum(p == k for p, _ in fit) for k in range(4)])
     return out
 
@@ -1608,7 +1609,7 @@ def pool_sync():
     if broken or gone:
         POOL["msg"] = "⚠ paused: " + (f"the rules of {', '.join(broken)} can't be read" if broken else "a chosen playlist is no longer in Rekordbox. Choose again")
         return
-    want = {t.get("TrackID"): t for _, t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"])}
+    want = {t.get("TrackID"): t for _, t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"], cfg["max"])}
     have, added, removed, missing = E.load_json(POOL_FILE, {}), 0, 0, 0
     POOL_DIR.mkdir(exist_ok=True)
     now = {lib.alias.get(v["tid"], v["tid"]): k for k, v in have.items()}
@@ -4497,7 +4498,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(rb_take_back(d.get("id")))
             if u.path == "/api/pool":
                 st, c = settings(), pool_cfg()
-                c.update(lists=[str(x) for x in d.get("lists", c["lists"])], gb=max(0, min(2000, float(d.get("gb", c["gb"])))), on=bool(d.get("on", c["on"])))
+                c.update(lists=[str(x) for x in d.get("lists", c["lists"])], gb=max(0, min(2000, float(d.get("gb", c["gb"])))), max=max(0, int(d.get("max", c["max"]))), on=bool(d.get("on", c["on"])))
                 st["pool"] = c
                 E.save_json(DATA / "settings.json", st)
                 POOL.update(now=True, msg="" if not c["on"] else POOL["msg"])
