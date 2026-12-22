@@ -78,7 +78,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("list"); await page.setInputFiles("#fp-file", files);
   await until("goes on where it was", async () => (await val("#tp-title")) === "Überfluß 東京");
   await page.click("#tp-stars button:nth-child(4)"); await page.click("#tp-send");
-  await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
+  await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>"); assert.match(await txt("#fp-now"), /^3 LEFT TO RATE · 1 DONE/);
   await until("a finished track goes on by itself", async () => (await val("#tp-title")) === "Old Tag");
   await page.click("#fp-prev"); await page.click("#tp-stars button:nth-child(5)"); await sleep(4000);
   assert.equal(await val("#tp-title"), "Second <b>Tune</b>", "a half-made rating keeps its track"); await page.click("#tp-send");
@@ -86,6 +86,8 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   const now = "Old Tag"; await until("next one plays", async () => (await val("#tp-title")) === now); await page.click("#tp-fix"); await until("last rating is back", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
   assert.equal(await page.evaluate(() => TP.rating), 5); await page.click("#tp-stars button:nth-child(3)"); await shot("2b-fix"); await page.click("#tp-send");
   await until("back to the playing track", async () => (await val("#tp-title")) === now); assert.equal(await page.evaluate(() => TP.rating || TP.fix), "");
+  await page.reload(); await sleep(500); await tab("list"); await page.setInputFiles("#fp-file", files);      // opened again after a refresh: what is rated stays rated
+  await until("still counted", async () => /^2 LEFT TO RATE · 2 DONE/.test(await txt("#fp-now")));
   await tab("queue"); await until("two wait", async () => /3 on this phone, not sent yet: no internet/.test(await txt("#q-sum"))); await shot("3-waiting-offline");
 
   // online again, PC still closed

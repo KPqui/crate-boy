@@ -14,7 +14,7 @@
 :root{--g0:#0f380f;--g1:#306230;--g2:#8bac0f;--g3:#9bbc0f;--shell:#c9c4bb;--shell2:#b3ada3;--bezel:#565a6e;--berry:#8f1f4f;--ink:#2b2a6b;
   --px:"Press Start 2P",ui-monospace,monospace;--vt:"VT323",ui-monospace,monospace}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:linear-gradient(160deg,var(--shell),var(--shell2));color:var(--g0);font-family:var(--vt)}
+html,body{overscroll-behavior:none;margin:0;height:100%;background:linear-gradient(160deg,var(--shell),var(--shell2));color:var(--g0);font-family:var(--vt)}
 body{display:flex;flex-direction:column;min-height:100dvh;padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))}
 /* console top */
 header{display:flex;align-items:center;gap:8px;padding:0 6px 5px;border-bottom:3px solid #b9b3a9;margin-bottom:6px}
@@ -328,6 +328,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=16"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>
