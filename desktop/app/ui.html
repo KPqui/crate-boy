@@ -329,6 +329,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="hud" id="hud">LV 1 · CRATE ROOKIE<br>XP 0</div>
       </div>
 
+      <div id="trouble" class="box" role="alert" style="display:none;margin:8px;background:#9b1e3c;color:#fff;font-size:18px"></div>
       <!-- ===================== CRATE ===================== -->
       <div class="view on" id="v-crate">
         <div class="row">
@@ -348,8 +349,11 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <div class="list" id="quests"></div>
             <h3>WISHES FOR CLAUDE</h3>
             <div class="box" id="wishes" style="font-size:16px;line-height:1"></div>
+            <p class="muted" id="bkline" style="font-size:16px"></p>
           </div>
           <div class="col">
+            <h3 style="margin-top:0">MUSIC TO RATE ON THE PHONE</h3>
+            <div class="box" id="torate" style="margin-bottom:12px"></div>
             <div class="box" id="crate-box"></div>
           </div>
         </div>
@@ -378,6 +382,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
                 <button class="btn sm" onclick="linkSync()">SYNC NOW</button>
               </div>
               <div id="lk-status" style="margin-top:6px;font-size:18px"></div>
+              <div id="lk-list" class="list" style="margin-top:6px;max-height:230px;overflow:auto;font-size:17px"></div>
               <div class="muted" style="font-size:16px;margin-top:4px">Phone app: <b>kpqui.github.io/crate-boy</b> · notes land in the DESK inbox, sets in SESSIONS.</div>
             </div>
             <h3>EARS</h3>
@@ -1022,11 +1027,16 @@ const ORDER=["crate","dig","desk","sort","save","check","intake","wants","fuse",
 /* ======================================================= polling */
 async function poll(){
   try{S=await api("/api/state");}catch(e){$("led").classList.remove("on");return}
+  const bad=[...S.damaged.map(f=>`${f} is damaged. Crate Boy stopped using it and keeps it as it is`),...(S.stopped&&!S.damaged.length?[S.stopped]:[]),...(S.backup.error?["Backup: "+S.backup.error]:[])];
+  $("trouble").style.display=bad.length?"":"none";
+  $("trouble").innerHTML=bad.map(x=>`<div>⚠ ${esc(x)}.</div>`).join("")+(S.damaged.length?`<div>${S.backup.last?`Last good copy: crateboy-${esc(S.backup.last)}.zip in ${esc(S.backup.dir)}. To repair it: close Crate Boy, open that zip and copy the same file over the damaged one in ${esc(S.backup.data)}`:"There is no backup yet"}.</div>`:"");
+  if(S.stopped){$("led").classList.remove("on");$("ver").textContent="v"+S.version;return}
+  $("bkline").textContent=S.backup.last?`Backup: ${S.backup.last} · ${S.backup.n} day${S.backup.n===1?"":"s"} kept`:"No backup yet";
   $("led").classList.add("on"); LEG=S.legend||{}; SHORT=S.short||{}; SYN=S.syn||{};
   $("ver").textContent="v"+(S.version||"?");
   if(lastLevel===null){lastLevel=S.xp.level;sound=S.settings.sound!==false;$("snd-l").textContent=sound?"SOUND ON":"SOUND OFF"}
   if(S.xp.level>lastLevel){lastLevel=S.xp.level;levelUp()}
-  renderHud();renderCrate();renderDig();if(view==="save")renderSave();
+  LK=S.link;renderHud();renderCrate();renderRate();renderDig();renderLink();if(view==="save")renderSave();
 }
 function renderHud(){const x=S.xp;$("hud").innerHTML=`LV ${x.level} · ${x.title}<br>XP ${x.xp} · TODAY ${x.today}`;
   $("p-title").textContent=x.title;$("p-lvl").textContent="LV "+x.level+"  ·  "+x.into+"/"+x.need+" TO NEXT";
@@ -1062,6 +1072,9 @@ function renderCrate(){
   if(S.job.state==="running"||S.job.state==="loading")q.push(["DIG","Listening… "+(S.job.progress||0)+"%","dig"]);
   if(!S.legend_loaded)q.push(["LINK","Connect the phone link (DIG) so your legend loads","dig"]);
   if(!L.loaded)q.push(["CRATE","Export your collection into IN","dig"]);
+  if(S.link.state==="error")q.push(["PHONE","⚠ Phone link: "+S.link.msg,"dig"]);
+  if(S.link.failed)q.push(["PHONE",`⚠ ${S.link.failed} from the phone had a problem: see why`,"dig"]);
+  if(S.link.unsorted)q.push(["PHONE",`${S.link.unsorted} from the phone arrived, not sorted yet`,"desk"]);
   open.slice(0,3).forEach(s=>q.push(["SORT",`${s.n-s.done} cards waiting in ${s.name}`,"sort:"+s.id]));
   if(ready)q.push(["SAVE",`Burn ${ready} kept tracks into Rekordbox`,"save"]);
   if(pend&&pend.ready)q.push(["SORT",`${pend.ready} pending tracks are in your crate now`,"sort:pending"]);
@@ -1069,6 +1082,12 @@ function renderCrate(){
   if(!q.length)q.push(["DIG","Play a set, talk to your phone, drop the memo in","dig"]);
   $("quests").innerHTML=q.map(([k,t,go])=>`<div class="item" style="cursor:pointer" onclick="quest('${go}')"><span class="pill">${k}</span><span class="nm" style="white-space:normal">${esc(t)}</span><span>▶</span></div>`).join("");
 }
+function renderRate(){const R=S.rate,st=S.library.stats;
+  $("torate").innerHTML=!st?'<span class="muted">Load your collection first.</span>':
+   `<p style="margin:0 0 8px;font-size:19px;line-height:1.1"><b>${st.stars[0].toLocaleString()}</b> tracks have no stars. Copy the newest MP3s of them into a folder (originals stay untouched), then drag that folder onto the phone by USB. On the phone: Crate Boy → LIST → OPEN MP3s.</p>
+   ${[25,50,100,200].map(n=>`<button class="btn sm dark" ${R.busy?"disabled":""} onclick="rateFolder(${n})">${n} TRACKS</button>`).join(" ")}
+   ${R.busy?`<p style="margin:8px 0 0">Copying ${R.done}/${R.total||"…"}</p>`:R.msg?`<p style="margin:8px 0 0">${esc(R.msg)}${R.path?`<br><code style="overflow-wrap:anywhere">${esc(R.path)}</code>`:""}</p>`:""}`}
+async function rateFolder(n){beep(SFX.keep);await api("/api/ratefolder",{n});poll()}
 async function loadWishes(){try{const w=await api("/api/wishes");
   $("wishes").innerHTML=(w.length?w.slice().reverse().slice(0,6).map(x=>`<div style="margin-bottom:5px">${x.sent?"✓":"…"} <span class="muted">${esc(x.when.slice(5))}</span> ${esc(x.text)}</div>`).join(""):'<span class="muted">Say "note to Claude: …" or "Crate Boy should …" in any voice note.</span>')+
   '<div class="muted" style="font-size:14px;margin-top:4px">✓ = in your private repo (wishes.md). Ask Claude to "check my Crate Boy wishes".</div>'}catch(e){}}
@@ -1114,11 +1133,15 @@ async function delSession(id){if(!confirm(id==="pending"?"Clear all pending card
 
 /* phone link */
 let LK=null, lkFilled=false;
-async function pollLink(){try{LK=await api("/api/link")}catch(e){return}
+async function pollLink(){try{LK=await api("/api/link")}catch(e){return}renderLink()}
+function renderLink(){
   if(!lkFilled){$("lk-owner").value=LK.owner||"KPqui";$("lk-repo").value=LK.repo||"crate-boy-data";
     $("lk-token").placeholder=LK.has_token?"saved · paste a new one to replace":"token (github_pat_…)";lkFilled=true}
   const st={off:"Not connected yet.",ok:"Connected ✓",error:"⚠ "+LK.msg}[LK.state]||LK.state;
-  $("lk-status").innerHTML=`${esc(st)}${LK.last?` · last check ${esc(LK.last)}`:""}${LK.pulled?` · ${LK.pulled} pulled`:""}${LK.busy||LK.queue?` · transcribing ${LK.busy+LK.queue}`:""}<br><span class="muted" style="font-size:16px">${LK.legend?"Legend loaded":"Legend not loaded yet"}</span>`}
+  const day=iso=>{const [d,t]=iso.split("T");return (d===today()?"today":d.split("-").reverse().slice(0,2).join("."))+" "+t.slice(0,5)};
+  $("lk-status").innerHTML=`${esc(st)}${LK.last?` · last check ${esc(LK.last)}`:""}${LK.state==="error"&&LK.ok_at?` · last worked ${esc(day(LK.ok_at))}`:""}${LK.pulled?` · ${LK.pulled} arrived since start`:""}${LK.busy||LK.queue?` · writing down ${LK.busy+LK.queue}`:""}<br><span class="muted" style="font-size:16px">${LK.legend?"Legend loaded":"Legend not loaded yet"} · the phone's things only arrive while Crate Boy is open</span>`;
+  $("lk-list").innerHTML=LK.problems.map(p=>`<div class="item"><span class="pill">STUCK</span><span class="nm" style="white-space:normal">${esc(p.name)}: ${esc(p.why)}. It stays safe in the inbox and is tried again every minute.</span></div>`).join("")+
+    LK.arrived.map(x=>`<div class="item"><span class="pill">${x.state==="done"?"✓":x.state==="error"?"⚠":"…"}</span><span class="nm" style="white-space:normal">${esc(x.label)}${x.why?`<br>${esc(x.why)}. The recording is kept in OUT/phone and tried again at the next start.`:x.state==="waiting"?" · writing down":""}</span><span class="muted">${esc(day(x.got))}</span></div>`).join("")}
 async function linkSave(){try{await api("/api/link/save",{owner:$("lk-owner").value,repo:$("lk-repo").value,token:$("lk-token").value});
   $("lk-token").value="";lkFilled=false;toast("Phone link connected ✓");beep(SFX.keep);setTimeout(pollLink,1500);setTimeout(poll,4000)}catch(e){beep(SFX.skip)}}
 async function linkSync(){await api("/api/link/sync",{});toast("Checking the phone inbox…");setTimeout(pollLink,3000)}

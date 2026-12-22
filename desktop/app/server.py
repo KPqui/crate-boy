@@ -4,6 +4,7 @@ Crate Boy - local server. Opens the UI in its own window, runs only on this PC (
 import collections
 import csv
 import datetime as dt
+import itertools
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import traceback
 import urllib.parse
 import uuid
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, unquote
@@ -126,7 +128,95 @@ def library(reload=False):
         return STATE["lib"]
 
 
+# ---------------------------------------------------------------- damaged files, daily backup
+BACKUPS = OUT / "backups"
+BACKUP = {"error": ""}
+
+
+def damaged():
+    """Files that cannot be read right now (looked at again each time, so a repaired one drops out by itself)."""
+    for p in list(E.DAMAGED):
+        try:
+            E.load_json(p, None)
+        except E.DamagedFile:
+            pass
+    return sorted(p.name for p in E.DAMAGED)
+
+
+def backup():
+    """One zip per day of everything Crate Boy knows (not the audio), the last 14 are kept. While a file is
+    damaged nothing is added or thrown away, so the good copies stay."""
+    dst = BACKUPS / f"crateboy-{E.today()}.zip"
+    if dst.exists():
+        return
+    try:
+        BACKUPS.mkdir(exist_ok=True)
+        files = [p for p in DATA.rglob("*") if p.is_file() and p.relative_to(DATA).parts[0] != "window"
+                 and p.suffix in (".json", ".jsonl", ".csv", ".txt") and p.name != "log.txt"]
+        for p in files:
+            if p.suffix == ".json":
+                try:
+                    E.load_json(p, None)
+                except E.DamagedFile as ex:
+                    log("backup:", ex)
+        if E.DAMAGED:
+            BACKUP["error"] = "no new backup while a file is damaged, the older ones are kept"
+            return
+        tmp = dst.with_suffix(".tmp")
+        with SESS_LOCK, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for p in files + [OUT / "descriptions.csv"]:
+                if p.exists():
+                    z.write(p, p.relative_to(OUT))
+        tmp.replace(dst)
+        for old in sorted(BACKUPS.glob("crateboy-????-??-??.zip"))[:-14]:
+            old.unlink()
+        BACKUP["error"] = ""
+        log("backup", dst.name)
+    except Exception as ex:
+        BACKUP["error"] = f"the backup failed: {ex}"
+        log("backup failed", traceback.format_exc())
+
+
+def backup_loop():
+    while True:
+        backup()
+        time.sleep(600)
+
+
+def backup_info():
+    z = sorted(BACKUPS.glob("crateboy-????-??-??.zip"))
+    return {"last": z[-1].stem[9:] if z else "", "n": len(z), "error": BACKUP["error"], "dir": str(BACKUPS), "data": str(DATA)}
+
+
 # ---------------------------------------------------------------- sessions / cards
+def all_sessions(strict=False):
+    """Every session. A damaged one is left out (and reported), or stops the work if strict."""
+    for p in sorted(SESS.glob("*.json"), reverse=True):
+        try:
+            s = E.load_json(p, None)
+        except E.DamagedFile:
+            if strict:
+                raise
+            continue
+        if s:
+            yield s
+
+
+def card_when(c, s):
+    """When this rating was made, as local ISO time: the newest one wins in the import file."""
+    if c.get("at"):
+        return c["at"]
+    created = (s or {}).get("created") or ""
+    m = re.match(r"(\d\d)\.(\d\d) (\d\d:\d\d:\d\d)$", c.get("t") or "")       # desk and phone notes: "31.12 23:59:00"
+    if m and created:
+        at = f"{created[:4]}-{m[2]}-{m[1]}T{m[3]}"
+        return at if at[:10] <= created[:10] else f"{int(created[:4]) - 1}{at[4:]}"     # noted before New Year
+    m = re.match(r"(\d+):(\d\d):(\d\d)$", c.get("t") or "")                            # a recording: time since its start
+    if m and created:
+        return (dt.datetime.fromisoformat(created) + dt.timedelta(hours=int(m[1]), minutes=int(m[2]), seconds=int(m[3]))).isoformat()
+    return created
+
+
 def settings():
     return E.load_json(DATA / "settings.json", {"model": "accurate", "language": "en", "sound": True})
 
@@ -274,10 +364,7 @@ def save_session(s):
 
 def list_sessions():
     out = []
-    for p in sorted(SESS.glob("*.json"), reverse=True):
-        s = E.load_json(p, None)
-        if not s:
-            continue
+    for s in all_sessions():
         cs = s["cards"]
         out.append({"id": s["id"], "name": s["name"], "created": s["created"], "n": len(cs),
                     "done": sum(c["status"] != "new" for c in cs),
@@ -522,9 +609,8 @@ def note_lists():
         if tr:
             out.append({"name": f"NOTES {day}", "kind": "notes", "tracks": tr})
     cut = (dt.datetime.now() - dt.timedelta(days=14)).isoformat(timespec="minutes")
-    for f in sorted(SESS.glob("*.json"), reverse=True)[:30]:
-        ss = E.load_json(f, None)
-        if not ss or (ss.get("created") or "") < cut:
+    for ss in itertools.islice(all_sessions(), 30):
+        if (ss.get("created") or "") < cut:
             continue
         tr = [{"title": c["title"], "artist": c.get("artist", ""), "at": c.get("t", "")} for c in ss.get("cards", [])
               if (c.get("title") or "").strip() and c.get("rating") is None and c.get("status") != "skip"]
@@ -695,6 +781,10 @@ def add_inbox(item):
         record_wishes(item["tap"]["misc"], "tap")
     with SESS_LOCK:
         items = inbox()
+        # FIX LAST on the phone: takes the place of the first try, unless that was sorted already (then the newer time wins)
+        old = next((k for k, x in enumerate(items) if item.get("fixes") and x.get("pid") == item["fixes"] and not x.get("used")), None)
+        if old is not None:
+            del items[old]
         items.append(item)
         E.save_json(INBOX, items)
     DESK_STATE["last"] = item["text"]
@@ -793,8 +883,10 @@ def desk_state():
 
 
 # ---------------------------------------------------------------- phone link (private GitHub repo)
-LINK = {"state": "off", "msg": "", "last": "", "pulled": 0, "busy": 0, "legend_sha": None}
+LINK = {"state": "off", "msg": "", "last": "", "ok_at": "", "pulled": 0, "busy": 0, "legend_sha": None, "problems": []}
 SEEN_FILE = DATA / "phone_seen.json"
+PHONE_LOG = DATA / "phone_log.json"      # what arrived from the phone, newest last: {name, kind, label, got, state, why}
+PC_STATUS = {"h": "", "t": 0}
 PHONE_Q = []
 PHONE_LOCK = threading.Lock()
 
@@ -810,14 +902,53 @@ def make_link():
     return G.Link(c["owner"], c["repo"], c["token"], log)
 
 
-def phone_item(audio_path, meta):
-    seen = set(E.load_json(SEEN_FILE, []))
-    if audio_path.name in seen:
-        return
-    seen.add(audio_path.name)
-    E.save_json(SEEN_FILE, sorted(seen)[-5000:])
+def phone_note(name, **kw):
+    """Add or update one line of the arrivals list."""
     with PHONE_LOCK:
-        PHONE_Q.append((audio_path, meta))
+        rows = E.load_json(PHONE_LOG, [])
+        row = next((x for x in rows if x["name"] == name), None)
+        if row is None:
+            row = {"name": name, "got": dt.datetime.now().isoformat(timespec="seconds")}
+            rows.append(row)
+        row.update(kw)
+        # what is not finished is never dropped from the list, however old
+        E.save_json(PHONE_LOG, [x for x in rows[:-500] if x["state"] != "done"] + rows[-500:])
+
+
+def phone_item(path, meta):
+    """One download from the inbox. True if it was new. It only counts as received once it is safely stored here."""
+    seen = set(E.load_json(SEEN_FILE, []))
+    if path.name in seen:
+        return False
+    E.load_json(PHONE_LOG, [])                 # if this list is damaged, stop before anything is stored twice
+    kind = meta.get("kind") or "note"
+    if kind == "tap":
+        if not str(meta.get("title") or "").strip():
+            raise ValueError("a rating without a title")
+        phone_process(path, meta)
+        phone_note(path.name, kind=kind, state="done", why="",
+                   label=" · ".join(str(x) for x in (meta["title"], meta.get("artist"), meta.get("fixes") and "corrected") if x))
+    else:
+        phone_note(path.name, kind=kind, state="waiting", why="",
+                   label=meta.get("name") or ("voice note" if kind == "note" else "set recording"))
+        with PHONE_LOCK:
+            PHONE_Q.append((path, meta))
+    seen.add(path.name)
+    E.save_json(SEEN_FILE, sorted(seen)[-5000:])
+    return True
+
+
+def phone_resume():
+    """Recordings that were not finished when Crate Boy closed (or failed) are tried again at the next start."""
+    for x in E.load_json(PHONE_LOG, []):
+        p = PHONE / x["name"]
+        if x["state"] != "done" and p.exists():
+            try:
+                meta = json.loads(p.with_suffix(".json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                meta = {}
+            with PHONE_LOCK:
+                PHONE_Q.append((p, meta))
 
 
 def phone_worker():
@@ -830,10 +961,40 @@ def phone_worker():
         LINK["busy"] += 1
         try:
             phone_process(*job)
-        except Exception:
+            phone_note(job[0].name, state="done", why="")
+        except Exception as ex:
             log("phone item failed", traceback.format_exc())
+            try:
+                phone_note(job[0].name, state="error", why=f"could not be written down: {ex}")
+            except E.DamagedFile:
+                pass                                    # stays "waiting" and is tried again at the next start
         finally:
             LINK["busy"] -= 1
+
+
+def link_info():
+    """The phone link in plain facts, for the window."""
+    rows = E.load_json(PHONE_LOG, [])
+    c = link_cfg()
+    return {**{k: v for k, v in LINK.items() if k != "now"}, "owner": c.get("owner", ""),
+            "repo": c.get("repo", "crate-boy-data"), "has_token": bool(c.get("token")),
+            "queue": len(PHONE_Q), "legend": E.PRIVATE["loaded"], "arrived": rows[-40:][::-1],
+            "failed": sum(x["state"] == "error" for x in rows) + len(LINK["problems"]),
+            "unsorted": sum(1 for i in inbox() if i.get("src") in ("tap", "phone") and not i.get("used"))}
+
+
+def send_status(link):
+    """pc_status.json in the PRIVATE data repo: what this PC received, so the phone can say "arrived".
+    Written when something changed, and once an hour so the phone knows the PC is looking."""
+    got = sorted((Path(n).stem for n in E.load_json(SEEN_FILE, [])), key=lambda n: n.split("_", 1)[-1])[-1000:]
+    failed = [{"name": Path(x["name"]).stem, "why": x["why"]} for x in E.load_json(PHONE_LOG, []) if x["state"] == "error"]
+    body = {"version": VERSION, "got": got, "failed": failed + LINK["problems"]}
+    h = json.dumps(body)
+    if h == PC_STATUS["h"] and time.time() - PC_STATUS["t"] < 3600:
+        return
+    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    link.put_file("pc_status.json", json.dumps({"seen": now, **body}, ensure_ascii=False), "status from Crate Boy")
+    PC_STATUS.update(h=h, t=time.time())
 
 
 def _local(iso):
@@ -862,7 +1023,7 @@ def phone_process(audio_path, meta):
         when = _local(meta.get("recordedAt") or "")
         tags = E.parse_tags(meta.get("comment", ""))[0]
         add_inbox({"id": uuid.uuid4().hex[:8], "day": when.strftime("%Y-%m-%d"), "t": when.strftime("%H:%M:%S"),
-                   "text": tap_text(meta), "wav": "", "src": "tap", "used": False,
+                   "text": tap_text(meta), "wav": "", "src": "tap", "used": False, "pid": meta.get("id") or "", "fixes": meta.get("fixes") or "",
                    "tap": {"title": meta.get("title", ""), "artist": meta.get("artist", ""), "rating": meta.get("rating"),
                            "tags": tags, "genre_spec": meta.get("genre_spec", ""), "misc": meta.get("misc", "")}})
         return
@@ -919,32 +1080,51 @@ def link_round():
     if link is None:
         LINK.update(state="off", msg="Not connected")
         return
-    try:
+
+    def legend():
         sha, how = link.pull_legend(LEGEND_FILE, LINK["legend_sha"])
         if sha and sha != LINK["legend_sha"]:
             LINK["legend_sha"] = sha
             E.load_private(LEGEND_FILE)
-        n = G.pull_inbox(link, PHONE, phone_item, log)
-        send_wishes(link)
-        send_tracklists(link)
+        elif not sha:
+            LINK["msg"] = "legend: " + how
+
+    def pull():
+        n, LINK["problems"] = G.pull_inbox(link, PHONE, phone_item, log)
+        LINK["pulled"] += n
+
+    # each step on its own: a broken legend or tracklist must never stop the ratings from arriving
+    LINK["msg"] = "connected"
+    bad = []
+    for what, step in (("Legend", legend), ("Phone inbox", pull), ("Wishes", lambda: send_wishes(link)),
+                       ("Tracklists for the phone", lambda: send_tracklists(link)),
+                       ("Track lookup for the phone", lambda: send_pocket_lib(link)),
+                       ("Report to the phone", lambda: send_status(link))):
         try:
-            send_pocket_lib(link)
-        except G.GitHubError:
-            raise
-        except Exception:
-            log("phone lookup failed", traceback.format_exc())
-        LINK.update(state="ok", msg=("legend: " + how) if not sha else "connected",
-                    last=time.strftime("%H:%M:%S"), pulled=LINK["pulled"] + n)
-    except G.GitHubError as ex:
-        LINK.update(state="error", msg=str(ex), last=time.strftime("%H:%M:%S"))
-    except Exception as ex:
-        log("link round failed", traceback.format_exc())
-        LINK.update(state="error", msg=f"{type(ex).__name__}: {ex}", last=time.strftime("%H:%M:%S"))
+            step()
+        except Exception as ex:
+            if not isinstance(ex, G.GitHubError):
+                log("link step failed:", what, traceback.format_exc())
+            bad.append(f"{what}: {ex if isinstance(ex, G.GitHubError) else type(ex).__name__ + ': ' + str(ex)}")
+            if what == "Phone inbox" and isinstance(ex, G.GitHubError):
+                break                                   # no way through to GitHub: the rest would fail the same way
+    LINK["last"] = time.strftime("%H:%M:%S")
+    if bad:
+        if bad != LINK.get("bad"):
+            log("phone link problem:", " | ".join(bad))
+        LINK.update(state="error", msg=bad[-1] if bad[-1].startswith("Phone inbox") else " · ".join(bad))
+    else:
+        LINK.update(state="ok", ok_at=dt.datetime.now().isoformat(timespec="seconds"))
+    LINK["bad"] = bad
 
 
 def link_loop():
     while True:
-        link_round()
+        try:
+            link_round()
+        except Exception as ex:                         # e.g. damaged settings: say so and keep looking
+            log("link round failed", traceback.format_exc())
+            LINK.update(state="error", msg=str(ex), last=time.strftime("%H:%M:%S"))
         for _ in range(60):
             time.sleep(1)
             if LINK.get("now"):
@@ -957,13 +1137,18 @@ def export(fixes):
     lib = library()
     if lib is None:
         raise RuntimeError("No collection loaded. Export your collection from Rekordbox into IN first.")
-    updates, hist, pend_new, descs, grid = [], [], [], [], []
+    updates, hist, pend_new, descs, grid = {}, [], [], [], []
+    rated = []                                  # (when, card, already burned?) of every rating of a track
     pending = E.load_json(DATA / "pending.json", [])
     keep_pending = []
-    sessions = [E.load_json(p, None) for p in SESS.glob("*.json")]
-    sources = [(s, s["cards"]) for s in sessions if s] + [(None, pending)]
+    sources = [(s, s["cards"]) for s in all_sessions(strict=True)] + [(None, pending)]
+    waiting = {c["id"]: "" for c in pending}      # cards on the pending pile, with the time of the card they came from
     for s, cards in sources:
         for c in cards:
+            if c.get("exported") and c["id"] in waiting:
+                waiting[c["id"]] = card_when(c, s)          # its copy on the pile is the one that counts
+            elif c.get("exported") and c["status"] == "keep" and c.get("match"):
+                rated.append((card_when(c, s), c, True))
             if s is None:                        # card from the pending pile
                 if c["status"] == "keep" and c.get("match"):
                     pass
@@ -979,9 +1164,7 @@ def export(fixes):
                 if t is None:
                     continue
                 comment = E.format_tags(c["tags"])
-                genre = E.apply_genre(t.get("Genre", ""), c.get("genre_spec", "")) if c.get("genre_spec") else None
-                updates.append({"trackid": m["trackid"], "rating": c.get("rating"),
-                                "comment": comment or None, "genre": genre})
+                rated.append((card_when(c, s) or waiting.get(c["id"], ""), c, False))
                 if "grid" in (c.get("flags") or []):
                     grid.append(m["trackid"])
                 hist.append([E.today(), m["trackid"], t.get("Artist", ""), t.get("Name", ""),
@@ -990,15 +1173,28 @@ def export(fixes):
                 descs.append([E.today(), m["trackid"], t.get("Artist", ""), t.get("Name", ""),
                               c.get("rating") if c.get("rating") is not None else "", comment, said])
             else:
-                pc = dict(c, status="new", exported=False, match=None, cands=[])
+                pc = dict(c, status="new", exported=False, match=None, cands=[], at=card_when(c, s))
                 pend_new.append(pc)
             c["exported"] = True
-        if s is not None:
-            save_session(s)
+    # one track rated more than once: per field (stars, letters, genre) the newest word counts, also over an older
+    # card that is only burned now
+    taken = set()
+    order = sorted(range(len(rated)), key=lambda k: (rated[k][0], not rated[k][2], k), reverse=True)
+    for _, c, burned_before in (rated[k] for k in order):
+        tid = c["match"]["trackid"]
+        spec = c.get("genre_spec")
+        for k, v in (("rating", c.get("rating")), ("comment", E.format_tags(c["tags"]) or None), ("genre", spec or None)):
+            if v is None or (tid, k) in taken:
+                continue
+            taken.add((tid, k))
+            if not burned_before:
+                u = updates.setdefault(tid, {"trackid": tid, "rating": None, "comment": None, "genre": None})
+                u[k] = E.apply_genre(lib.by_id[tid].get("Genre", ""), spec) if k == "genre" else v
+        if c.get("fix"):                        # FIX LAST replaces the whole older rating, also what was taken out
+            taken |= {(tid, k) for k in ("rating", "comment", "genre")}
+    updates = list(updates.values())
     for f in fixes:
         updates.append({"trackid": f["trackid"], "rating": None, "comment": f["comment"], "genre": None})
-    if not updates and not pend_new:
-        return {"n": 0, "pending": 0, "path": ""}
     path = ""
     n = 0
     if updates:
@@ -1010,6 +1206,9 @@ def export(fixes):
             shutil.copyfile(path, RB_FIXED)
         except OSError as ex:
             log("export: fixed copy failed", ex)
+    for s, _ in sources:                        # only now: if the import file failed, nothing counts as burned
+        if s is not None:
+            save_session(s)
     E.save_json(DATA / "pending.json", keep_pending + pend_new)
     if hist:
         with open(DATA / "history.csv", "a", encoding="utf-8", newline="") as f:
@@ -1023,7 +1222,70 @@ def export(fixes):
                 w.writerow(["date", "trackid", "artist", "title", "rating", "tags", "you said"])
             w.writerows(descs)
     log("export", n, "tracks", len(pend_new), "pending")
-    return {"n": n, "pending": len(pend_new), "path": str(path), "file": Path(path).name if path else ""}
+    return {"n": n, "pending": len(pend_new), "path": str(path), "file": Path(path).name if path else "",
+            "ratings": {u["trackid"]: int(u["rating"]) for u in updates if u["rating"] is not None}}
+
+
+# ---------------------------------------------------------------- folder for the phone: tracks that still need stars
+RATE = {"busy": False, "done": 0, "total": 0, "path": "", "msg": ""}
+
+
+def track_file(t):
+    p = unquote(t.get("Location") or "").replace("file://localhost", "", 1)
+    return Path(p[1:] if re.match(r"/[A-Za-z]:", p) else p)
+
+
+def to_rate(lib):
+    """Collection tracks without stars, newest first, minus those already rated in Crate Boy but not burned yet."""
+    ids, names = set(), set()
+    cards = E.load_json(DATA / "pending.json", []) + [c for s in all_sessions() for c in s["cards"]]
+    for c in cards + [i["tap"] for i in inbox() if i.get("tap")]:
+        if c.get("rating") and c.get("status") != "skip":
+            ids.add((c.get("match") or {}).get("trackid"))
+            names.add((E.norm(c.get("title")), E.norm(c.get("artist"))))
+    out = [t for t in lib.tracks if not E.xml_to_stars(t.get("Rating")) and t.get("TrackID") not in ids
+           and (E.norm(t.get("Name")), E.norm(t.get("Artist"))) not in names and track_file(t).suffix.lower() == ".mp3"]
+    return sorted(out, key=lambda t: t.get("DateAdded") or "", reverse=True)
+
+
+def rate_folder(n):
+    """Copy up to n unrated MP3s into a new folder in OUT. Originals are only read."""
+    try:
+        lib = library()
+        if lib is None:
+            raise RuntimeError("Load your collection first: export it from Rekordbox into IN.")
+        files, missing = [], 0
+        for t in to_rate(lib):
+            f = track_file(t)
+            if f.is_file():
+                files.append(f)
+                if len(files) == n:
+                    break
+            else:
+                missing += 1
+        gone = f" {missing} files were not found where Rekordbox says they are (drive not plugged in?)." if missing else ""
+        if not files:
+            raise RuntimeError("No MP3 without stars found." + gone)
+        need, free = sum(f.stat().st_size for f in files), shutil.disk_usage(OUT).free
+        if need > free - 1e9:
+            raise RuntimeError(f"Not enough space on this PC: {need / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free.")
+        dst = OUT / ("to rate " + time.strftime("%Y-%m-%d %H%M%S"))
+        dst.mkdir()
+        RATE.update(total=len(files), path=str(dst))
+        for f in files:
+            to = dst / f.name
+            if to.exists():
+                to = dst / f"{f.stem} ({RATE['done']}){f.suffix}"
+            shutil.copyfile(f, to)
+            RATE["done"] += 1
+        RATE["msg"] = f"{len(files)} tracks ready ({need / 1e9:.1f} GB)." + gone
+        if os.name == "nt":
+            os.startfile(str(dst))
+    except Exception as ex:
+        log("rate folder failed", traceback.format_exc())
+        RATE["msg"] = f"⚠ {ex}"
+    finally:
+        RATE["busy"] = False
 
 
 # ---------------------------------------------------------------- want list (digging list)
@@ -2749,9 +3011,8 @@ RB_FRESH_H = 12                            # a collection export this recent cou
 def unburned_count():
     """Kept cards with a track match that are not in an import file yet (what the next BURN would carry)."""
     n = 0
-    for p in SESS.glob("*.json"):
-        s = E.load_json(p, None)
-        for c in (s or {}).get("cards", []):
+    for s in all_sessions():
+        for c in s["cards"]:
             if not c.get("exported") and c.get("status") == "keep" and c.get("match"):
                 n += 1
     n += sum(1 for c in E.load_json(DATA / "pending.json", []) if c.get("status") == "keep" and c.get("match"))
@@ -2809,16 +3070,12 @@ def rb_burn():
         return {"error": "First export the collection from Rekordbox into Crate Boy's IN (it must be fresh)."}
     if not st["todo"]:
         return {"error": "No new ratings to bring into Rekordbox."}
-    pend = [c for p in SESS.glob("*.json") for c in (E.load_json(p, None) or {}).get("cards", [])
-            if not c.get("exported") and c.get("status") == "keep" and c.get("match")]
-    pend += [c for c in E.load_json(DATA / "pending.json", []) if c.get("status") == "keep" and c.get("match")]
-    ratings = {c["match"]["trackid"]: int(c["rating"]) for c in pend if c.get("rating") is not None}
     r = export([])
     if not r.get("n"):
         return {"error": "Nothing could be written (the tracks were not found in the export)."}
     f = E.load_json(RB_FLOW, {})
     f.update(burned_at=time.time(), n=r["n"], file=r["path"], playlist=f"Crate Boy {Path(r['path']).stem[-13:]}",
-             ratings=ratings, imported_at=0, synced=[])
+             ratings=r["ratings"], imported_at=0, synced=[])
     E.save_json(RB_FLOW, f)
     return dict(r, ok=True)
 
@@ -3272,7 +3529,8 @@ class H(BaseHTTPRequestHandler):
                                 "stats": h[0] if h else None, "error": STATE["lib_error"]},
                     "files": files, "sessions": list_sessions(), "job": STATE["job"], "xp": xp(),
                     "settings": {k: v for k, v in settings().items() if k != "github"}, "legend": E.LEGEND,
-                    "short": E.SHORT, "syn": E.SYN, "version": VERSION, "legend_loaded": E.PRIVATE["loaded"]})
+                    "short": E.SHORT, "syn": E.SYN, "version": VERSION, "legend_loaded": E.PRIVATE["loaded"],
+                    "link": link_info(), "rate": RATE, "damaged": damaged(), "backup": backup_info()})
             if u.path == "/api/desk":
                 STATE["ping"] = time.time()
                 return self.send(desk_state())
@@ -3286,10 +3544,7 @@ class H(BaseHTTPRequestHandler):
                         i["label"] = (d0["title"] + (" · " + d0["artist"] if d0["artist"] else "")) if d0["title"] else ""
                 return self.send(items)
             if u.path == "/api/link":
-                c = link_cfg()
-                return self.send({**{k: v for k, v in LINK.items() if k != "now"}, "owner": c.get("owner", ""),
-                                  "repo": c.get("repo", "crate-boy-data"), "has_token": bool(c.get("token")),
-                                  "queue": len(PHONE_Q), "legend": E.PRIVATE["loaded"]})
+                return self.send(link_info())
             if u.path == "/api/clip":
                 f = (PHONE if q.get("src") == "phone" else OUT / "desk") / safe(q.get("name", ""))
                 if not f.exists():
@@ -3316,6 +3571,10 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/format":
                 return self.send({"comment": E.format_tags(json.loads(q.get("tags", "{}")))})
             self.send({"error": "not found"}, 404)
+        except E.DamagedFile as ex:
+            if u.path == "/api/state":                  # the window still opens and says what is wrong
+                return self.send({"damaged": damaged(), "backup": backup_info(), "version": VERSION, "stopped": str(ex)})
+            self.send({"error": str(ex)}, 500)
         except Exception as ex:
             log("GET error", traceback.format_exc())
             self.send({"error": str(ex)}, 500)
@@ -3412,8 +3671,8 @@ class H(BaseHTTPRequestHandler):
                     for i, (t, txt) in zip(pick, notes):
                         if i.get("tap"):                    # tapped: take it exactly as entered
                             tp = i["tap"]
-                            c = {"id": uuid.uuid4().hex[:6], "t": t, "text": txt, "status": "new", "exported": False,
-                                 "source": "tap", "title": tp["title"], "artist": tp["artist"], "rating": tp["rating"],
+                            c = {"id": uuid.uuid4().hex[:6], "t": t, "at": f"{i['day']}T{i['t']}", "text": txt, "status": "new", "exported": False,
+                                 "source": "tap", "fix": bool(i.get("fixes")), "title": tp["title"], "artist": tp["artist"], "rating": tp["rating"],
                                  "tags": tp["tags"], "genre_spec": tp["genre_spec"], "match": None, "cands": []}
                             rematch(c)
                             cards.append(c)
@@ -3497,8 +3756,14 @@ class H(BaseHTTPRequestHandler):
                         ids = {c["id"] for c in s["cards"]}
                         s["cards"] += [c for c in srv["cards"] if c["id"] not in ids and not s.get("_rebuilt")]
                         s["notes"] = srv.get("notes", s.get("notes"))
+                    was = {c["id"]: c for c in (srv or get_session("pending"))["cards"]}
                     for c in s["cards"]:
                         c["comment"] = E.format_tags(c["tags"])
+                        o = was.get(c["id"])
+                        if o and o.get("at"):
+                            c["at"] = o["at"]
+                        if o and not c.get("exported") and any(c.get(k) != o.get(k) for k in ("rating", "tags", "genre_spec")):
+                            c["at"] = dt.datetime.now().isoformat(timespec="seconds")     # changed here and now
                     save_session(s)
                 return self.send({"ok": True, "n": len(s["cards"])})
             if u.path == "/api/pickfolder":
@@ -3698,6 +3963,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(c)
             if u.path == "/api/export":
                 return self.send(export(d.get("fixes", [])))
+            if u.path == "/api/ratefolder":
+                n = max(1, min(500, int(d.get("n") or 50)))
+                with LOCK:
+                    if RATE["busy"]:
+                        return self.send({"error": "Already copying."}, 409)
+                    RATE.update(busy=True, done=0, total=0, path="", msg="")
+                threading.Thread(target=rate_folder, args=(n,), daemon=True).start()
+                return self.send({"ok": True})
             if u.path == "/api/open":
                 target = {"out": OUT, "in": IN}.get(d.get("what"), OUT)
                 if os.name == "nt":
@@ -3731,7 +4004,10 @@ def open_window(url):
             edge = c
     if edge:
         try:
-            w, h = (settings().get("window") or [1180, 920])[:2]
+            try:
+                w, h = (settings().get("window") or [1180, 920])[:2]
+            except E.DamagedFile:
+                w, h = 1180, 920
             subprocess.Popen([edge, f"--app={url}", f"--window-size={int(w)},{int(h)}",
                               f"--user-data-dir={DATA / 'window'}", "--no-first-run"])
             return
@@ -3745,7 +4021,7 @@ def watchdog():
     A minimized window pings rarely (the browser slows it down), so a short timeout would kill the phone sync."""
     while True:
         time.sleep(15)
-        busy = STATE["job"].get("state") in ("loading", "running") or DESK.on or DESK_STATE["busy"] or LINK["busy"] or PHONE_Q
+        busy = STATE["job"].get("state") in ("loading", "running") or DESK.on or DESK_STATE["busy"] or LINK["busy"] or PHONE_Q or RATE["busy"]
         quiet = time.time() - STATE["ping"]
         if busy:
             continue
@@ -3782,9 +4058,17 @@ def main():
     log("Crate Boy started", url)
     threading.Thread(target=library, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
+    backup()                                            # before anything is written today
+    threading.Thread(target=backup_loop, daemon=True).start()
+    try:
+        phone_resume()
+        desk_auto = settings().get("desk_auto")
+    except E.DamagedFile as ex:
+        log("start:", ex)
+        desk_auto = False
     threading.Thread(target=phone_worker, daemon=True).start()
     threading.Thread(target=link_loop, daemon=True).start()
-    if settings().get("desk_auto") and D.parts_available()[0]:
+    if desk_auto and D.parts_available()[0]:
         try:
             desk_start({})
         except Exception as ex:

@@ -8,6 +8,7 @@ import datetime as dt
 import difflib
 import io
 import json
+import os
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -833,17 +834,39 @@ def parse_claude_csv(text):
 
 
 # ---------------------------------------------------------------- small persistence helpers
+class DamagedFile(Exception):
+    pass
+
+
+DAMAGED = set()            # data files that exist but cannot be read: never taken for empty, never written over
+
+
 def load_json(p, default):
+    """The default is only for a file that does not exist yet."""
+    p = Path(p)
     try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        DAMAGED.discard(p)
         return default
+    except ValueError:
+        DAMAGED.add(p)
+        raise DamagedFile(f"{p.name} is damaged. It is kept as it is and nothing was written over it.")
+    except OSError as ex:
+        raise DamagedFile(f"{p.name} could not be read ({ex.strerror}). Nothing was changed.")
+    DAMAGED.discard(p)
+    return data
 
 
 def save_json(p, data):
     p = Path(p)
+    if p in DAMAGED:
+        raise DamagedFile(f"{p.name} is damaged and was not written over.")
     tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, ensure_ascii=False, indent=1))
+        f.flush()
+        os.fsync(f.fileno())           # really on the disk before it replaces the old file (power cut)
     tmp.replace(p)
 
 

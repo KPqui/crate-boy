@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.0";
+const APP_VERSION = "2.2";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -187,7 +187,7 @@ async function checkInterrupted(){
 }
 
 /* ------------------------------------------------------------ TAP: tag by tapping, no voice */
-const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0 };
+const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0, fix: "" };
 function tpFormat(){
   const L = S.legend; if (!L) return "";
   const parts = [];
@@ -212,24 +212,41 @@ function renderTap(){
   $("#tp-arc").classList.toggle("on", TP.join === "-"); $("#tp-both").classList.toggle("on", TP.join === "&");
   for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]])
     $("#tp-" + g).innerHTML = [...o].map(c => tpChip(c, !(c in TP[g]) ? "" : TP[g][c] === "!" ? "strong" : "on", `tpCyc('${g}','${c}')`)).join("");
-  $("#tp-line").textContent = (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
+  $("#tp-line").textContent = (TP.fix ? "FIXING · " : "") + (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
 }
 function tpStar(n){ TP.rating = TP.rating === n ? null : n; buzz(10); renderTap(); }
 function tpE(c){ const i = TP.energy.findIndex(e => e[0] === c); if (i < 0) TP.energy.push([c, ""]); else TP.energy.splice(i, 1); buzz(10); renderTap(); }
 function tpEcyc(i){ const e = TP.energy[i]; const n = { "": "+", "+": "?", "?": null }[e[1]]; if (n === null) TP.energy.splice(i, 1); else e[1] = n; buzz(10); renderTap(); }
 function tpCyc(g, c){ const d = TP[g]; if (!(c in d)) d[c] = ""; else if (d[c] === "") d[c] = "!"; else delete d[c]; buzz(10); renderTap(); }
-function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {} });
+/* FIX LAST: the last rating comes back into the form; SEND then replaces it on the PC */
+async function tpFixLast(){
+  if (tpBusy()){ toast("Finish this rating first: SEND it or clear it with ✕."); return; }
+  const it = (await allItems()).filter(i => i.kind === "tap").sort((a, b) => b.id.localeCompare(a.id))[0];
+  if (!it){ toast("No rating on this phone to fix."); return; }
+  const t = it.tap, g = t.tags; tpClear();
+  Object.assign(TP, JSON.parse(JSON.stringify({ rating: t.rating, energy: g.energy, join: g.ejoin, vibe: g.vibe, elem: g.elem, role: g.role })), { fix: it.id });
+  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; $("#tp-misc").value = t.misc; tpKnow();
+  if (t.genre_spec){ GP.items = gpParse(t.genre_spec); GP.touched = true; }
+  GP.checked = true; gpLine(); renderTap(); show("tap"); toast("Fixing: " + t.title);
+}
+/* back to the track that is playing (or next in the list) after a fix or ✕ */
+function tpBack(){
+  const a = LS.active, L = a && lsAll().find(l => l.name === a.name), t = L && L.tracks[a.i]; if (!t) return;
+  if (fpOn() && fpA.ended){ lsStep(1); return; }
+  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; tpKnow();
+}
+function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, fix: "" });
   ["#tp-title", "#tp-artist", "#tp-misc"].forEach(k => $(k).value = ""); TP.had = 0; gpReset(); renderTap(); }
 async function tpSend(){
   const title = $("#tp-title").value.trim(), artist = $("#tp-artist").value.trim();
   if (!title){ toast("Add at least the title."); buzz([20, 40, 20]); return; }
   const comment = tpFormat(), misc = $("#tp-misc").value.trim(), genre = gpSpec();
   if (!comment && !TP.rating && !misc && !genre){ toast("Nothing tapped yet."); return; }
-  const id = uid();
+  const id = uid(), fix = TP.fix;
   await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
-    tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc } });
+    tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc, ...(fix ? { fixes: fix } : {}) } });
   S.sentNames = [lnorm(title + " " + artist), ...(S.sentNames || [])].slice(0, 400); save("cb-sent-names", { day: new Date().toDateString(), n: S.sentNames });
-  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); lsSent(title); if (PL.set && !LS.active) plTick(true);
+  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); if (fix) tpBack(); else lsSent(title, artist); if (PL.set && !LS.active) plTick(true);
 }
 
 /* ------------------------------------------------------------ COUCH: Crate Boy on the PC plays, this opens its follow page (home Wi-Fi) */
@@ -275,6 +292,7 @@ function plRenderTl(){
   $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur ? "on" : i < PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span></div>`).join("");
 }
 function plSeek(i){ const A = $("#pl-audio"), t = PL.set && PL.set.tracks[i]; if (!t) return; A.currentTime = t.t + 1; if (A.paused) A.play().catch(() => {}); plTick(true); }
+function tpBusy(){ return !!(TP.rating || TP.energy.length || [TP.vibe, TP.elem, TP.role].some(x => Object.keys(x).length) || GP.touched || $("#tp-misc").value); }
 function plTick(force){
   const A = $("#pl-audio"), T = PL.set ? PL.set.tracks : [];
   if (!T.length){ $("#pl-now").style.display = "none"; return; }
@@ -285,40 +303,149 @@ function plTick(force){
   $("#pl-now").style.display = t ? "block" : "none";
   if (t) $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length}</small>${esc(t.artist)} – ${esc(t.title)}`;
   // fill the rating form with the playing track, unless KP is in the middle of rating another one
-  const busy = TP.rating || TP.energy.length || Object.keys(TP.vibe).length || GP.touched || $("#tp-misc").value;
+  const busy = tpBusy();
   if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); }
   const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });
 }
 /* ------------------------------------------------------------ LIST: tracks in the order you named them, rate one by one */
 const LS = { lists: load("cb-notelists") || [], done: load("cb-list-done") || {}, active: load("cb-list-active") };
-function lsAll(){ return LS.lists.concat(PL.sets.map(s => ({ name: "SET: " + s.name, kind: "set", tracks: s.tracks }))); }
+function lsAll(){ return (FP.tracks.length ? [{ name: FP.name, kind: "files", tracks: FP.tracks }] : []).concat(LS.lists, PL.sets.map(s => ({ name: "SET: " + s.name, kind: "set", tracks: s.tracks }))); }
+function lsDone(L){ return !L ? new Set() : L.kind === "files" ? new Set(L.tracks.map((t, i) => FP.done.includes(t.key) ? i : -1)) : new Set(LS.done[L.name] || []); }
 function lsCur(){ const n = $("#ls-pick").value || (LS.active && LS.active.name) || ""; return lsAll().find(l => l.name === n) || null; }
 function lsRender(){
   const all = lsAll(), want = $("#ls-pick").value || (LS.active && LS.active.name) || (all[0] && all[0].name) || "";
   $("#ls-pick").innerHTML = '<option value="">list…</option>' + all.map(l => `<option value="${esc(l.name)}" ${l.name === want ? "selected" : ""}>${esc(l.name)} (${l.tracks.length})</option>`).join("");
-  const L = lsCur(), done = new Set((L && LS.done[L.name]) || []);
+  const L = lsCur(), done = lsDone(L);
   $("#ls-items").innerHTML = !L ? '<p class="muted">No lists yet. Speak notes with just the track names (phone or desk mic); once the PC has them they show up here.</p>' :
     L.tracks.map((t, i) => `<div class="it ${done.has(i) ? "done" : ""} ${LS.active && LS.active.name === L.name && LS.active.i === i ? "cur" : ""}" onclick="lsUse(${i})"><span class="n">${i + 1}</span><span class="m">${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span></div>`).join("");
   lsFrom();
 }
 function lsFrom(){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name);
-  $("#tp-from").style.display = L ? "block" : "none";
+  fpDraw();
+  $("#tp-from").style.display = L && L.kind !== "files" ? "block" : "none";
   if (L) $("#tp-from").innerHTML = `FROM ${esc(L.name)} · ${a.i + 1}/${L.tracks.length} <button class="btn sm" onclick="lsStep(1)">SKIP ▶</button> <button class="btn sm" onclick="lsStop()">✕</button>`; }
 function lsUse(i){ const L = lsCur(); if (!L || !L.tracks[i]) return; const t = L.tracks[i];
+  if (L.kind === "files"){ fpPlay(i); show("tap"); return; }
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
   $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); tpKnow(true); }
 function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return;
-  const done = new Set(LS.done[L.name] || []); let i = a.i + d;
+  const done = lsDone(L); let i = a.i + d;
   while (i < L.tracks.length && done.has(i)) i++;
   if (i >= L.tracks.length){ toast("End of the list ✓"); lsStop(); return; }
+  if (L.kind === "files"){ fpPlay(i); return; }
+  tpClear();                                     // half-tapped tags belong to the track you skipped
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
   $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); tpKnow(true); toast("Next: " + L.tracks[i].title); }
-function lsStop(){ LS.active = null; save("cb-list-active", null); lsFrom(); }
-function lsSent(title){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return false;
-  if (plNorm(L.tracks[a.i].title) !== plNorm(title)) return false;
+function lsStop(){ if (fpOn()) fpStop(); LS.active = null; save("cb-list-active", null); lsFrom(); }
+function lsSent(title, artist){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return false;
+  const t = L.tracks[a.i], same = plNorm(t.title) === plNorm(title);
+  if (L.kind === "files"){                       // a corrected title still counts if the artist is the same
+    if (!same && !(t.artist && plNorm(t.artist) === plNorm(artist))) return false;
+    FP.done = [...new Set([...FP.done, t.key])].slice(-3000); save("cb-files-done", FP.done); lsStep(1); return true; }
+  if (!same) return false;
   LS.done[L.name] = [...new Set([...(LS.done[L.name] || []), a.i])]; save("cb-list-done", LS.done); lsStep(1); return true; }
 $("#ls-pick").addEventListener("change", () => lsRender());
 $("#ls-reload").addEventListener("click", () => plLoadSets().then(() => toast("Lists loaded")));
+/* ------------------------------------------------------------ player for MP3s on this phone: play, rate, next.
+   The files are only opened here, never uploaded. They run as one more list (LS), so SEND goes to the next one. */
+const FP = { name: "ON THIS PHONE", tracks: [], done: load("cb-files-done") || [], url: null };
+const fpA = $("#fp-audio");
+const fpOn = () => !!(LS.active && LS.active.name === FP.name && FP.tracks.length);
+const fpT = s => isFinite(s) ? hms(s * 1000).replace(/^0:/, "") : "–:––";
+function nameTags(file){                 // "01 - Artist - Title.mp3" when the file has no tags inside
+  const n = file.replace(/\.[^.]+$/, "").replace(/^\d{1,3}\s*[.\-_]\s*|^0\d\s+/, ""), m = n.match(/^(.+?)\s+-\s+(.+)$/);
+  return m ? { title: m[2].trim(), artist: m[1].trim() } : { title: n.trim(), artist: "" };
+}
+function id3(b, ver, flags){             // title and artist out of the body of an ID3v2 tag
+  const out = {}, safe = i => b[i] << 21 | b[i + 1] << 14 | b[i + 2] << 7 | b[i + 3], big = i => (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0;
+  const unsync = x => x.filter((v, i) => !(v === 0 && x[i - 1] === 0xff));
+  if (flags & 0x80 && ver < 4) b = unsync(b);
+  const h = ver === 2 ? 6 : 10;
+  let p = flags & 0x40 && ver > 2 ? (ver === 4 ? safe(0) : big(0) + 4) : 0;
+  while (p + h <= b.length && b[p]){
+    const id = String.fromCharCode(...b.subarray(p, p + (ver === 2 ? 3 : 4)));
+    const size = ver === 2 ? b[p + 3] << 16 | b[p + 4] << 8 | b[p + 5] : ver === 4 ? safe(p + 4) : big(p + 4);
+    const key = { TIT2: "title", TT2: "title", TPE1: "artist", TP1: "artist" }[id];
+    if (key){
+      let d = b.subarray(p + h, p + h + size); const f = ver === 4 ? b[p + 9] : 0;
+      if (f & 1) d = d.subarray(4);
+      if (f & 2) d = unsync(d);
+      const be = d[0] === 2 || (d[0] === 1 && d[1] === 0xfe);
+      out[key] = new TextDecoder(["windows-1252", be ? "utf-16be" : "utf-16le", "utf-16be", "utf-8"][d[0]] || "utf-8").decode(d.subarray(1))
+        .replace(/\uFEFF/g, "").split("\0").map(x => x.trim()).filter(Boolean).join(", ");
+    }
+    p += h + size;
+  }
+  return out;
+}
+async function fileTags(f){
+  const out = nameTags(f.name), bytes = async (a, z) => new Uint8Array(await f.slice(a, z).arrayBuffer());
+  let t = {};
+  try {
+    const h = await bytes(0, 10);
+    if (String.fromCharCode(h[0], h[1], h[2]) === "ID3") t = id3(await bytes(10, 10 + (h[6] << 21 | h[7] << 14 | h[8] << 7 | h[9])), h[3], h[5]);
+    if (!t.title && f.size > 128){           // the old short tag at the end of the file
+      const e = await bytes(f.size - 128), s = (a, z) => new TextDecoder("windows-1252").decode(e.subarray(a, z)).split("\0")[0].trim();
+      if (s(0, 3) === "TAG") t = { title: s(3, 33), artist: s(33, 63) };
+    }
+  } catch(e){}
+  return t.title ? { title: t.title, artist: t.artist || "" } : out;
+}
+async function fpOpen(list){
+  const files = [...list].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!files.length){ toast("No music files in there."); return; }
+  $("#fp-hint").textContent = "Reading titles…";
+  const tracks = [];
+  for (const f of files) tracks.push({ file: f, key: f.name + "|" + f.size, ...await fileTags(f) });
+  if (fpOn()) fpStop();
+  FP.tracks = tracks;
+  LS.active = null; $("#ls-pick").innerHTML = ""; lsRender(); $("#ls-pick").value = FP.name; lsRender();
+  const done = lsDone(lsCur()), left = tracks.filter((t, i) => !done.has(i)).length;
+  $("#fp-hint").textContent = `${tracks.length} tracks · ${left} still to rate`;
+  if (!left){ toast("All of these are rated ✓"); return; }
+  const last = tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last"));      // go on where you were
+  fpPlay(last >= 0 && !done.has(last) ? last : tracks.findIndex((t, i) => !done.has(i))); show("tap");
+}
+function fpPlay(i){
+  const t = FP.tracks[i]; if (!t) return;
+  $("#pl-audio").pause();
+  if (FP.url) URL.revokeObjectURL(FP.url);
+  FP.url = URL.createObjectURL(t.file); fpA.src = FP.url; fpA.play().catch(() => fpDraw());
+  localStorage.setItem("cb-files-last", t.key);
+  LS.active = { name: FP.name, i }; save("cb-list-active", LS.active);
+  tpClear(); $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); lsFrom();
+  if ("mediaSession" in navigator){          // lock screen and headphone buttons
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: `Crate Boy ${i + 1}/${FP.tracks.length}`, artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+    for (const [k, fn] of [["play", () => fpA.play()], ["pause", () => fpA.pause()], ["nexttrack", () => lsStep(1)], ["previoustrack", fpPrev],
+      ["seekbackward", () => fpSeek(-10)], ["seekforward", () => fpSeek(30)], ["seekto", d => { fpA.currentTime = d.seekTime; }]])
+      try { navigator.mediaSession.setActionHandler(k, fn); } catch(e){}
+  }
+}
+function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
+  if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
+function fpSeek(d){ fpA.currentTime = Math.max(0, Math.min(fpA.duration || 0, fpA.currentTime + d)); }
+function fpPrev(){ if (!fpOn()) return; if (fpA.currentTime > 5 || !LS.active.i) fpA.currentTime = 0; else fpPlay(LS.active.i - 1); }
+function fpDraw(){
+  const on = fpOn(); $("#v-tap").classList.toggle("files", on); if (!on) return;
+  const t = FP.tracks[LS.active.i], n = lsDone({ kind: "files", tracks: FP.tracks }); n.delete(-1);
+  $("#fp-now").innerHTML = `<small>${LS.active.i + 1}/${FP.tracks.length} · ${n.size} RATED</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
+  $("#fp-pp").textContent = fpA.paused ? "▶" : "❚❚"; $("#fp-pp").setAttribute("aria-label", fpA.paused ? "play" : "pause");
+  fpTime();
+}
+function fpTime(){ const d = fpA.duration || 0; $("#fp-t").textContent = fpT(fpA.currentTime); $("#fp-d").textContent = fpT(fpA.duration);
+  $("#fp-pos").max = d || 1; if (!FP.drag) $("#fp-pos").value = fpA.currentTime; }
+for (const k of ["play", "pause", "loadedmetadata"]) fpA.addEventListener(k, fpDraw);
+fpA.addEventListener("timeupdate", fpTime);
+fpA.addEventListener("error", () => { if (fpOn() && fpA.getAttribute("src")) toast("This file can't be played: " + FP.tracks[LS.active.i].file.name + ". Tap ▶| for the next one.", 5000); });
+fpA.addEventListener("ended", () => { if (!fpOn()) return; if (tpBusy()) toast("Track over. SEND your rating, then the next one starts.", 5000); else lsStep(1); });
+$("#pl-audio").addEventListener("play", () => fpA.pause());
+$("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) fpOpen(fs); });
+$("#fp-pos").addEventListener("input", e => { FP.drag = true; $("#fp-t").textContent = fpT(+e.target.value); });
+$("#fp-pos").addEventListener("change", e => { FP.drag = false; fpA.currentTime = +e.target.value; });
+$("#fp-pp").onclick = () => fpA.paused ? fpA.play().catch(() => {}) : fpA.pause();
+$("#fp-back").onclick = () => fpSeek(-10); $("#fp-fwd").onclick = () => fpSeek(30);
+$("#fp-prev").onclick = fpPrev; $("#fp-next").onclick = () => lsStep(1); $("#fp-x").onclick = () => lsStop();
 function plUse(i){ const t = PL.set && PL.set.tracks[i]; if (t){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); } }
 $("#pl-file").addEventListener("change", e => {
   const f = e.target.files[0]; if (!f) return;
@@ -541,7 +668,7 @@ $("#tp-tx").onclick = () => { $("#tp-title").value = ""; $("#tp-artist").value =
 /* ------------------------------------------------------------ GitHub (private repo) */
 function gh(path, init = {}, accept){
   const c = S.cfg;
-  return fetch("https://api.github.com/repos/" + encodeURIComponent(c.owner) + "/" + encodeURIComponent(c.repo) + path, Object.assign({ cache: "no-store" }, init, {
+  return fetch("https://api.github.com/repos/" + encodeURIComponent(c.owner) + "/" + encodeURIComponent(c.repo) + path, Object.assign({ cache: "no-store", signal: AbortSignal.timeout(120000) }, init, {
     headers: Object.assign({ Authorization: "Bearer " + c.token, Accept: accept || "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, init.headers || {})
   }));
 }
@@ -553,14 +680,16 @@ async function ensureInbox(){
     const repo = await ghJSON("");
     const ref = await ghJSON("/git/ref/heads/" + repo.default_branch);
     const c = await gh("/git/refs", { method: "POST", body: JSON.stringify({ ref: "refs/heads/inbox", sha: ref.object.sha }) });
-    if (!c.ok && c.status !== 422) throw new Error("Could not create the inbox (" + c.status + ")");
-  } else if (!r.ok) throw new Error("GitHub " + r.status);
+    if (!c.ok && c.status !== 422) throw Object.assign(new Error("Could not create the inbox"), { status: c.status });
+  } else if (!r.ok) throw Object.assign(new Error("GitHub " + r.status), { status: r.status });
   S.inboxOk = true;
 }
 function b64(blob){ return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = () => no(fr.error); fr.readAsDataURL(blob); }); }
 async function putFile(path, content64, msg){
   const r = await gh("/contents/" + path, { method: "PUT", body: JSON.stringify({ message: msg, content: content64, branch: "inbox" }) });
-  if (r.ok || r.status === 422) return;            // 422 = already there (resend after a crash)
+  if (r.ok) return;
+  const why = await r.text().catch(() => "");
+  if (r.status === 422 && /sha/.test(why)) return;            // already there (resend after a crash)
   const e = new Error("Upload failed (" + r.status + ")"); e.status = r.status; throw e;
 }
 const utf8b64 = s => btoa(unescape(encodeURIComponent(s)));
@@ -572,53 +701,106 @@ async function loadLegend(){
   S.legend = JSON.parse(txt); save(LEG_KEY, S.legend); renderLegend();
 }
 
-/* ------------------------------------------------------------ sending */
-async function sendAll(){
-  if (S.sending || !S.cfg || !navigator.onLine) return;
-  S.sending = true; $("#net").textContent = "sending…";
+/* ------------------------------------------------------------ what is waiting, what arrived, what went wrong */
+S.pc = load("cb-pc"); S.err = "";          // pc = the PC's own report (pc_status.json) + what lies in the inbox
+function plainErr(e){
+  if (!navigator.onLine) return "no internet on this phone";
+  if (e.status === 401) return "GitHub says the key is wrong or expired. Put a new one into SETUP";
+  if (e.status === 403 || e.status === 404) return "GitHub refused (" + e.status + "). The key may not cover the private repo: check SETUP";
+  if (e.status === 409) return "the inbox was busy";
+  if (e.status) return "GitHub answered with error " + e.status;
+  return "no connection to GitHub";
+}
+/* one state per upload: phone, inbox, pc, problem, lost (sent, but neither in the inbox nor on the PC), sent (no report yet) */
+function fate(name, sent, sentAt){
+  if (!sent) return { k: "phone", t: "ON THIS PHONE" };
+  const P = S.pc || {}, bad = (P.failed || []).find(x => x.name === name);
+  if (bad) return { k: "problem", t: "⚠ PC PROBLEM", why: bad.why };
+  if ((P.got || []).includes(name)) return { k: "pc", t: "ON THE PC ✓" };
+  if ((P.inbox || []).includes(name)) return { k: "inbox", t: "IN THE INBOX" };
+  const stamp = n => n.split("_")[1], old = (P.got || []).length >= 1000 && stamp(name) < stamp(P.got[0]);
+  if (P.inbox && P.seen && sentAt && !old && new Date(P.seen) > new Date(sentAt)) return { k: "lost", t: "⚠ NOT FOUND" };
+  return { k: "sent", t: "SENT" };
+}
+function fates(it){
+  if (it.kind !== "set") return [fate(it.kind + "_" + it.id, it.status === "sent", it.sentAt)];
+  return it.parts.map(p => fate(`set_${it.id}_p${String(p.no).padStart(3, "0")}`, p.sent, p.sentAt));
+}
+async function loadPc(force){
+  if (!S.cfg || !navigator.onLine || (!force && Date.now() - (S.pcT || 0) < 60000)) return;
+  S.pcT = Date.now();
   try {
-    await ensureInbox();
-    for (const it of await allItems()){
-      if (it.kind === "note" && it.status !== "sent"){
-        const blob = new Blob(await chunksOf(it.id + ":"), { type: it.mime || "audio/webm" });
-        const base = `inbox/note_${it.id}`;
-        await putFile(`${base}.${it.ext}`, await b64(blob), "note");
-        await putFile(`${base}.json`, utf8b64(JSON.stringify({ kind: "note", id: it.id, recordedAt: it.recordedAt, durMs: it.dur, app: APP_VERSION })), "note meta");
-        it.status = "sent"; it.sentAt = new Date().toISOString(); await putItem(it); render();
-      }
-      if (it.kind === "tap" && it.status !== "sent"){
-        await putFile(`inbox/tap_${it.id}.json`, utf8b64(JSON.stringify({ kind: "tap", id: it.id, recordedAt: it.recordedAt, app: APP_VERSION, ...it.tap })), "tap");
-        it.status = "sent"; it.sentAt = new Date().toISOString(); await putItem(it); render();
-      }
-      if (it.kind === "set"){
-        let changed = false;
-        for (const p of it.parts){
-          if (p.sent || !p.ended) continue;
-          const prefix = `${it.id}:${String(p.no).padStart(4, "0")}:`;
-          const blobs = await chunksOf(prefix);
-          if (!blobs.length){ p.sent = true; changed = true; continue; }
-          const base = `inbox/set_${it.id}_p${String(p.no).padStart(3, "0")}`;
-          await putFile(`${base}.${it.ext}`, await b64(new Blob(blobs, { type: it.mime || "audio/webm" })), "set part");
-          const meta = { kind: "set", set: it.id, name: it.name || "Phone set", part: p.no, setStarted: it.setStarted, partStarted: p.started,
-            offsetSec: (new Date(p.started) - new Date(it.setStarted)) / 1000, final: !!p.final, app: APP_VERSION };
-          await putFile(`${base}.json`, utf8b64(JSON.stringify(meta)), "set part meta");
-          p.sent = true; changed = true; await putItem(it); render();
-        }
-        if (changed) await putItem(it);
-      }
+    const t = await gh("/git/trees/inbox?recursive=1");           // inbox first: what leaves it meanwhile is in the report
+    const r = await gh("/contents/pc_status.json", {}, "application/vnd.github.raw+json");
+    if (!t.ok && t.status !== 404) return;
+    const inbox = t.ok ? (await t.json()).tree.filter(x => /^inbox\/.+\.json$/.test(x.path)).map(x => x.path.slice(6, -5)) : [];
+    if (!r.ok && r.status !== 404) return;
+    S.pc = { ...(r.ok ? await r.json() : {}), inbox }; save("cb-pc", S.pc); render();
+  } catch(e){}
+}
+async function sendAgain(){
+  for (const it of await allItems()){
+    if (it.kind !== "set"){ if (fates(it)[0].k === "lost"){ it.status = "new"; await putItem(it); } continue; }
+    const f = fates(it); if (!f.some(x => x.k === "lost")) continue;
+    it.parts.forEach((p, i) => { if (f[i].k === "lost") p.sent = false; }); await putItem(it);
+  }
+  render(); sendAll();
+}
+
+/* ------------------------------------------------------------ sending */
+async function sendItem(it){
+  if (it.kind === "note" && it.status !== "sent"){
+    const blob = new Blob(await chunksOf(it.id + ":"), { type: it.mime || "audio/webm" });
+    const base = `inbox/note_${it.id}`;
+    await putFile(`${base}.${it.ext}`, await b64(blob), "note");
+    await putFile(`${base}.json`, utf8b64(JSON.stringify({ kind: "note", id: it.id, recordedAt: it.recordedAt, durMs: it.dur, app: APP_VERSION })), "note meta");
+    it.status = "sent"; it.sentAt = new Date().toISOString(); await putItem(it); render();
+  }
+  if (it.kind === "tap" && it.status !== "sent"){
+    await putFile(`inbox/tap_${it.id}.json`, utf8b64(JSON.stringify({ kind: "tap", id: it.id, recordedAt: it.recordedAt, app: APP_VERSION, ...it.tap })), "tap");
+    it.status = "sent"; it.sentAt = new Date().toISOString(); await putItem(it); render();
+  }
+  if (it.kind === "set"){
+    let changed = false;
+    for (const p of it.parts){
+      if (p.sent || !p.ended) continue;
+      const prefix = `${it.id}:${String(p.no).padStart(4, "0")}:`;
+      const blobs = await chunksOf(prefix);
+      if (!blobs.length){ p.sent = true; changed = true; continue; }
+      const base = `inbox/set_${it.id}_p${String(p.no).padStart(3, "0")}`;
+      await putFile(`${base}.${it.ext}`, await b64(new Blob(blobs, { type: it.mime || "audio/webm" })), "set part");
+      const meta = { kind: "set", set: it.id, name: it.name || "Phone set", part: p.no, setStarted: it.setStarted, partStarted: p.started,
+        offsetSec: (new Date(p.started) - new Date(it.setStarted)) / 1000, final: !!p.final, app: APP_VERSION };
+      await putFile(`${base}.json`, utf8b64(JSON.stringify(meta)), "set part meta");
+      p.sent = true; p.sentAt = new Date().toISOString(); changed = true; await putItem(it); render();
     }
-    $("#net").textContent = "✓ sent";
-  } catch(e){
-    $("#net").textContent = "⚠ not sent";
-    if (e.status === 401) toast("GitHub says the token is wrong or expired (SETUP).");
-  } finally { S.sending = false; }
+    if (changed) await putItem(it);
+  }
+}
+async function sendAll(){
+  if (S.sending || !S.cfg) return;
+  if (!navigator.onLine){ S.err = ""; render(); return; }
+  S.sending = true; let err = null;
+  try {
+    const items = await allItems();
+    if (items.some(it => fates(it).some(f => f.k === "phone"))){
+      $("#net").textContent = "sending…";
+      await ensureInbox();
+      for (const it of items)
+        try { await sendItem(it); }
+        catch(e){ err = e; if (![409, 413, 422].includes(e.status)) break; }      // one bad item must not hold up the rest
+    }
+  } catch(e){ err = e; }
+  finally { S.sending = false; }
+  S.err = err ? plainErr(err) : "";
+  if (document.visibilityState === "visible") await loadPc();
+  render();
 }
 async function clearSent(){
-  if (!confirm("Delete sent recordings from the phone? They're safe on the PC once Crate Boy pulled them.")) return;
-  for (const it of await allItems()){
-    const done = it.kind !== "set" ? it.status === "sent" : (it.state === "done" && it.parts.every(p => p.sent));
-    if (done){ await delChunks(it.id + ":"); await delItem(it.id); }
-  }
+  const items = await allItems(), done = items.filter(it => (it.kind !== "set" || it.state === "done") && fates(it).length && fates(it).every(f => f.k === "pc"));
+  if (!done.length){ toast("Nothing to clear: only what the PC has confirmed can go.", 4000); return; }
+  if (!confirm(`Delete ${done.length} item(s) from the phone? The PC has confirmed them. Everything else stays.`)) return;
+  for (const it of done){ await delChunks(it.id + ":"); await delItem(it.id); }
   render();
 }
 async function share(id){
@@ -631,13 +813,24 @@ async function share(id){
 }
 
 /* ------------------------------------------------------------ render */
-function show(v){ S.view = v; if (v === "list") lsRender(); document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v)); render(); }
+function show(v){ S.view = v; if (v === "list") lsRender(); if (v === "queue") loadPc(true); document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v)); render(); }
 async function render(){
   const items = (await allItems()).sort((a, b) => (b.recordedAt || b.setStarted).localeCompare(a.recordedAt || a.setStarted));
+  const when = iso => { const d = new Date(iso); return d.toLocaleDateString([], { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
   const notes = items.filter(i => i.kind === "note"), sets = items.filter(i => i.kind === "set"), taps = items.filter(i => i.kind === "tap");
   const unsent = notes.filter(n => n.status !== "sent").length + taps.filter(n => n.status !== "sent").length + sets.reduce((a, s) => a + s.parts.filter(p => !p.sent).length, 0);
   $("#qn").textContent = unsent ? "(" + unsent + ")" : "";
-  const when = iso => { const d = new Date(iso); return d.toLocaleDateString([], { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+  const n = {}; for (const f of items.flatMap(fates)) n[f.k] = (n[f.k] || 0) + 1;
+  const seen = S.pc && S.pc.seen, off = !navigator.onLine;
+  if (!S.sending) $("#net").textContent = n.phone ? `${S.err ? "⚠" : "·"} ${n.phone} waiting` : n.problem || n.lost ? "⚠ see SENT" : n.inbox || n.sent ? "✓ sent" : n.pc ? "✓ on the PC" : "·";
+  $("#q-sum").innerHTML = [
+    n.phone ? `<b>${n.phone}</b> on this phone, not sent yet${off ? ": no internet, goes out by itself later" : S.err ? ": " + esc(S.err) + ". Tries again by itself" : !S.cfg ? ": not connected, see SETUP" : ""}` : "",
+    n.inbox ? `<b>${n.inbox}</b> safe in the inbox. The PC has not picked ${n.inbox === 1 ? "it" : "them"} up yet: open Crate Boy on the PC` : "",
+    n.sent ? `<b>${n.sent}</b> sent, no word from the PC yet` : "",
+    n.pc ? `<b>${n.pc}</b> arrived on the PC ✓` : "",
+    n.problem ? `<b>${n.problem}</b> with a problem on the PC (reason below)` : "",
+    n.lost ? `<b>${n.lost}</b> sent, but neither in the inbox nor on the PC. <button class="btn sm" onclick="sendAgain()">SEND AGAIN</button>` : "",
+  ].filter(Boolean).map(x => `<p>${x}.</p>`).join("") + `<p class="muted">${seen ? "PC last reported " + when(seen) : "The PC has not reported yet: it does after its next update and start"}.</p>`;
   const today = new Date().toDateString(), nToday = notes.filter(n => new Date(n.recordedAt).toDateString() === today);
   $("#last-note").textContent = nToday.length ? `${nToday.length} today · ${nToday.filter(n => n.status !== "sent").length ? "sending…" : "all sent ✓"}` : "";
   $("#sets").innerHTML = sets.map(s => {
@@ -645,10 +838,10 @@ async function render(){
     const act = s.state === "interrupted" ? `<button class="btn sm dark" onclick="setStart('${s.id}')">RESUME</button>` : "";
     return `<div class="it"><span class="k">SET</span><span class="m">${esc(s.name || "set")} · ${when(s.setStarted)}<br><span class="muted">${s.parts.length} part(s) · ${sent} sent · ${s.state}</span></span>${act}<button class="btn sm" onclick="share('${s.id}')">SHARE</button></div>`;
   }).join("") || '<p class="muted">No sets yet.</p>';
-  $("#tp-recent").innerHTML = taps.slice(0, 8).map(t => `<div class="it"><span class="k">TAP</span><span class="m">${esc(t.tap.title)}${t.tap.artist ? " · " + esc(t.tap.artist) : ""}<br><span class="muted">${t.tap.rating ? t.tap.rating + "★ " : ""}${esc(t.tap.comment || "")}</span></span><span class="s">${t.status === "sent" ? "SENT ✓" : "WAITING"}</span></div>`).join("");
+  $("#tp-recent").innerHTML = taps.slice(0, 8).map(t => `<div class="it"><span class="k">TAP</span><span class="m">${esc(t.tap.title)}${t.tap.artist ? " · " + esc(t.tap.artist) : ""}<br><span class="muted">${t.tap.rating ? t.tap.rating + "★ " : ""}${esc(t.tap.comment || "")}</span></span><span class="s">${fates(t)[0].t}</span></div>`).join("");
   $("#queue").innerHTML = items.map(i => {
-    const ok = i.kind !== "set" ? i.status === "sent" : i.parts.every(p => p.sent) && i.state === "done";
-    return `<div class="it"><span class="k">${i.kind.toUpperCase()}</span><span class="m">${i.kind === "tap" ? esc(i.tap.title) + " · " : ""}${when(i.recordedAt || i.setStarted)}${i.kind === "set" ? " · " + i.parts.length + " parts" : ""}</span><span class="s">${ok ? "SENT ✓" : "WAITING"}</span><button class="btn sm" onclick="share('${i.id}')">SHARE</button></div>`;
+    const F = fates(i), worst = ["problem", "lost", "phone", "inbox", "sent", "pc"].map(k => F.find(f => f.k === k)).find(Boolean) || { t: "EMPTY" };
+    return `<div class="it"><span class="k">${i.kind.toUpperCase()}</span><span class="m">${i.kind === "tap" ? esc(i.tap.title) + " · " : ""}${when(i.recordedAt || i.setStarted)}${i.kind === "set" ? " · " + i.parts.length + " parts" : ""}${worst.why ? "<br>" + esc(worst.why) : ""}</span><span class="s">${worst.t}</span><button class="btn sm" onclick="share('${i.id}')">SHARE</button></div>`;
   }).join("") || '<p class="muted">Nothing recorded yet.</p>';
   const intr = sets.find(s => s.state === "interrupted");
   $("#resume").innerHTML = intr && !rec ? `<div class="banner">A set was interrupted. <button class="btn sm" onclick="setStart('${intr.id}')">RESUME IT</button></div>` : "";
@@ -690,10 +883,10 @@ hb.addEventListener("pointerdown", holdStart); hb.addEventListener("pointerup", 
 hb.addEventListener("contextmenu", e => e.preventDefault());
 $("#set-start").onclick = () => setStart();
 $("#b-pause").onclick = setPause; $("#b-stop").onclick = setStop;
-$("#send-now").onclick = () => { sendAll(); toast("Sending…"); };
+$("#send-now").onclick = () => { S.pcT = 0; sendAll(); toast(navigator.onLine ? "Sending…" : "No internet. It goes out by itself later."); };
 $("#clear-sent").onclick = clearSent;
 $("#s-save").onclick = saveSetup;
-$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = tpClear;
+$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(); tpClear(); if (back) tpBack(); }; $("#tp-fix").onclick = tpFixLast;
 $("#tp-arc").onclick = () => { TP.join = "-"; renderTap(); }; $("#tp-both").onclick = () => { TP.join = "&"; renderTap(); };
 { const sn = load("cb-sent-names"); S.sentNames = sn && sn.day === new Date().toDateString() ? sn.n : []; }
 /* The grow app (tank-log) runs on the same site, so its saved key can be reused without copying it. */
@@ -702,7 +895,8 @@ if (growKey){ $("#s-grow").style.display = "block";
   $("#s-grow").onclick = () => { $("#s-token").value = growKey; saveSetup(); }; }
 if (S.cfg){ $("#s-owner").value = S.cfg.owner; $("#s-repo").value = S.cfg.repo; $("#s-token").placeholder = "saved · paste a new one to replace"; }
 $("#s-ver").textContent = "Crate Boy Pocket " + APP_VERSION + " · " + (MIME || "no recorder support in this browser");
-window.addEventListener("online", sendAll);
+window.addEventListener("online", sendAll); window.addEventListener("offline", render);
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});     // unsent ratings must survive a full phone
 window.addEventListener("beforeunload", e => { if (rec){ e.preventDefault(); e.returnValue = ""; } });
 setInterval(sendAll, 20000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -711,5 +905,5 @@ checkInterrupted().then(render).then(sendAll);
 if (S.cfg) loadLegend().catch(() => {});
 if (S.cfg) plLoadSets(); else plRenderSets();
 libLoad();
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") libLoad(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible"){ libLoad(); sendAll(); } });
 lsRender();

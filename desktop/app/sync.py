@@ -126,44 +126,48 @@ class Link:
 
 def pull_inbox(link, phone_dir, on_item, log=print):
     """Download every finished upload (audio + its .json) from the inbox branch.
-    on_item(audio_path, meta) is called for each; returns the number pulled."""
+    on_item(path, meta) is called for each and returns True if it was new. An item that fails stays in the
+    inbox and never holds up the others. Returns (number of new items, [{name, why}] of the failed ones)."""
     phone_dir = Path(phone_dir)
     phone_dir.mkdir(parents=True, exist_ok=True)
     _, files = link.inbox_files()
     by_path = {f["path"]: f for f in files}
-    done = []
+    done, new, problems = [], 0, []
     for f in files:
         if not f["path"].endswith(".json"):
             continue
         base = f["path"][:-5]
+        name = Path(base).name
         audio = next((by_path[p] for p in by_path if p.startswith(base + ".") and not p.endswith(".json")), None)
-        if audio is None:
-            if Path(base).name.startswith("tap_"):           # tapped tags: no audio, the json is everything
-                meta_path = phone_dir / Path(f["path"]).name
-                link.download_blob(f["sha"], meta_path)
-                try:
-                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                except ValueError:
-                    meta = {}
-                on_item(meta_path, meta)
-                done.append(f["path"])
-            continue                                        # otherwise: audio still uploading
-        meta_path = phone_dir / Path(f["path"]).name
-        audio_path = phone_dir / Path(audio["path"]).name
-        if not audio_path.exists():
-            link.download_blob(audio["sha"], audio_path)
-        link.download_blob(f["sha"], meta_path)
+        tap = name.startswith("tap_")                       # tapped tags: no audio, the json is everything
+        if audio is None and not tap:
+            continue                                        # audio still uploading
+        meta_path = item_path = phone_dir / Path(f["path"]).name
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except ValueError:
-            meta = {}
-        on_item(audio_path, meta)
-        done += [f["path"], audio["path"]]
-    n = sum(1 for d in done if d.endswith(".json"))
+            link.download_blob(f["sha"], meta_path)
+            if audio is not None:
+                item_path = phone_dir / Path(audio["path"]).name
+                # the size check catches a download that was cut off last time
+                if not item_path.exists() or item_path.stat().st_size != audio.get("size", item_path.stat().st_size):
+                    link.download_blob(audio["sha"], item_path)
+            try:
+                meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            except ValueError:
+                if tap:
+                    raise ValueError("the rating could not be read (damaged file)")
+                meta = {}
+            new += bool(on_item(item_path, meta))
+        except GitHubError:
+            raise                                           # connection or token: the whole round has to wait
+        except Exception as ex:
+            log("phone item failed, left in the inbox:", name, ex)
+            problems.append({"name": name, "why": str(ex) or type(ex).__name__})
+            continue
+        done += [f["path"]] + ([audio["path"]] if audio is not None else [])
     if done:
         for _ in range(3):
-            if link.drop_from_inbox(done):
+            if link.drop_from_inbox(done) is not False:
                 break
             time.sleep(2)
-        log(f"phone: pulled {n} item(s)")
-    return n
+        log(f"phone: pulled {new} new item(s)")
+    return new, problems

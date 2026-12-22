@@ -1,0 +1,106 @@
+/* The phone page and the PC app together, with invented music and a stand-in for GitHub.
+   Needs playwright + ffmpeg + python. Run: node tests/pocket.cjs [folder for screenshots] */
+const { chromium } = require("playwright"), { spawn, execFileSync } = require("child_process"), http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), assert = require("assert");
+const ROOT = path.join(__dirname, ".."), TMP = fs.mkdtempSync(path.join(os.tmpdir(), "cb-e2e-")), SHOTS = process.argv[2];
+const GH = 8931, WEB = 8932, PC = 8818, procs = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(what, fn, ms = 20000){ const t = Date.now(); let e; while (Date.now() - t < ms){ try { if (await fn()) return; } catch(x){ e = x; } await sleep(150); } throw new Error("never happened: " + what + (e ? " (" + e.message + ")" : "")); }
+const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", ...opt }); procs.push(p); return p; };
+
+(async () => {
+  // invented music: three tagged in different ways, one with only a file name
+  const M = path.join(TMP, "music"); fs.mkdirSync(M);
+  const mp3 = (n, secs, ...a) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", `sine=frequency=300:duration=${secs}`, "-b:a", "64k", ...a, path.join(M, n)]);
+  mp3("a.mp3", 30, "-id3v2_version", "3", "-metadata", "title=Überfluß 東京", "-metadata", "artist=Sample Artist");
+  mp3("b.mp3", 3, "-id3v2_version", "4", "-metadata", "title=Second <b>Tune</b>", "-metadata", "artist=Another & Friend");
+  mp3("03 - File Name Guy - Third Tune.mp3", 30, "-id3v2_version", "0", "-write_id3v1", "0", "-map_metadata", "-1");
+  mp3("d.mp3", 30, "-id3v2_version", "0", "-map_metadata", "-1");
+  fs.appendFileSync(path.join(M, "d.mp3"), Buffer.concat([Buffer.from("TAG" + "Old Tag".padEnd(30, "\0") + "Short".padEnd(30, "\0")), Buffer.alloc(65)]));
+  const files = ["a.mp3", "b.mp3", "03 - File Name Guy - Third Tune.mp3", "d.mp3"].map(f => path.join(M, f));
+
+  // the PC app in its own folder, the stand-in for GitHub, the phone page
+  const CB = path.join(TMP, "cb"); fs.cpSync(path.join(ROOT, "desktop/app"), path.join(CB, "app"), { recursive: true });
+  fs.mkdirSync(path.join(CB, "OUT/.crateboy"), { recursive: true }); fs.mkdirSync(path.join(CB, "IN"));
+  fs.writeFileSync(path.join(CB, "OUT/.crateboy/settings.json"), JSON.stringify({ github: { owner: "someone", repo: "data", token: "x" } }));
+  fs.writeFileSync(path.join(CB, "IN/collection.xml"), `<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>${files.map((f, i) => `<TRACK TrackID="${i}" Name="Tune ${i}" Artist="Nobody" Rating="0" DateAdded="2030-01-0${i + 1}" Location="file://localhost${encodeURI(f)}"/>`).join("")}</COLLECTION></DJ_PLAYLISTS>`);
+  run("python3", [path.join(__dirname, "fake_github.py"), String(GH)]);
+  const startPC = () => run("python3", ["server.py"], { cwd: path.join(CB, "app"), env: { ...process.env, CRATEBOY_NO_BROWSER: "1", CRATEBOY_GH_API: `http://127.0.0.1:${GH}` } });
+  const types = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".png": "image/png", ".webmanifest": "application/json" };
+  let web = http.createServer((q, r) => { const f = path.join(ROOT, q.url.split("?")[0].replace(/\/$/, "/index.html")); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { "Content-Type": types[path.extname(f)] || "text/plain" }); r.end(b); }); }).listen(WEB);
+  const gh = (p, o) => fetch(`http://127.0.0.1:${GH}/repos/a/b${p}`, o);
+  await until("fake GitHub", async () => (await gh("")).ok);
+  const E = { vibe: "WDIFUSCGQ@TY", elem: "$XV§", role: "OBRE", energy: "ALMHP" };
+  await gh("/contents/legend.json", { method: "PUT", body: JSON.stringify({ content: Buffer.from(JSON.stringify({ order: E, legend: {}, short: Object.fromEntries([...Object.values(E).join("")].map(c => [c, "Sample"])) })).toString("base64") }) });
+
+  const br = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  const ctx = await br.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true });
+  const uploads = [], errors = [];
+  await ctx.route("https://api.github.com/**", async rt => { const q = rt.request(); if (q.method() !== "GET") uploads.push(q.url() + " " + (q.postData() || "").length);
+    const r = await fetch(q.url().replace("https://api.github.com", `http://127.0.0.1:${GH}`), { method: q.method(), headers: { accept: q.headers().accept || "" }, body: q.postData() || undefined });
+    await rt.fulfill({ status: r.status, headers: { "access-control-allow-origin": "*" }, body: Buffer.from(await r.arrayBuffer()) }); });
+  const page = await ctx.newPage(); page.on("pageerror", e => errors.push(e.message)); page.on("dialog", d => d.accept());
+  const outside = []; page.on("request", q => { if (!/^(http:\/\/localhost|https:\/\/api\.github\.com|blob:|data:)/.test(q.url())) outside.push(q.url()); });
+  const shot = async (n, p = page) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png") });
+  const val = s => page.inputValue(s), txt = s => page.textContent(s), tab = v => page.click(`#tabs [data-v=${v}]`);
+  await page.addInitScript(() => { if (!localStorage.getItem("cb-cfg")) localStorage.setItem("cb-cfg", JSON.stringify({ owner: "a", repo: "b", token: "t" })); });
+  await page.goto(`http://localhost:${WEB}/`); await page.evaluate(() => navigator.serviceWorker.ready); await sleep(800); await page.reload(); await sleep(800);
+
+  // open many files, titles come out of the files
+  await tab("list"); await shot("1-list"); await page.setInputFiles("#fp-file", files);
+  await until("first track plays", async () => (await val("#tp-title")) === "Third Tune" && await page.evaluate(() => !document.querySelector("#fp-audio").paused));
+  assert.equal(await val("#tp-artist"), "File Name Guy");
+  assert.deepEqual(await page.evaluate(() => FP.tracks.map(t => [t.title, t.artist])), [["Third Tune", "File Name Guy"], ["Überfluß 東京", "Sample Artist"], ["Second <b>Tune</b>", "Another & Friend"], ["Old Tag", "Short"]]);
+  assert.deepEqual(await page.evaluate(() => { const u = [0x54, 0x49, 0x54, 0x32, 0, 0, 0, 5, 0, 0, 1, 0xff, 0, 0xfe, 0x41, 0]; return [id3(new Uint8Array(u), 3, 0x80).title, id3(new Uint8Array([0x54, 0x54, 0x32, 0, 0, 3, 0, 0x48, 0x69]), 2, 0).title]; }), ["A", "Hi"]);
+  await shot("2-player"); assert.ok(await page.evaluate(() => document.querySelector("#tp-send").getBoundingClientRect().bottom <= document.querySelector("main").getBoundingClientRect().bottom), "SEND must be in reach");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page is wider than the phone");
+
+  // pause, seek, skip, back
+  await page.click("#fp-pp"); assert.ok(await page.evaluate(() => fpA.paused)); await page.click("#fp-fwd");
+  assert.ok(await page.evaluate(() => fpA.currentTime) > 20); await page.click("#fp-back"); await page.click("#fp-pp");
+  await page.evaluate(() => { const e = document.querySelector("#fp-pos"); e.value = 12; e.dispatchEvent(new Event("input")); e.dispatchEvent(new Event("change")); });
+  assert.ok(Math.abs(await page.evaluate(() => fpA.currentTime) - 12) < 1.5);
+  await page.click("#tp-stars button:nth-child(2)"); await page.click("#fp-next");
+  await until("skip", async () => (await val("#tp-title")) === "Überfluß 東京"); assert.equal(await page.evaluate(() => TP.rating), null, "stars of the skipped track must not stick");
+  await page.click("#fp-prev"); await until("back", async () => (await val("#tp-title")) === "Third Tune"); await page.click("#fp-next");
+
+  // offline (also after a restart of the page): rate, next track, nothing lost
+  await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("list"); await page.setInputFiles("#fp-file", files);
+  await until("goes on where it was", async () => (await val("#tp-title")) === "Überfluß 東京");
+  await page.click("#tp-stars button:nth-child(4)"); await page.click("#tp-send");
+  await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
+  await until("a finished track goes on by itself", async () => (await val("#tp-title")) === "Old Tag");
+  await page.click("#fp-prev"); await page.click("#tp-stars button:nth-child(5)"); await sleep(4000);
+  assert.equal(await val("#tp-title"), "Second <b>Tune</b>", "a half-made rating keeps its track"); await page.click("#tp-send");
+  // FIX LAST: the rating comes back, goes out as a correction, and the playing track returns
+  const now = "Old Tag"; await until("next one plays", async () => (await val("#tp-title")) === now); await page.click("#tp-fix"); await until("last rating is back", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
+  assert.equal(await page.evaluate(() => TP.rating), 5); await page.click("#tp-stars button:nth-child(3)"); await shot("2b-fix"); await page.click("#tp-send");
+  await until("back to the playing track", async () => (await val("#tp-title")) === now); assert.equal(await page.evaluate(() => TP.rating || TP.fix), "");
+  await tab("queue"); await until("two wait", async () => /3 on this phone, not sent yet: no internet/.test(await txt("#q-sum"))); await shot("3-waiting-offline");
+
+  // online again, PC still closed
+  await ctx.setOffline(false); await until("in the inbox", async () => { await page.evaluate(() => { S.pcT = 0; return sendAll(); }); return /3 safe in the inbox/.test(await txt("#q-sum")); }); await shot("4-inbox");
+  await page.click("#clear-sent"); assert.equal(await page.evaluate(async () => (await allItems()).length), 3, "nothing unconfirmed may be cleared");
+  startPC(); const api = p => fetch(`http://127.0.0.1:${PC}${p}`).then(r => r.json());
+  await until("PC got both", async () => (await api("/api/link")).arrived.length === 3);
+  await until("phone hears it", async () => { await page.evaluate(() => { S.pcT = 0; return loadPc(true); }); return /3 arrived on the PC/.test(await txt("#q-sum")); }); await shot("5-arrived");
+  assert.deepEqual((await api("/api/inbox")).map(i => [i.tap.title, i.tap.artist, i.tap.rating]), [["Überfluß 東京", "Sample Artist", 4], ["Second <b>Tune</b>", "Another & Friend", 3]]);
+  assert.ok(uploads.every(u => /\/contents\/inbox\/tap_.*\.json \d{2,3}$/.test(u)), "only small rating files may leave the phone: " + uploads);
+
+  // a wrong key is said in words, and stays on screen
+  await page.evaluate(async () => { window._gh = gh; gh = async () => new Response("", { status: 401 }); S.inboxOk = false; await putItem({ id: "20300101120000zzzz", kind: "tap", recordedAt: "2030-01-01T12:00:00Z", status: "new", tap: { title: "X" } }); await sendAll(); });
+  assert.match(await txt("#q-sum"), /key is wrong or expired/); await shot("6-wrong-key");
+  assert.deepEqual(outside, [], "the page may only talk to GitHub"); assert.deepEqual(errors, []);
+
+  // the PC window
+  const pc = await br.newPage({ viewport: { width: 1180, height: 920 }, deviceScaleFactor: 2 }); pc.on("pageerror", e => errors.push("PC: " + e.message));
+  await pc.goto(`http://127.0.0.1:${PC}/`); await until("quest", async () => /2 from the phone arrived/.test(await pc.textContent("#quests")));
+  await pc.click("#torate button:nth-of-type(1)"); await until("folder", async () => /4 tracks ready/.test(await pc.textContent("#torate"))); await shot("7-pc-home", pc);
+  assert.equal(fs.readdirSync(path.join(CB, "OUT", fs.readdirSync(path.join(CB, "OUT")).find(d => d.startsWith("to rate")))).length, 4);
+  await pc.click('.tab[data-v="dig"]'); await until("arrivals", async () => /Sample Artist/.test(await pc.textContent("#lk-list"))); await shot("8-pc-link", pc);
+  await pc.setViewportSize({ width: 700, height: 700 }); await shot("9-pc-narrow", pc);
+  // a damaged file: the window opens, says so, and the file stays as it is
+  const box = path.join(CB, "OUT/.crateboy/inbox.json"); fs.writeFileSync(box, "[{"); await pc.setViewportSize({ width: 1180, height: 920 });
+  await pc.reload(); await until("warning", async () => /inbox\.json is damaged/.test(await pc.textContent("#trouble"))); await shot("10-pc-damaged", pc);
+  assert.match(await pc.textContent("#trouble"), /Last good copy: crateboy-/); assert.equal(fs.readFileSync(box, "utf8"), "[{");
+  assert.deepEqual(errors, []);
+  console.log("all good");
+})().catch(e => { console.error("FAILED", e); process.exitCode = 1; }).finally(() => { for (const p of procs) p.kill(); fs.rmSync(TMP, { recursive: true, force: true }); process.exit(); });

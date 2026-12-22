@@ -8,9 +8,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icons/icon-192.png?v=2">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
 <style>
+@font-face{font-family:"Press Start 2P";src:url(fonts/press-start-2p.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"VT323";src:url(fonts/vt323.woff2) format("woff2");font-display:swap}
 :root{--g0:#0f380f;--g1:#306230;--g2:#8bac0f;--g3:#9bbc0f;--shell:#c9c4bb;--shell2:#b3ada3;--bezel:#565a6e;--berry:#8f1f4f;--ink:#2b2a6b;
   --px:"Press Start 2P",ui-monospace,monospace;--vt:"VT323",ui-monospace,monospace}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -20,7 +20,7 @@ body{display:flex;flex-direction:column;min-height:100dvh;padding:max(8px,env(sa
 header{display:flex;align-items:center;gap:8px;padding:0 6px 5px;border-bottom:3px solid #b9b3a9;margin-bottom:6px}
 header b{font:16px var(--px);font-style:italic;color:var(--ink);letter-spacing:1px;transform:skew(-8deg)}
 header span{font:7px var(--px);color:var(--berry);flex:1}
-header i{font-style:normal;font:8px var(--px);color:#6f6a62}
+header i{white-space:nowrap;font-style:normal;font:8px var(--px);color:#6f6a62}
 /* screen = bezel + green LCD */
 .bezel{flex:1;display:flex;flex-direction:column;background:var(--bezel);border-radius:10px 10px 30px 10px;padding:7px 7px 10px;min-height:0;position:relative}
 .bezel::before{content:"";position:absolute;left:12px;top:-1px;right:12px;height:3px;background:repeating-linear-gradient(90deg,var(--berry) 0 40%,transparent 40% 50%,var(--ink) 50% 90%,transparent 90%);opacity:.8}
@@ -63,6 +63,18 @@ label{font:7px var(--px)}
 .pl .pltl div b{font:7px var(--px);min-width:44px;padding-top:4px}
 .pl .pltl div.on{background:var(--g0);color:var(--g3)}
 .pl .pltl div.done{opacity:.55}
+/* player for MP3s on this phone: only there while files are open */
+#fp{display:none}
+#v-tap.files #fp{display:block;border:3px solid var(--g0);padding:4px 6px 6px}
+#v-tap.files #tp-bar{position:sticky;bottom:-8px;background:var(--g3);padding:4px 0}   /* SEND is always in reach */
+#v-tap.files #pl,#v-tap.files #couch-go{display:none!important}
+#fp-now{font-size:21px;line-height:1;max-height:3em;overflow:hidden}
+#fp-now small{display:block;font:7px var(--px);margin-bottom:3px}
+#fp .trow{margin-top:4px;font-size:17px}
+#fp-pos{flex:1;min-width:0;margin:0;padding:0;height:28px;border:none;background:none;accent-color:var(--g0)}
+#fp .btn{flex:1;font-size:10px;padding:12px 0}
+#fp-pp{flex:1.6!important}
+#fp-x{flex:none!important;padding:8px 10px!important}
 .banner{background:var(--berry);color:#fff;padding:8px 10px;font-size:18px;margin-bottom:10px}
 .muted{opacity:.7}
 /* TALK: legend on top, A-button at the bottom */
@@ -109,6 +121,7 @@ label{font:7px var(--px)}
 .stars button{flex:1;font:11px var(--px);padding:7px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g1)}
 .stars button.on{background:var(--g0);color:var(--g3)}
 .tagline{flex:1;font:9px var(--px);padding:9px 8px;background:var(--g0);color:var(--g3);min-height:36px;word-break:break-word;line-height:1.5}
+#tp-fix{align-self:stretch;padding:0 6px;line-height:1.5}
 #tp-send,#tp-clear{align-self:stretch;padding:0 12px}
 /* booth screen: dark, low light, legend always visible */
 #booth{position:fixed;inset:0;background:#000;color:#5a7a16;display:none;flex-direction:column;padding:16px;padding-top:max(16px,env(safe-area-inset-top));z-index:9;font-family:var(--vt)}
@@ -206,6 +219,12 @@ label{font:7px var(--px)}
       <div class="now" id="pl-now" style="display:none"></div>
       <div class="pltl" id="pl-tl"></div>
     </details>
+    <div id="fp">
+      <div class="trow" style="margin:0;align-items:flex-start"><div id="fp-now" style="flex:1;min-width:0"></div><button class="btn sm" id="fp-x" aria-label="close player">✕</button></div>
+      <div class="trow"><span id="fp-t"></span><input type="range" id="fp-pos" min="0" step="1" value="0" aria-label="position"><span id="fp-d"></span></div>
+      <div class="trow"><button class="btn" id="fp-prev" aria-label="previous track">|◀</button><button class="btn" id="fp-back">−10s</button><button class="btn dark" id="fp-pp">▶</button><button class="btn" id="fp-fwd">+30s</button><button class="btn" id="fp-next" aria-label="next track">▶|</button></div>
+      <audio id="fp-audio" preload="auto"></audio>
+    </div>
     <div class="muted" id="tp-from" style="display:none"></div>
     <div class="trow tfind"><input id="tp-title" autocomplete="off" placeholder="TITLE · a few letters"><input id="tp-artist" autocomplete="off" placeholder="ARTIST"><button class="btn sm" id="tp-tx" title="clear title and artist">✕</button>
       <div id="tp-sug"></div></div>
@@ -216,7 +235,7 @@ label{font:7px var(--px)}
     <div class="seq" id="tp-eseq"></div>
     <div class="chips g6" id="tp-vibe"></div>
     <div class="trow er"><div class="chips g3" id="tp-elem"></div><div class="chips g4" id="tp-role"></div></div>
-    <div class="trow"><div class="tagline" id="tp-line"></div><button class="btn" id="tp-clear">✕</button><button class="btn dark" id="tp-send">SEND</button></div>
+    <div class="trow" id="tp-bar"><div class="tagline" id="tp-line"></div><button class="btn sm" id="tp-fix" title="correct the last rating you sent">FIX<br>LAST</button><button class="btn" id="tp-clear">✕</button><button class="btn dark" id="tp-send">SEND</button></div>
     <div class="list" id="tp-recent" style="display:none"></div>
   </section>
 
@@ -233,6 +252,11 @@ label{font:7px var(--px)}
 
   <section class="view" id="v-list">
     <div class="box">
+      <h2>PLAY + RATE MP3s</h2>
+      <label class="btn dark" style="display:block;text-align:center">🎧 OPEN MP3s<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
+      <p class="muted" id="fp-hint" style="font-size:16px">Pick many files at once: hold one, then select all. They stay on this phone and play without internet. SEND goes to the next track.</p>
+    </div>
+    <div class="box pl">
       <div class="prow"><select id="ls-pick"><option value="">list…</option></select><button class="btn sm" id="ls-reload" title="load lists again">↻</button></div>
       <p class="muted" id="ls-hint" style="font-size:16px">Your spoken name-only notes (and your own sets), in order. Tap a track: TAP opens with it filled in. After SEND the next one fills in.</p>
     </div>
@@ -244,8 +268,8 @@ label{font:7px var(--px)}
   <section class="view" id="v-queue">
     <div class="box">
       <h2>SENT TO THE PC</h2>
-      <p class="muted">Everything goes to your private inbox on GitHub. Crate Boy on the PC picks it up and deletes it there.</p>
-      <div class="row"><button class="btn sm dark" id="send-now">SEND NOW</button><button class="btn sm" id="clear-sent">CLEAR SENT FROM PHONE</button></div>
+      <div id="q-sum"></div>
+      <div class="row"><button class="btn sm dark" id="send-now">SEND NOW</button><button class="btn sm" id="clear-sent">CLEAR WHAT ARRIVED</button></div>
     </div>
     <div class="list" id="queue"></div>
   </section>
@@ -285,6 +309,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
