@@ -375,6 +375,55 @@ class ReadRekordbox(TwoWay):
         self.read(One_Rating=1)                                # changed in Rekordbox later: still done
         self.assertTrue(S.rb_state()["done"])
 
+    def test_rules_of_smart_playlists(self):
+        f, now = S.RR.fits, S.RR.datetime(2030, 6, 15)
+        for want, *a in ((True, 0, "rating", 1, "", "0", ""), (True, None, "rating", 1, "", "0", ""), (False, 3, "rating", 1, "", "0", ""), (True, 4, "rating", 5, "", "3", "5"),
+                         (True, None, "genre", 9, "", "House", ""), (True, "Deep House", "genre", 8, "", "house", ""), (False, "Dub", "genre", 2, "", "dub", ""),
+                         (True, 12800, "bpm", 5, "", "120", "130"), (True, 12800, "bpm", 3, "", "12000", ""), (True, {"4294967295"}, "myTag", 8, "", "-1", ""), (True, set(), "myTag", 9, "", "5", "")):
+            self.assertEqual(f(*a, now=now), want, a)
+        for unit, n, want in (("day", "10", False), ("month", "2", True), ("year", "1", True)):
+            self.assertEqual(f("2030-05-01", "stockDate", 6, unit, n, "", now=now), want)
+        self.assertFalse(f(None, "stockDate", 6, "day", "10", "", now=now))
+
+    def test_folder_follows_the_playlists_and_only_touches_its_own_copies(self):
+        m = TMP / "poolmusic"
+        shutil.rmtree(m, ignore_errors=True)
+        shutil.rmtree(S.POOL_DIR, ignore_errors=True)
+        S.POOL_FILE.unlink(missing_ok=True)
+        rows = []
+        for i in range(4):
+            (m / str(i)).mkdir(parents=True)
+            p = m / str(i) / ("same.mp3" if i < 2 else f"t{i}.mp3")
+            p.write_bytes(b"x" * (100 + i))
+            rows.append([str(i), f"T{i}", "Nobody", None, None, "", 0, 0, None, str(p), f"2030-01-0{i + 1}", 300, 4_000_000_000])
+        lists = [{"id": "a", "name": "2 rate", "folder": "", "smart": True, "ids": ["0", "1", "2"], "error": ""}, {"id": "b", "name": "2rate new", "folder": "", "smart": True, "ids": ["2", "3"], "error": ""}]
+
+        def live(ls=lists, **stars):
+            S.STATE["live"] = S.LiveLibrary([[*r[:6], stars.get(f"T{r[0]}", 0), *r[7:]] for r in rows], S.xml_library(), ls)
+            S.pool_sync()
+            return sorted(p.read_bytes().count(b"x") - 100 for p in S.POOL_DIR.iterdir() if p.name != "mine.mp3")
+
+        cfg = lambda **k: S.E.save_json(S.DATA / "settings.json", {"pool": {"lists": ["a", "b"], "gb": 0, "on": True, **k}})
+        self.addCleanup(lambda: S.E.save_json(S.DATA / "settings.json", {}))
+        cfg()
+        self.assertEqual(live(), [0, 1, 2, 3])                     # both lists, each track once, same names kept apart
+        (S.POOL_DIR / "mine.mp3").write_bytes(b"own")
+        self.assertEqual(live(T1=4), [0, 2, 3])                    # rated in Rekordbox
+        self.rate("T0", 5)                                         # rated on the phone
+        self.assertEqual(live(T1=4), [2, 3])
+        cfg(gb=4)
+        self.assertEqual(live(T1=4), [3])                          # the newest fit
+        i = S.pool_info()
+        self.assertEqual((i["total"], i["fits"], [p["n"] for p in i["playlists"]], [p["all"] for p in i["playlists"]]), ({"n": 2, "gb": 8.0}, {"n": 1, "gb": 4.0}, [1, 2], [3, 2]))
+        cfg()
+        self.assertEqual(live([dict(lists[0], error="?", ids=[]), lists[1]], T1=4), [3])      # a list that cannot be read never empties the folder
+        self.assertIn("paused", S.POOL["msg"])
+        S.STATE["live"] = None
+        S.pool_sync()
+        self.assertEqual(len(list(S.POOL_DIR.iterdir())), 2)
+        self.assertTrue((S.POOL_DIR / "mine.mp3").exists())
+        self.assertEqual(len(list(m.rglob("*.mp3"))), 4)           # the originals are all there
+
     def test_a_match_survives_when_rekordbox_cannot_be_read(self):
         self.located("One", age=10)
         self.read()
@@ -400,7 +449,8 @@ class ReadRekordbox(TwoWay):
         db = TMP / "rb" / "master.db"
         shutil.rmtree(db.parent, ignore_errors=True)
         db.parent.mkdir()
-        c = fake_rekordbox.write(db, [["1", "One", "Nobody", "hé", 4, "C:/My Music/One.mp3"], ["2", "Deleted", "Nobody", "", -1, "C:/x.mp3"]])
+        c = fake_rekordbox.write(db, [["1", "One", "Nobody", "hé", 4, "C:/My Music/One.mp3"], ["2", "Deleted", "Nobody", "", -1, "C:/x.mp3"], ["3", "New", "Nobody", "", 0, "C:/n.mp3"]],
+                                 [["7", "2 rate", [["rating", 1, "0"], ["comments", 9, "delete"]]], ["8", "odd", [["mixName", 8, "x"]]]])
         self.assertGreater((db.parent / "master.db-wal").stat().st_size, 0)
         before = {p.name: p.read_bytes() for p in db.parent.iterdir()}
         st = S.settings()
@@ -408,7 +458,8 @@ class ReadRekordbox(TwoWay):
         with unittest.mock.patch.dict(os.environ, {"CRATEBOY_RB_DB": str(db)}):
             S.rb_read()
         t = S.library().tracks
-        self.assertEqual([(x.get("Name"), x.get("Artist"), S.E.xml_to_stars(x.get("Rating")), x.get("Comments")) for x in t], [("One", "Nobody", 4, "hé")])
+        self.assertEqual([(x.get("Name"), x.get("Artist"), S.E.xml_to_stars(x.get("Rating")), x.get("Comments")) for x in t], [("One", "Nobody", 4, "hé"), ("New", "Nobody", 0, "")])
+        self.assertEqual([(p["name"], p["ids"], bool(p["error"])) for p in S.STATE["live"].lists], [("2 rate", ["3"], False), ("odd", [], True)])
         self.assertEqual(str(S.track_file(t[0])), "C:/My Music/One.mp3")
         self.assertEqual(before, {p.name: p.read_bytes() for p in db.parent.iterdir()})
         c.close()

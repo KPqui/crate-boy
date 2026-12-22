@@ -8,7 +8,7 @@ Ten tabs on the PC become four.
 | Way | 2.32.0 | Still by hand | Next step |
 |---|---|---|---|
 | Phone → Crate Boy | by itself, certain ratings are ready at once | unclear ones, spoken notes | notes become cards by themselves |
-| Crate Boy → phone | by itself: lists, track lookup, what arrived | music folder by USB | none planned |
+| Crate Boy → phone | by itself: lists, track lookup, what arrived, and since 2.33.0 a "2 rate" folder that follows the chosen playlists | a sync tool (Syncthing, over Wi-Fi) set up once | none planned |
 | Rekordbox → Crate Boy | read directly from a copy of its database (switch on HOME), else from the export | nothing, once it is switched on | none planned |
 | Crate Boy → Rekordbox | import file made by itself, a finished import is noticed | export before an import (only an export has the cues), import it, sync the sticks | write directly, first tested on a copy (choice A in [decisions.md](decisions.md)) |
 

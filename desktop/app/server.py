@@ -120,7 +120,7 @@ def library():
         if live is None:
             return x
         if live.xml is not x:                       # a new export knows more tracks by their number
-            live = STATE["live"] = LiveLibrary(live.rows, x)
+            live = STATE["live"] = LiveLibrary(live.rows, x, live.lists)
         return live
 
 
@@ -131,8 +131,8 @@ def path_key(p):
 class LiveLibrary(E.Library):
     """Rekordbox's own track list in the same form as an export. A track keeps the number it has in the export (found by
     its file), so ratings, sessions and the import file all mean the same track."""
-    def __init__(self, rows, xml):
-        self.rows, self.xml = rows, xml
+    def __init__(self, rows, xml, lists=()):
+        self.rows, self.xml, self.lists, self.own = rows, xml, list(lists), {}       # own: Rekordbox's number -> track
         self.path, self.mtime = Path("Rekordbox"), time.time()
         nums = {path_key(track_file(t)): t.get("TrackID") for t in (xml.tracks if xml else [])}
         self.tracks, self.alias, self.known = [], {}, 0       # alias: number before the export knew it -> number now
@@ -149,6 +149,8 @@ class LiveLibrary(E.Library):
             t.set("Rating", str(51 * int(d["Rating"] or 0)))
             t.set("AverageBpm", f"{(d['AverageBpm'] or 0) / 100:.2f}")
             t.set("Location", "file://localhost" + ("" if p.startswith("/") else "/") + urllib.parse.quote(p, safe="/:"))
+            t.set("Size", str(d.get("Size") or 0))
+            self.own[str(d["id"])] = t
             self.tracks.append(t)
         self.by_id = {t.get("TrackID"): t for t in self.tracks}
         self._norm = [(E.norm(t.get("Name")), E.norm(t.get("Artist")), t) for t in self.tracks]
@@ -201,13 +203,17 @@ def rb_read():
         raise RuntimeError("Rekordbox's collection is empty")
     old = STATE["live"]
     if old is None or old.rows != rows:
-        new = LiveLibrary(rows, x)
+        new = LiveLibrary(rows, x, res.get("lists") or [])
         if x and len(x.tracks) >= 20 and new.known < 0.3 * min(len(x.tracks), len(rows)):
             raise RuntimeError("Rekordbox holds another collection than your last export. Export once from Rekordbox into IN")
         with LOCK:
             if settings().get("rb_direct"):             # not switched off meanwhile
                 STATE["live"] = new
         log("rekordbox read directly:", len(rows), "tracks")
+    else:
+        old.lists = res.get("lists") or []
+    if res.get("lists_error"):
+        log("rekordbox playlists not read:", res["lists_error"])
     RB.update(state="ok", msg="", sig=sig, at=time.time())
 
 
@@ -1480,7 +1486,7 @@ def track_file(t):
     return Path(p[1:] if re.match(r"/[A-Za-z]:", p) else p)
 
 
-def to_rate(lib):
+def to_rate(lib, only=None):
     """Collection tracks without stars, newest first, minus those already rated in Crate Boy but not burned yet."""
     ids, names = set(), set()
     cards = E.load_json(DATA / "pending.json", []) + [c for s in all_sessions() for c in s["cards"]]
@@ -1488,7 +1494,7 @@ def to_rate(lib):
         if c.get("rating") and c.get("status") != "skip":
             ids.add((c.get("match") or {}).get("trackid"))
             names.add((E.norm(c.get("title")), E.norm(c.get("artist"))))
-    out = [t for t in lib.tracks if not E.xml_to_stars(t.get("Rating")) and t.get("TrackID") not in ids
+    out = [t for t in (lib.tracks if only is None else only) if not E.xml_to_stars(t.get("Rating")) and t.get("TrackID") not in ids
            and (E.norm(t.get("Name")), E.norm(t.get("Artist"))) not in names and track_file(t).suffix.lower() == ".mp3"]
     return sorted(out, key=lambda t: t.get("DateAdded") or "", reverse=True)
 
@@ -1531,6 +1537,118 @@ def rate_folder(n):
         RATE["msg"] = f"⚠ {ex}"
     finally:
         RATE["busy"] = False
+
+
+# ---------------------------------------------------------------- the "2 rate" folder: always the unrated tracks of chosen playlists
+POOL_DIR = OUT / "2 rate"                   # a sync tool carries it to the phone
+POOL_FILE = DATA / "pool.json"              # {file name: {"tid", "size"}}: the copies made here, only these are ever removed
+POOL = {"busy": False, "msg": "", "at": "", "now": False}
+
+
+def pool_cfg():
+    return {"lists": [], "gb": 20, "on": False, **settings().get("pool", {})}
+
+
+def pool_tracks(lib, lists):
+    """The MP3s without stars in these playlists, newest first, each once."""
+    ids = {i for p in lib.lists if p["id"] in lists and not p["error"] for i in p["ids"]}
+    return to_rate(lib, [lib.own[i] for i in ids if i in lib.own])
+
+
+def pool_fit(tracks, gb):
+    out, left = [], gb * 1e9 if gb else float("inf")
+    for t in tracks:
+        left -= int(t.get("Size") or 0)
+        if left < 0:
+            break
+        out.append(t)
+    return out
+
+
+def pool_info():
+    lib, cfg = library(), pool_cfg()
+    live = STATE["live"] is not None and lib is STATE["live"]
+    total = lambda ts: {"n": len(ts), "gb": round(sum(int(t.get("Size") or 0) for t in ts) / 1e9, 1)}
+    out = {"live": live, **cfg, **{k: POOL[k] for k in ("busy", "msg", "at")}, "dir": str(POOL_DIR), "have": len(E.load_json(POOL_FILE, {})), "playlists": []}
+    if live:
+        ready = {id(t) for t in to_rate(lib)}
+        for p in lib.lists:
+            ts = [lib.own[i] for i in p["ids"] if i in lib.own]
+            out["playlists"].append({"id": p["id"], "name": p["name"], "folder": p["folder"], "smart": p["smart"], "error": p["error"], "all": len(ts),
+                                     **total([t for t in ts if id(t) in ready])})
+        want = pool_tracks(lib, cfg["lists"])
+        out.update(total=total(want), fits=total(pool_fit(want, cfg["gb"])))
+    return out
+
+
+def pool_sync():
+    """Make the folder match the playlists. Only with a fresh look into Rekordbox: if that fails, nothing is touched."""
+    lib, cfg = library(), pool_cfg()
+    if not cfg["on"] or STATE["live"] is None or lib is not STATE["live"]:
+        return
+    broken = [p["name"] for p in lib.lists if p["id"] in cfg["lists"] and p["error"]]
+    gone = set(cfg["lists"]) - {p["id"] for p in lib.lists}
+    if broken or gone:
+        POOL["msg"] = "⚠ paused: " + (f"the rules of {', '.join(broken)} can't be read" if broken else "a chosen playlist is no longer in Rekordbox. Choose again")
+        return
+    want = {t.get("TrackID"): t for t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"])}
+    have, added, removed, missing = E.load_json(POOL_FILE, {}), 0, 0, 0
+    POOL_DIR.mkdir(exist_ok=True)
+    now = {lib.alias.get(v["tid"], v["tid"]): k for k, v in have.items()}
+    for tid, name in now.items():
+        f = POOL_DIR / name
+        if tid not in want or not f.exists():
+            if f.exists() and f.stat().st_size == have[name]["size"]:       # changed since: not ours any more, it stays
+                f.unlink()
+                removed += 1
+            del have[name]
+            E.save_json(POOL_FILE, have)
+        else:
+            have[name]["tid"] = tid
+    todo = [t for tid, t in want.items() if tid not in now or now[tid] not in have]
+    try:
+        POOL["busy"] = bool(todo)
+        for k, t in enumerate(todo):
+            if not pool_cfg()["on"]:
+                break
+            src = track_file(t)
+            if not src.is_file():
+                missing += 1
+                continue
+            size = src.stat().st_size
+            if size > shutil.disk_usage(OUT).free - 2e9:
+                POOL["msg"] = "⚠ stopped: less than 2 GB would be left on this PC. Choose a smaller limit"
+                return
+            name = src.name
+            if (POOL_DIR / name).exists():
+                name = f"{src.stem} ({t.get('TrackID')}){src.suffix}"
+            tmp = DATA / "pool.part"                    # only whole files appear in the folder
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, POOL_DIR / name)
+            have[name] = {"tid": t.get("TrackID"), "size": size}
+            E.save_json(POOL_FILE, have)
+            added += 1
+            POOL["msg"] = f"copying {k + 1} of {len(todo)}"
+        E.save_json(POOL_FILE, have)
+        POOL["msg"] = f"{len(have)} tracks in the folder" + (f" · {missing} not found where Rekordbox says they are" if missing else "")
+        POOL["at"] = dt.datetime.now().isoformat(timespec="seconds")
+        if added or removed:
+            log("2 rate folder:", added, "added", removed, "removed")
+    finally:
+        POOL["busy"] = False
+
+
+def pool_loop():
+    last = 0.0
+    while True:
+        time.sleep(2)
+        if POOL["now"] or time.time() - last > 60:
+            last, POOL["now"] = time.time(), False
+            try:
+                pool_sync()
+            except Exception as ex:
+                log("2 rate folder failed", traceback.format_exc())
+                POOL["msg"] = f"⚠ {ex}"
 
 
 # ---------------------------------------------------------------- want list (digging list)
@@ -3935,6 +4053,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(couch_vocab())
             if u.path == "/api/back":
                 return self.send(dict(rb_state(), **rb_ready()))
+            if u.path == "/api/pool":
+                return self.send(pool_info())
             if u.path == "/api/play/clock":
                 return self.send(play_clock())
             if u.path == "/api/play/cmd":
@@ -4360,6 +4480,13 @@ class H(BaseHTTPRequestHandler):
                 return self.send(rb_burn(bool(d.get("anyway"))))
             if u.path == "/api/back/change":
                 return self.send(rb_take_back(d.get("id")))
+            if u.path == "/api/pool":
+                st, c = settings(), pool_cfg()
+                c.update(lists=[str(x) for x in d.get("lists", c["lists"])], gb=max(0, min(2000, float(d.get("gb", c["gb"])))), on=bool(d.get("on", c["on"])))
+                st["pool"] = c
+                E.save_json(DATA / "settings.json", st)
+                POOL.update(now=True, msg="" if not c["on"] else POOL["msg"])
+                return self.send(pool_info())
             if u.path == "/api/back/direct":
                 rb_direct(d.get("on"))
                 return self.send(rb_info())
@@ -4430,7 +4557,7 @@ class H(BaseHTTPRequestHandler):
                 threading.Thread(target=rate_folder, args=(n,), daemon=True).start()
                 return self.send({"ok": True})
             if u.path == "/api/open":
-                target = {"out": OUT, "in": IN}.get(d.get("what"), OUT)
+                target = {"out": OUT, "in": IN, "pool": POOL_DIR}.get(d.get("what"), OUT)
                 if os.name == "nt":
                     os.startfile(str(target))
                 return self.send({"ok": True})
@@ -4479,7 +4606,7 @@ def watchdog():
     A minimized window pings rarely (the browser slows it down), so a short timeout would kill the phone sync."""
     while True:
         time.sleep(15)
-        busy = STATE["job"].get("state") in ("loading", "running") or DESK.on or DESK_STATE["busy"] or LINK["busy"] or PHONE_Q or RATE["busy"]
+        busy = STATE["job"].get("state") in ("loading", "running") or DESK.on or DESK_STATE["busy"] or LINK["busy"] or PHONE_Q or RATE["busy"] or POOL["busy"]
         quiet = time.time() - STATE["ping"]
         if busy:
             continue
@@ -4519,6 +4646,7 @@ def main():
     backup()                                            # before anything is written today
     threading.Thread(target=backup_loop, daemon=True).start()
     threading.Thread(target=rb_loop, daemon=True).start()
+    threading.Thread(target=pool_loop, daemon=True).start()
     try:
         phone_resume()
         desk_auto = settings().get("desk_auto")

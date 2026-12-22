@@ -357,7 +357,8 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <details class="box" id="rdy" style="display:none;margin-top:12px"><summary id="rdy-h" class="mono" style="cursor:pointer"></summary><div id="rdy-l" class="list" style="margin-top:8px;max-height:340px;overflow:auto"></div></details>
             <div id="back"></div>
             <h3>MUSIC TO RATE ON THE PHONE</h3>
-            <div class="box" id="torate" style="margin-bottom:12px"></div>
+            <div class="box" id="pool"></div>
+            <details class="box" style="margin:12px 0"><summary class="mono" style="cursor:pointer">OR ONE FOLDER, ONCE</summary><div id="torate" style="margin-top:8px"></div></details>
             <div class="box" id="crate-box"></div>
           </div>
         </div>
@@ -678,7 +679,7 @@ let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setT
 const LB={n:0,srv:null,tick:0,poll:null};
 const _fetch=window.fetch.bind(window);
 // background polls stay quiet: only things you asked for show LOADING (otherwise the bar twitches every few seconds)
-const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/clock","/api/play/cmd","/api/play/report","/api/play/couch"];
+const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/clock","/api/play/cmd","/api/play/report","/api/play/couch","/api/pool"];
 window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.includes("/audio")||(QUIET.some(q=>u===q||u.startsWith(q+"?"))&&!(o&&o.method==="POST"&&u!=="/api/play/report")));
   if(!quiet){if(!LB.n++)LB.since=Date.now()}
   try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
@@ -1015,7 +1016,7 @@ function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList
   document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
   if(v==="dig")pollLink();
   if(v==="crate")loadWishes();
-  if(v==="check")loadCheck(); if(v==="crate")bkLoad(); if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="fuse"){goLoad();loadFuse()} if(v==="play")plLoad(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
+  if(v==="check")loadCheck(); if(v==="crate"){bkLoad();poolLoad()} if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="fuse"){goLoad();loadFuse()} if(v==="play")plLoad(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
 const ORDER=["crate","dig","desk","sort","check","intake","wants","fuse","play"];
 
@@ -1031,7 +1032,7 @@ async function poll(){
   $("ver").textContent="v"+(S.version||"?");
   if(lastLevel===null){lastLevel=S.xp.level;sound=S.settings.sound!==false;$("snd-l").textContent=sound?"SOUND ON":"SOUND OFF"}
   if(S.xp.level>lastLevel){lastLevel=S.xp.level;levelUp()}
-  LK=S.link;renderHud();renderCrate();renderRate();renderDig();renderLink();if(view==="crate"&&Date.now()-(BK.at||0)>5000)bkLoad();
+  LK=S.link;renderHud();renderCrate();renderRate();renderDig();renderLink();if(view==="crate"&&Date.now()-(BK.at||0)>5000){bkLoad();poolLoad()}
 }
 function renderHud(){const x=S.xp;$("hud").innerHTML=`LV ${x.level} · ${x.title}<br>XP ${x.xp} · TODAY ${x.today}`;
   $("p-title").textContent=x.title;$("p-lvl").textContent="LV "+x.level+"  ·  "+x.into+"/"+x.need+" TO NEXT";
@@ -1081,6 +1082,22 @@ function renderRate(){const R=S.rate,st=S.library.stats;
    `<p style="margin:0 0 8px;font-size:19px;line-height:1.1"><b>${st.stars[0].toLocaleString()}</b> tracks have no stars. Copy the newest MP3s of them into a folder (originals stay untouched), then drag that folder onto the phone by USB. On the phone: Crate Boy → LIST → OPEN MP3s.</p>
    ${[25,50,100,200].map(n=>`<button class="btn sm dark" ${R.busy?"disabled":""} onclick="rateFolder(${n})">${n} TRACKS</button>`).join(" ")}
    ${R.busy?`<p style="margin:8px 0 0">Copying ${R.done}/${R.total||"…"}</p>`:R.msg?`<p style="margin:8px 0 0">${esc(R.msg)}${R.path?`<br><code style="overflow-wrap:anywhere">${esc(R.path)}</code>`:""}</p>`:""}`}
+/* the "2 rate" folder: pick playlists, see how big, let it follow Rekordbox */
+let PO=null;
+async function poolLoad(){const open=PO&&PO.open;try{PO=await api("/api/pool")}catch(e){return}PO.open=open;poolRender()}
+function poolRender(){const P=PO,el=$("pool");if(!P||el.contains(document.activeElement)&&document.activeElement.tagName==="SELECT")return;
+  if(!P.live){el.innerHTML=`<p style="margin:0;font-size:19px;line-height:1.1">A folder that always holds the unrated tracks of your playlists. For this, switch on <b>READ DIRECTLY</b> above: only then can Crate Boy see your playlists.</p>${P.on?`<p style="margin:8px 0 0">Paused: Rekordbox is not being read right now. The folder stays as it is.</p>`:""}`;return}
+  const rate=p=>/rate/i.test(p.name)||P.lists.includes(p.id),row=p=>`<label class="item" style="cursor:pointer"><input type="checkbox" class="pl-c" value="${esc(p.id)}" ${P.lists.includes(p.id)?"checked":""} ${p.error?"disabled":""} onchange="poolSet()" style="width:20px;height:20px">
+    <span class="nm" style="white-space:normal">${esc(p.name)}${p.folder?` <span class="muted">in ${esc(p.folder)}</span>`:""}${p.error?`<br><span class="muted">can't be read: ${esc(p.error)}</span>`:""}</span><span class="muted" title="all tracks in this playlist: should be the number Rekordbox shows">${p.all} in the list</span><b>${p.n} · ${p.gb} GB</b></label>`;
+  const a=P.playlists.filter(rate),o=P.playlists.filter(p=>!rate(p)),T=P.total||{n:0,gb:0},F=P.fits||T;
+  el.innerHTML=`<p style="margin:0 0 8px;font-size:19px;line-height:1.1">A folder that follows your playlists: new tracks come in, rated ones go. Right: MP3s still without stars.</p>
+   <div class="list">${a.map(row).join("")||'<span class="muted">No playlist with "rate" in its name. Pick from the others.</span>'}</div>
+   ${o.length?`<details ${PO.open?"open":""} ontoggle="PO.open=this.open" style="margin-top:6px"><summary class="muted" style="cursor:pointer">${o.length} other playlists</summary><div class="list" style="max-height:220px;overflow:auto">${o.map(row).join("")}</div></details>`:""}
+   <p style="margin:10px 0"><b>TOGETHER: ${T.n} tracks · ${T.gb} GB</b> <span class="muted">(each track once)</span><br>At most <select id="pool-gb" onchange="poolSet()">${[5,10,20,30,50,100,0].map(g=>`<option value="${g}" ${g===P.gb?"selected":""}>${g?g+" GB":"everything"}</option>`).join("")}</select>${F.n<T.n?` → the newest ${F.n} tracks`:""}</p>
+   <button class="btn ${P.on?"":"dark"}" ${!P.on&&!P.lists.length?"disabled":""} onclick="poolSet(${!P.on})">${P.on?"STOP UPDATING":"KEEP THIS FOLDER UP TO DATE"}</button> <button class="btn sm" onclick="api('/api/open',{what:'pool'})" ${P.at||P.have?"":"disabled"}>OPEN FOLDER</button>
+   ${P.on||P.have?`<p style="margin:8px 0 0">${esc(P.msg||(P.on?"starting…":P.have+" tracks in the folder, not updated"))}<br><code style="overflow-wrap:anywhere">${esc(P.dir)}</code></p>`:""}`}
+async function poolSet(on){const open=PO.open,body={lists:[...document.querySelectorAll(".pl-c:checked")].map(c=>c.value),gb:+$("pool-gb").value};if(on!==undefined)body.on=on;
+  document.activeElement.blur();try{PO=await api("/api/pool",body);PO.open=open}catch(e){}poolRender()}
 async function rateFolder(n){beep(SFX.keep);await api("/api/ratefolder",{n});poll()}
 async function loadWishes(){try{const w=await api("/api/wishes");
   $("wishes").innerHTML=(w.length?w.slice().reverse().slice(0,6).map(x=>`<div style="margin-bottom:5px">${x.sent?"✓":"…"} <span class="muted">${esc(x.when.slice(5))}</span> ${esc(x.text)}</div>`).join(""):'<span class="muted">Say "note to Claude: …" or "Crate Boy should …" in any voice note.</span>')+

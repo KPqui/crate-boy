@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.3";
+const APP_VERSION = "2.4";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -391,38 +391,73 @@ async function fileTags(f){
   } catch(e){}
   return t.title ? { title: t.title, artist: t.artist || "" } : out;
 }
-async function fpOpen(list){
-  const files = [...list].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+const isMusic = f => /^audio\//.test(f.type || "") || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name);
+/* items: files, or entries of a remembered folder (a hundred of those would be slow to open, so each is opened when its turn comes) */
+async function fpOpen(items, folder){
+  const files = [...items].filter(isMusic).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   if (!files.length){ toast("No music files in there."); return; }
-  $("#fp-hint").textContent = "Reading titles…";
-  const tracks = [];
-  for (const f of files) tracks.push({ file: f, key: f.name + "|" + f.size, ...await fileTags(f) });
   if (fpOn()) fpStop();
-  FP.tracks = tracks;
+  const tracks = FP.tracks = files.map(f => ({ key: f.getFile ? f.name + "|folder" : f.name + "|" + f.size, file: f.getFile ? null : f, handle: f.getFile ? f : null, name: f.name, ...nameTags(f.name) }));
   LS.active = null; $("#ls-pick").innerHTML = ""; lsRender(); $("#ls-pick").value = FP.name; lsRender();
   const done = lsDone(lsCur()), left = tracks.filter((t, i) => !done.has(i)).length;
-  $("#fp-hint").textContent = `${tracks.length} tracks · ${left} still to rate`;
+  $("#fp-hint").textContent = `${folder ? folder + ": " : ""}${tracks.length} tracks · ${left} still to rate`;
   if (!left){ toast("All of these are rated ✓"); return; }
   const last = tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last"));      // go on where you were
-  fpPlay(last >= 0 && !done.has(last) ? last : tracks.findIndex((t, i) => !done.has(i))); show("tap");
+  await fpPlay(last >= 0 && !done.has(last) ? last : tracks.findIndex((t, i) => !done.has(i))); show("tap");
+  if (!folder){ for (const t of tracks) await fpReady(t); if (FP.tracks === tracks) lsRender(); }      // titles for the list
 }
-function fpPlay(i){
-  const t = FP.tracks[i]; if (!t) return;
+/* the file itself and the title inside it, once */
+function fpReady(t){
+  return t.ready || (t.ready = (async () => {
+    if (!t.file) t.file = await t.handle.getFile();
+    Object.assign(t, await fileTags(t.file));
+  })().catch(e => { t.ready = null; throw e; }));
+}
+async function fpPlay(i){
+  const tracks = FP.tracks, t = tracks[i]; if (!t) return;
   $("#pl-audio").pause();
-  if (FP.url) URL.revokeObjectURL(FP.url);
-  FP.url = URL.createObjectURL(t.file); fpA.src = FP.url; fpA.play().catch(() => fpDraw());
-  localStorage.setItem("cb-files-last", t.key);
   LS.active = { name: FP.name, i }; save("cb-list-active", LS.active);
+  const here = () => FP.tracks === tracks && fpOn() && LS.active.i === i;
+  if (t.file) fpStart(t);                        // at once: a locked phone only goes on if there is no wait in between
+  try { await fpReady(t); }
+  catch(e){                                      // the folder changed meanwhile: rated on the PC and taken out
+    if (!here()) return;
+    t.key = t.key + "|gone"; FP.done.push(t.key); toast(t.name + " is no longer there."); lsStep(1); return;
+  }
+  if (!here()) return;
+  if (fpA._t !== t) fpStart(t);
+  localStorage.setItem("cb-files-last", t.key);
   tpClear(); $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); lsFrom();
   if ("mediaSession" in navigator){          // lock screen and headphone buttons
-    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: `Crate Boy ${i + 1}/${FP.tracks.length}`, artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: `Crate Boy ${i + 1}/${tracks.length}`, artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
     for (const [k, fn] of [["play", () => fpA.play()], ["pause", () => fpA.pause()], ["nexttrack", () => lsStep(1)], ["previoustrack", fpPrev],
       ["seekbackward", () => fpSeek(-10)], ["seekforward", () => fpSeek(30)], ["seekto", d => { fpA.currentTime = d.seekTime; }]])
       try { navigator.mediaSession.setActionHandler(k, fn); } catch(e){}
   }
+  const done = lsDone({ kind: "files", tracks }), next = tracks.findIndex((x, k) => k > i && !done.has(k));
+  if (next > 0) fpReady(tracks[next]).catch(() => {});
 }
-function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
+function fpStart(t){
+  if (FP.url) URL.revokeObjectURL(FP.url);
+  FP.url = URL.createObjectURL(t.file); fpA._t = t; fpA.src = FP.url; fpA.play().catch(() => fpDraw());
+}
+/* a folder that stays: Android may ask for permission again, but you do not have to look for it */
+async function fpFolder(again){
+  try {
+    let d = again ? (await chunksOf("folder:"))[0] : null;
+    if (d && await d.requestPermission({ mode: "read" }) !== "granted") return;
+    if (!d) d = await showDirectoryPicker({ id: "music", mode: "read" });
+    const items = []; for await (const f of d.values()) if (f.kind === "file") items.push(f);
+    if (!again) await putChunk("folder:0", d);
+    fpFolderBtn(); await fpOpen(items, d.name);
+  } catch(e){ if (e.name !== "AbortError") toast("The folder could not be opened. Use OPEN MP3s instead.", 4000); }
+}
+async function fpFolderBtn(){
+  if (!window.showDirectoryPicker) return;
+  const d = (await chunksOf("folder:").catch(() => []))[0];
+  $("#fp-dir").style.display = "block"; $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = "▶ GO ON WITH “" + d.name + "”";
+}
+function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA._t = null; fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
 function fpSeek(d){ fpA.currentTime = Math.max(0, Math.min(fpA.duration || 0, fpA.currentTime + d)); }
 function fpPrev(){ if (!fpOn()) return; if (fpA.currentTime > 5 || !LS.active.i) fpA.currentTime = 0; else fpPlay(LS.active.i - 1); }
@@ -437,10 +472,11 @@ function fpTime(){ const d = fpA.duration || 0; $("#fp-t").textContent = fpT(fpA
   $("#fp-pos").max = d || 1; if (!FP.drag) $("#fp-pos").value = fpA.currentTime; }
 for (const k of ["play", "pause", "loadedmetadata"]) fpA.addEventListener(k, fpDraw);
 fpA.addEventListener("timeupdate", fpTime);
-fpA.addEventListener("error", () => { if (fpOn() && fpA.getAttribute("src")) toast("This file can't be played: " + FP.tracks[LS.active.i].file.name + ". Tap ▶| for the next one.", 5000); });
+fpA.addEventListener("error", () => { if (fpOn() && fpA.getAttribute("src")) toast("This file can't be played: " + FP.tracks[LS.active.i].name + ". Tap ▶| for the next one.", 5000); });
 fpA.addEventListener("ended", () => { if (!fpOn()) return; if (tpBusy()) toast("Track over. SEND your rating, then the next one starts.", 5000); else lsStep(1); });
 $("#pl-audio").addEventListener("play", () => fpA.pause());
 $("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) fpOpen(fs); });
+$("#fp-dir").onclick = () => fpFolder(false); $("#fp-again").onclick = () => fpFolder(true); fpFolderBtn();
 $("#fp-pos").addEventListener("input", e => { FP.drag = true; $("#fp-t").textContent = fpT(+e.target.value); });
 $("#fp-pos").addEventListener("change", e => { FP.drag = false; fpA.currentTime = +e.target.value; });
 $("#fp-pp").onclick = () => fpA.paused ? fpA.play().catch(() => {}) : fpA.pause();
