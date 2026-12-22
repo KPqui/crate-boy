@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.4";
+const APP_VERSION = "2.5";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -444,6 +444,7 @@ function fpStart(t){
 }
 /* a folder that stays: Android may ask for permission again, but you do not have to look for it */
 async function fpFolder(again){
+  if (!window.showDirectoryPicker){ $("#fp-dirfile").click(); return; }      // Brave: the older way, the folder is picked each time
   try {
     let d = again ? (await chunksOf("folder:"))[0] : null;
     if (d && await d.requestPermission({ mode: "read" }) !== "granted") return;
@@ -454,7 +455,7 @@ async function fpFolder(again){
   } catch(e){ if (e.name !== "AbortError") toast("The folder could not be opened. Use OPEN MP3s instead.", 4000); }
 }
 async function fpFolderBtn(){
-  if (!window.showDirectoryPicker) return;
+  if (!window.showDirectoryPicker){ $("#fp-dir").style.display = "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; return; }
   const d = (await chunksOf("folder:").catch(() => []))[0];
   $("#fp-dir").style.display = "block"; $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = "▶ GO ON WITH “" + d.name + "”";
 }
@@ -477,6 +478,9 @@ fpA.addEventListener("error", () => { if (fpOn() && fpA.getAttribute("src")) toa
 fpA.addEventListener("ended", () => { if (!fpOn()) return; if (tpBusy()) toast("Track over. SEND your rating, then the next one starts.", 5000); else lsStep(1); });
 $("#pl-audio").addEventListener("play", () => fpA.pause());
 $("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) fpOpen(fs); });
+$("#fp-dirfile").addEventListener("change", e => {      // only the folder itself, not what a sync tool keeps below it
+  const fs = [...e.target.files].filter(f => f.webkitRelativePath.split("/").length <= 2); e.target.value = "";
+  fpOpen(fs, (fs[0] && fs[0].webkitRelativePath.split("/")[0]) || "Folder"); });
 $("#fp-dir").onclick = () => fpFolder(false); $("#fp-again").onclick = () => fpFolder(true); fpFolderBtn();
 $("#fp-pos").addEventListener("input", e => { FP.drag = true; $("#fp-t").textContent = fpT(+e.target.value); });
 $("#fp-pos").addEventListener("change", e => { FP.drag = false; fpA.currentTime = +e.target.value; });
