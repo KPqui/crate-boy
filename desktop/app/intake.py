@@ -726,6 +726,8 @@ def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, pr
 
 def undo(entry):
     """Put an album back exactly: copies removed, original back in the drop folder."""
+    if not any(Path(entry[k]).is_dir() and len(album_files(Path(entry[k]))[1]) >= entry.get("files", 1) for k in ("done", "src")):
+        raise RuntimeError(f"The original is not complete any more ({entry['done']}), so nothing was removed.")
     for d in (entry["flac"], entry["mp3"]):
         if Path(d).exists():
             shutil.rmtree(d)

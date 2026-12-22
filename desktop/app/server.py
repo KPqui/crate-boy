@@ -1119,6 +1119,7 @@ LINK = {"state": "off", "msg": "", "last": "", "ok_at": "", "pulled": 0, "busy":
 SEEN_FILE = DATA / "phone_seen.json"
 PHONE_LOG = DATA / "phone_log.json"      # what arrived from the phone, newest last: {name, kind, label, got, state, why}
 PC_STATUS = {"h": "", "t": 0}
+PRIVATE_OK = set()
 PHONE_Q = []
 PHONE_LOCK = threading.Lock()
 
@@ -1316,6 +1317,11 @@ def link_round():
     if link is None:
         LINK.update(state="off", msg="Not connected")
         return
+    if (link.owner, link.repo) not in PRIVATE_OK:       # looked up once per start
+        if not link.test().get("private"):
+            LINK.update(state="error", msg="Stopped: that repo is PUBLIC. Use the private crate-boy-data.", last=time.strftime("%H:%M:%S"))
+            return
+        PRIVATE_OK.add((link.owner, link.repo))
 
     def legend():
         sha, how = link.pull_legend(LEGEND_FILE, LINK["legend_sha"])
@@ -3345,8 +3351,20 @@ def _set_safe(rec):
         return False
 
 
+def _check_bad(rec):
+    """Why the finished MP3 may not replace the recording, "" if it may. A hole that is in the recording too is no reason."""
+    qc = rec.get("check") or {}
+    if qc.get("ok"):
+        return ""
+    if qc.get("ok") is None:
+        return "the MP3 was never checked"
+    if qc.get("made_here") == 0 and len(qc.get("holes", [])) < 10 and all(p.startswith("hole of") for p in qc["problems"]):
+        return ""
+    return "the MP3 did not pass its check: " + "; ".join(qc["problems"][:2])
+
+
 def card_plan(g=None):
-    """Recordings on the H6 card that can go: brought in by GO (their MP3 is safe in my sets) and not waiting for a
+    """Recordings on the H6 card that can go: brought in by GO (their MP3 is safe in my sets, unticked if it did not pass its check) and not waiting for a
     FIX, plus short bits and recordings you never brought in (offered unticked, nothing of them exists elsewhere).
     Nothing is changed by asking."""
     g = g or gear_state()
@@ -3368,8 +3386,9 @@ def card_plan(g=None):
             if rec:
                 if not _set_safe(rec):
                     continue                 # brought in but the MP3 is gone: keep the recording
-                row.update(set=rec.get("name", ""), brought=True, on=True, keep=keep_def,
-                           note="in my sets as MP3")
+                bad = _check_bad(rec)
+                row.update(set=rec.get("name", ""), brought=True, on=not bad, keep=keep_def or bool(bad),
+                           note="⚠ " + bad if bad else "in my sets as MP3")
             else:
                 short = (t.get("secs") or 0) < GO_MIN_SECS
                 row.update(on=False, keep=not short,
@@ -3431,8 +3450,8 @@ def card_clear(d):
     if need and plan["free_gb"] is not None and plan["free_gb"] < need + 2:
         return {"error": f"Not enough space on this PC for the raw WAVs ({need:.1f} GB needed, {plan['free_gb']} GB free)."}
     st = settings()
-    if any(rows[x]["brought"] for x in want):
-        st["card_keep_raw"] = any(rows[x]["brought"] and x in keep for x in want)
+    if any(rows[x]["on"] for x in want):
+        st["card_keep_raw"] = any(rows[x]["on"] and x in keep for x in want)
         E.save_json(DATA / "settings.json", st)
     takes = {t["id"]: t for r in DV.scan()[1] for t in r.get("takes", [])}
     CARD.update(busy=True, step="CLEARING CARD", done=0, total=len(want), result=None, error="")
@@ -3972,6 +3991,19 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def parse_request(self):
+        """A website open in this PC's browser must not get in: not under its own name (Origin), not under a name it
+        points at this PC (Host), not through pictures, frames or forms (Sec-Fetch-Site)."""
+        if not super().parse_request():
+            return False
+        h, host = self.headers, self.headers.get("Host") or ""
+        if (host.split(":")[0] not in ("127.0.0.1", "localhost") or h.get("Origin", f"http://{host}") != f"http://{host}"
+                or h.get("Sec-Fetch-Site") == "cross-site" and not (self.path == "/" and h.get("Sec-Fetch-Dest") == "document")):
+            self.close_connection = True
+            self.send_error(403)
+            return False
+        return True
+
     def send(self, obj, code=200, ctype="application/json"):
         body = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -4201,17 +4233,16 @@ class H(BaseHTTPRequestHandler):
                 g.update({"owner": d.get("owner", "").strip(), "repo": (d.get("repo") or "crate-boy-data").strip()})
                 if d.get("token"):
                     g["token"] = d["token"].strip()
-                st["github"] = g
-                E.save_json(DATA / "settings.json", st)
-                link = make_link()
-                if link is None:
+                if not (g["owner"] and g.get("token")):
                     return self.send({"error": "Fill in account, repo and token."}, 400)
                 try:
-                    info = link.test()
+                    info = G.Link(g["owner"], g["repo"], g["token"], log).test()
                 except G.GitHubError as ex:
                     return self.send({"error": str(ex)}, 400)
                 if not info.get("private"):
-                    return self.send({"error": "That repo is PUBLIC. Use the private crate-boy-data."}, 400)
+                    return self.send({"error": "That repo is PUBLIC. Use the private crate-boy-data. Nothing was saved."}, 400)
+                st["github"] = g                        # only now: the link sends to whatever is saved here
+                E.save_json(DATA / "settings.json", st)
                 LINK["now"] = True
                 return self.send({"ok": True})
             if u.path == "/api/bye":

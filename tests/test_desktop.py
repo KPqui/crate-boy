@@ -8,6 +8,8 @@ import threading
 import time
 import unittest
 import unittest.mock
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 from urllib.parse import quote
@@ -672,6 +674,107 @@ class RateFolder(unittest.TestCase):
 
     def test_windows_path(self):
         self.assertEqual(str(S.track_file({"Location": "file://localhost/C:/My%20Music/a%26b.mp3"})), "C:/My Music/a&b.mp3")
+
+
+class Repairs(unittest.TestCase):
+    def test_a_public_repo_is_neither_saved_nor_used(self):
+        S.E.save_json(S.DATA / "settings.json", {})
+        S.PRIVATE_OK.clear()
+        srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_port}/api/link/save"
+        body = json.dumps({"owner": "o", "repo": "pub", "token": "t"}).encode()
+        try:
+            with unittest.mock.patch.object(S.G.Link, "test", lambda self: {"private": False}):
+                with self.assertRaises(urllib.error.HTTPError):
+                    urllib.request.urlopen(urllib.request.Request(url, data=body))
+                self.assertNotIn("github", S.settings())
+                S.E.save_json(S.DATA / "settings.json", {"github": {"owner": "o", "repo": "pub", "token": "t"}})      # saved by an older version
+                with unittest.mock.patch.object(S.G.Link, "put_bytes", side_effect=AssertionError("sent to a public repo")):
+                    S.link_round()
+                self.assertIn("PUBLIC", S.LINK["msg"])
+            S.LINK["now"] = False
+            urllib.request.urlopen(urllib.request.Request(url, data=body)).close()
+            self.assertEqual(S.settings()["github"]["repo"], "pub")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_a_website_in_the_browser_gets_nothing(self):
+        srv = S.ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        me = f"http://127.0.0.1:{srv.server_port}"
+
+        def ask(path="/api/version", data=None, **h):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(me + path, data=data, headers={k.replace("_", "-"): v for k, v in h.items()})) as r:
+                    return r.status
+            except urllib.error.HTTPError as ex:
+                return ex.code
+        try:
+            up = "/api/upload?name=evil.txt"
+            self.assertEqual([ask(), ask(Origin=me), ask("/", Sec_Fetch_Site="cross-site", Sec_Fetch_Dest="document")], [200] * 3)
+            self.assertEqual([ask(up, b"x", Origin="https://evil.example"), ask(Host="evil.example"), ask(Sec_Fetch_Site="cross-site"), ask(Origin="null")], [403] * 4)
+            self.assertFalse((S.IN / "evil.txt").exists())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_undo_needs_the_original(self):
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        for n in ("flac", "mp3", "_done"):
+            (d / n).mkdir()
+            (d / n / "a.mp3").write_bytes(b"music")
+        e = {"flac": str(d / "flac"), "mp3": str(d / "mp3"), "done": str(d / "_done"), "src": str(d / "in" / "album"), "files": 1}
+        (d / "_done" / "a.mp3").unlink()
+        with self.assertRaises(RuntimeError):
+            S.I.undo(e)
+        self.assertTrue((d / "flac" / "a.mp3").exists() and (d / "mp3" / "a.mp3").exists())
+        (d / "_done" / "a.mp3").write_bytes(b"music")
+        S.I.undo(e)
+        self.assertEqual([(d / "flac").exists(), (d / "mp3").exists(), (d / "in" / "album" / "a.mp3").exists()], [False, False, True])
+
+    def test_card_ticks_only_what_passed_its_check(self):
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        (d / "set.mp3").write_bytes(b"x" * 1_000_001)
+        hole = "hole of 80 ms at 1:00"
+        checks = {"good": {"ok": True, "problems": []}, "in the recording": {"ok": False, "problems": [hole], "holes": [{}], "made_here": 0},
+                  "made here": {"ok": False, "problems": [hole], "holes": [{}], "made_here": 1}, "short": {"ok": False, "problems": ["length is 1:00, planned 60:00"], "holes": [], "made_here": 0},
+                  "never": None}
+        takes = []
+        for n, k in enumerate(checks):
+            w = d / "STEREO" / "FOLDER01" / f"ZOOM000{n}.WAV"
+            w.parent.mkdir(parents=True, exist_ok=True)
+            w.write_bytes(b"raw")
+            takes.append({"id": k, "name": w.stem, "wav": str(w), "mode": "stereo", "secs": 3600, "bytes": 3, "brought": {"name": k, "mp3": str(d / "set.mp3"), "check": checks[k]}})
+        with unittest.mock.patch.object(S, "go_plan", lambda g=None: {"new": []}):
+            rows = S.card_plan({"recorders": [{"root": str(d), "takes": takes}]})["rows"]
+        self.assertEqual({r["take"]: (r["on"], r["keep"]) for r in rows},
+                         {"good": (True, False), "in the recording": (True, False), "made here": (False, True), "short": (False, True), "never": (False, True)})
+
+    def test_clearing_deletes_only_the_ticked_recording(self):
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        (d / "set.mp3").write_bytes(b"x" * 1_000_001)
+        takes = []
+        for n in (1, 2, 3):
+            w = d / "STEREO" / "FOLDER01" / f"ZOOM000{n}.WAV"
+            w.parent.mkdir(parents=True, exist_ok=True)
+            w.write_bytes(b"raw%d" % n)
+            takes.append({"id": str(n), "name": w.stem, "wav": str(w), "mode": "stereo", "secs": 3600, "bytes": 4})
+        for t in takes:
+            t["brought"] = {"name": "set " + t["id"], "mp3": str(d / "set.mp3"), "check": {"ok": True}}
+        S.E.save_json(S.SETS_IN, {S._take_key(t): t["brought"] for t in takes})
+        rec = [{"root": str(d), "takes": takes}]
+        with unittest.mock.patch.object(S, "gear_state", lambda: {"recorders": rec}), unittest.mock.patch.object(S, "go_plan", lambda g=None: {"new": []}), \
+                unittest.mock.patch.object(S.DV, "scan", lambda: ([], rec)), unittest.mock.patch.object(S, "raw_dir", lambda: d / "raw"):
+            self.assertTrue(S.card_clear({"clear": ["1", "2"], "keep": ["2"]}).get("ok"))
+            for _ in range(100):
+                if not S.CARD["busy"]:
+                    break
+                time.sleep(0.05)
+        self.assertEqual(S.CARD["result"]["problems"], [])
+        self.assertEqual([Path(t["wav"]).exists() for t in takes], [False, False, True])
+        self.assertEqual([p.read_bytes() for p in (d / "raw").iterdir()], [b"raw2"])
 
 
 if __name__ == "__main__":
