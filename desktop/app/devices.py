@@ -340,15 +340,6 @@ def bpm_range(tracks):
     return f"{lo} BPM" if lo == hi else f"{lo}-{hi}"
 
 
-def m3u8(tracks):
-    lines = ["#EXTM3U"]
-    for t in tracks:
-        who = " - ".join(x for x in (t.get("artist"), t.get("title")) if x)
-        lines.append(f"#EXTINF:{int(t.get('length') or -1)},{who}")
-        lines.append(t.get("file") or who)
-    return "\r\n".join(lines) + "\r\n"
-
-
 def csv_text(tracks):
     import csv
     import io
@@ -371,7 +362,7 @@ STYLES = ["techno", "breaks", "dub", "bass", "jungle", "d&b", "drum & bass", "ga
 
 
 def style_words(tracks, most=3):
-    """What the set was, from the tracks' genre tags, in KP's naming style ("techno, breaks, dub")."""
+    """What the set was, from the tracks' genre tags, in the owner's naming style ("techno, breaks, dub")."""
     from collections import Counter
     c = Counter()
     for t in tracks:

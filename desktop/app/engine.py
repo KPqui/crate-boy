@@ -1,5 +1,5 @@
 """
-Crate Boy engine: KP's tag legend, tag parsing/formatting, the offline draft translator,
+Crate Boy engine: the owner's tag legend, tag parsing/formatting, the offline draft translator,
 library matching, library health check and Rekordbox XML export.
 Everything here is local. No network.
 """
@@ -135,7 +135,7 @@ def _build_syn_re():
 
 
 def load_private(path):
-    """Load KP's legend, word list, translation rules and vocabulary from his private data file."""
+    """Load the owner's legend, word list, translation rules and vocabulary from the private data file."""
     import json as _json
     try:
         d = _json.loads(Path(path).read_text(encoding="utf-8"))
@@ -151,7 +151,7 @@ def load_private(path):
     _build_syn_re()
     PRIVATE.update(loaded=True, source=str(path))
     return True
-INTENS = {"extremely", "insanely", "massively"}   # KP: 'very' is NOT '!' (he says it too often); 'extremely' / 'exclamation mark' is
+INTENS = {"extremely", "insanely", "massively"}   # the owner: 'very' is NOT '!' (said too often); 'extremely' / 'exclamation mark' is
 NEGS = {"not", "no", "isn't", "isnt", "without", "never", "zero", "non"}
 RISING = re.compile(r"\b(rising|rises|builds?|building|goes up|going up|climbing|climbs|increasing|ramps? up)\b", re.I)
 FALLING = re.compile(r"\b(falling|falls|goes down|going down|dropping|decreasing|winds? down|cools? down|cooling)\b", re.I)
@@ -458,7 +458,7 @@ class Library:
         return self._idx
 
     def find_in_speech(self, text, title="", artist="", n=5):
-        """Which library track did KP name? Fuzzy and sound-alike on both title and artist,
+        """Which library track did the owner name? Fuzzy and sound-alike on both title and artist,
         anywhere in the first part of the note, so misheard names ("Norbuck" = Norbak, "Agatha" = Agartha,
         "Paps" = Papps) still land. Unrated tracks get a small edge: those are the ones being rated."""
         idx = self._index()
@@ -534,7 +534,7 @@ class Library:
 
     @staticmethod
     def sure_speech(cands):
-        """Clear winner from find_in_speech, or None (then KP picks in SORT)."""
+        """Clear winner from find_in_speech, or None (then the owner picks in SORT)."""
         if not cands:
             return None
         top = cands[0]
@@ -573,7 +573,7 @@ class Library:
                 st["empty"] += 1
                 continue
             if not is_tag_like(c):
-                if is_own_note(c):              # "delete", "deletable", "delete?": KP's own notes, never cleared
+                if is_own_note(c):              # "delete", "deletable", "delete?": the owner's own notes, never cleared
                     st["notes"] = st.get("notes", 0) + 1
                     issues.append({"kind": "note", **self.info(t), "fixed": c})
                     continue
@@ -634,7 +634,7 @@ def find_exact(lib, artist, title):
 
 def build_wants(lib, csv_path, ticks):
     """TIDAL playlist export (one row per track, with album fields) -> albums to dig for.
-    status: have (in the collection) / part (some of it) / got (ticked by KP: bought, not imported yet) / dig."""
+    status: have (in the collection) / part (some of it) / got (ticked by the owner: bought, not imported yet) / dig."""
     rows = list(csv.DictReader(open(csv_path, encoding="utf-8-sig")))
     albums = {}
     for r in rows:
@@ -700,7 +700,7 @@ def find_library(in_dir):
 
 def build_import_xml(lib, updates, out_path, playlist_name, extra_playlists=None):
     """updates: list of {trackid, rating|None, comment|None, genre|None}
-    extra_playlists: {name: [trackid, ...]} - e.g. tracks whose beat grid KP wants to fix in Rekordbox"""
+    extra_playlists: {name: [trackid, ...]} - e.g. tracks whose beat grid the owner wants to fix in Rekordbox"""
     root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
     ET.SubElement(root, "PRODUCT", Name="rekordbox", Version="6.0.0", Company="AlphaTheta")
     coll = ET.SubElement(root, "COLLECTION", Entries="0")

@@ -40,7 +40,7 @@ should stay as small as they are.
 | First use | Guided connection and folders | partly: spread over tabs; enough for one user, better with SETTINGS |
 | Speed | Large collections stay quick | not measured with a full collection |
 | Access | Zoom, labels, not colour alone | partly: the phone page blocks zoom, some buttons have no label |
-| Privacy | Works offline, no trackers | there on the phone; the PC window still loads fonts from Google |
+| Privacy | Works offline, no trackers | there; the PC window has its own fonts too |
 | Accounts, sharing, streaming, statistics | common | not needed |
 
 ## 5. Suggested basics
@@ -52,7 +52,7 @@ should stay as small as they are.
 | Daily copy of Crate Boy's data, last 14 kept | Lexicon backs up before the first sync each day [7] | small | **now** |
 | "Fix last" on the phone: opens the last rating again | Undo is basic | small | **now** |
 | Allow zoom, label the buttons | Basic access | small | later |
-| PC fonts from the app itself | No outside service needed | small | later |
+| PC fonts from the app itself | No outside service needed | small | done |
 | Remember the opened folder on the phone | Players keep their queue | medium | later, only if reopening annoys |
 | Automatic Rekordbox backup before import | See choice A | medium | with choice A |
 

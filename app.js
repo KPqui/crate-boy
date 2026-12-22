@@ -1,4 +1,4 @@
-/* Crate Boy Pocket - phone recorder for KP's library notes and DJ sets.
+/* Crate Boy Pocket - phone recorder for the owner's library notes and DJ sets.
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
@@ -254,7 +254,7 @@ function couchBtn(){ const u = load("cb-couch") || "", b = $("#couch-go"); if (!
   b.style.display = /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+:\d+\/\?k=[0-9a-f]+$/.test(u) ? "block" : "none"; b.href = u; }
 couchBtn();
 /* ------------------------------------------------------------ set player: listen back to a set and rate along
-   The audio file is opened from the phone itself (never uploaded). Tracklists of KP's own sets come from the
+   The audio file is opened from the phone itself (never uploaded). Tracklists of the owner's own sets come from the
    private repo (tracklists.json, written by Crate Boy on the PC from the Track-ID tool). */
 const PL = { sets: load("cb-tracklists") || [], set: null, cur: -1, url: null, file: "" };
 async function plLoadSets(){
@@ -302,7 +302,7 @@ function plTick(force){
   const t = T[i];
   $("#pl-now").style.display = t ? "block" : "none";
   if (t) $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length}</small>${esc(t.artist)} – ${esc(t.title)}`;
-  // fill the rating form with the playing track, unless KP is in the middle of rating another one
+  // fill the rating form with the playing track, unless the owner is in the middle of rating another one
   const busy = tpBusy();
   if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); }
   const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });

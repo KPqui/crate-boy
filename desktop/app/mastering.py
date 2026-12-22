@@ -1,5 +1,5 @@
 """
-Set mastering, the same chain KP uses on the set channel in Ableton, plus tidy start/end.
+Set mastering, the same chain the owner uses on the set channel in Ableton, plus tidy start/end.
 The recording on the card is only read; the result is a new file.
 
 Chain (Ableton -> here, ffmpeg filters through PyAV):
@@ -12,7 +12,7 @@ Chain (Ableton -> here, ffmpeg filters through PyAV):
 Added: a gain stage at the start so every recording hits the glue at the same level, whatever the
 H6 input gain was that night. OTT at 6 % is left out (too small to matter and no faithful match).
 
-Start/end: cut the quiet bit before the music starts and after it ends, with soft fades (KP likes soft
+Start/end: cut the quiet bit before the music starts and after it ends, with soft fades (the owner likes soft
 starts and landings). Start and end can also be set by hand in FUSE.
 """
 import math
@@ -101,7 +101,7 @@ def analyze(path, progress=None):
         start = snd[0] * BLOCK if len(snd) else 0.0
     cut_in = max(0.0, start - 1.0)
     lvl_at = lambda t: float(mdb[min(len(mdb) - 1, int(t / BLOCK))])
-    # KP likes soft starts and landings: gentle fades by default, longer when the cut lands in full sound
+    # the owner likes soft starts and landings: gentle fades by default, longer when the cut lands in full sound
     fade_in = 4.0 if lvl_at(cut_in) > loud - 25 else 1.5
     abrupt = lvl_at(secs - 1.5) > loud - 15          # recording stopped while the music was still on
     cut_out = secs if abrupt else min(secs, end + 0.5)

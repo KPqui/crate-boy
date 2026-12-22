@@ -1,10 +1,10 @@
 """
-Crate Boy INTAKE: new albums (FLAC / WAV / AIFF / MP3) from a drop folder into KP's two mirrored trees.
+Crate Boy INTAKE: new albums (FLAC / WAV / AIFF / MP3) from a drop folder into the owner's two mirrored trees.
 
     drop folder/<album folder>/...   ->  FLAC root/<genre folder>/<album folder>/   (lossless master, genre tagged)
                                       ->  MP3 root/<genre folder>/<album folder>/    (320 kbps CBR, same tags + cover)
 
-Safety rules (KP: "no errors, nothing mangled, nothing lost"):
+Safety rules ("no errors, nothing mangled, nothing lost"):
 - The original album in the drop folder is never changed. Everything happens on copies.
 - Every copied file is checked (same size + same SHA-1). Every MP3 is decoded completely and its length
   compared with the source; tags are read back.
@@ -182,13 +182,13 @@ def find_doubles(keys, idx, me=""):
     return {"n": n, "of": len(keys), "where": where, "strong": n >= 0.6 * len(keys)}
 
 
-# ---------------------------------------------------------------- what KP's genres look like (learned from his own library)
+# ---------------------------------------------------------------- what the owner's genres look like (learned from the library)
 def learn(lib, mp3_root):
     """From the Rekordbox collection: genre word -> genre folder it usually lives in, artist -> genres and folder.
     Uses only the collection export already on this PC."""
     word_folder = collections.defaultdict(collections.Counter)
     any_folder = collections.defaultdict(collections.Counter)      # every genre word -> folders it shows up in
-    folder_love = collections.Counter()                            # 4-5 star tracks per folder = how close to KP
+    folder_love = collections.Counter()                            # 4-5 star tracks per folder = how close to the owner
     folder_n = collections.Counter()
     artist = collections.defaultdict(lambda: {"genre": collections.Counter(), "folder": collections.Counter()})
     words = collections.Counter()
@@ -249,8 +249,8 @@ def _groups(words, any_folder, love, n, main_folder=None):
 
 
 def suggest(album, learned, folders):
-    """A starting point only. KP confirms or changes it before anything is filed.
-    His own history is used only when that artist clearly lives in one genre folder."""
+    """A starting point only. The owner confirms or changes it before anything is filed.
+    Own history is used only when that artist clearly lives in one genre folder."""
     genre, folder, why = "", "", ""
     if _norm(album["artist"]) in ("va", "v a", "various", "various artists", "compilation"):
         return {"genre": "", "folder": "", "why": "compilation: no guess, look it up or listen"}
@@ -288,7 +288,7 @@ def folder_for(genre, learned, folders):
     """Main genre -> genre folder.
     1. A family word that several folders share ("Techno ..."): the folder whose own name matches the descriptors
        (acid/bouncy/driving -> the bouncy one, hypnotic/deep -> the deep one, industrial/hard -> the hard one).
-    2. Otherwise where KP's tracks with this main genre live, then a plain name match."""
+    2. Otherwise where the owner's tracks with this main genre live, then a plain name match."""
     first = (genre or "").split(",")[0].strip()
     toks = _tokens(first)
     if toks:
@@ -305,7 +305,7 @@ def folder_for(genre, learned, folders):
             if score[best] > 0:
                 return best
             plain = learned["word_folder"].get(toks[0].capitalize(), "") or learned["word_folder"].get(toks[0], "")
-            if plain in fam:                    # no descriptor fits: where plain "Techno" lives (KP: bouncy techno)
+            if plain in fam:                    # no descriptor fits: where plain "Techno" lives (bouncy techno)
                 return plain
     f = learned["word_folder"].get(first, "")
     if f in folders:
@@ -336,8 +336,8 @@ def genre_folders(*roots):
 
 
 
-# ---------------------------------------------------------------- tidy names + tags (KP's own style)
-# His sorted collection: "NN - Title - Artist - Album.mp3". KP's rule: core tags (artist, album, title...) are only
+# ---------------------------------------------------------------- tidy names + tags (the owner's own style)
+# The sorted collection: "NN - Title - Artist - Album.mp3". The owner's rule: core tags (artist, album, title...) are only
 # tidied, never replaced; only obvious junk goes (links, mail addresses, rip/shop/encoder stamps in comments).
 JUNK_TXT = re.compile(r"(?i)(https?://\S+|www\.\S+|\S+@\S+\.\w+)")
 JUNK_COMMENT = re.compile(r"(?i)(https?://|www\.|\S+@\S+\.\w|\.(com|net|org|ru|to|cc|me)\b|download|ripped|\brip\b|"
@@ -359,7 +359,7 @@ def clean(s):
 
 
 def comment_junk(c):
-    """Comments are KP's (his legend, "delete" notes...) unless they are obviously shop/rip/encoder junk."""
+    """Comments are the owner's (the legend, "delete" notes...) unless they are obviously shop/rip/encoder junk."""
     c = str(c or "").strip()
     return not c or (bool(JUNK_COMMENT.search(c)) and not re.search(r"(?i)delet", c))
 
@@ -449,8 +449,7 @@ def tidy_album(src, audio):
 
 
 def write_tags(p, tags, genre):
-    """Tidy tags into a FLAC or MP3 copy, comments removed (his legend goes there later). Returns what reads back."""
-    import mutagen
+    """Tidy tags into a FLAC or MP3 copy, comments removed (the legend goes there later). Returns what reads back."""
     ext = p.suffix.lower()
     if ext == ".mp3":
         from mutagen.easyid3 import EasyID3
@@ -461,7 +460,7 @@ def write_tags(p, tags, genre):
             i = ID3()
         for fr in ("COMM", "TXXX:comment", "WXXX", "TENC", "TSSE"):
             i.delall(fr)
-        if tags.get("comment"):                     # his own comment stays; junk ones are gone
+        if tags.get("comment"):                     # an own comment stays; junk ones are gone
             from mutagen.id3 import COMM
             i.add(COMM(encoding=3, lang="eng", desc="", text=[tags["comment"]]))
         i.save(str(p), v2_version=3)
@@ -589,7 +588,7 @@ def tag_mp3(dst, src_tags, genre, cover):
     i = ID3(str(dst))
     i.delall("TSSE")                        # encoder stamp, not needed
     cm = src_tags.get("comment")
-    if cm and not comment_junk(cm):         # his own comment comes along; junk ones stay behind
+    if cm and not comment_junk(cm):         # an own comment comes along; junk ones stay behind
         from mutagen.id3 import COMM
         i.delall("COMM")
         i.add(COMM(encoding=3, lang="eng", desc="", text=[cm.strip()]))
@@ -625,7 +624,7 @@ def plan(album_path, folder, flac_root, mp3_root, tidy=True):
 
 def run_album(album_path, genre, folder, flac_root, mp3_root, drop, log_path, progress=lambda *a: None, tidy=True):
     """Do one album. Returns {"ok": bool, "error": str, "files": n, ...}. Never touches the original until all passed.
-    tidy: copies get KP's naming (NN - Title - Artist - Album) and clean tags; the original keeps its own."""
+    tidy: copies get the owner's naming (NN - Title - Artist - Album) and clean tags; the original keeps its own."""
     pl = {"src": str(Path(album_path)), "flac_dst": str(Path(flac_root) / folder / safe_name(Path(album_path).name)),
           "mp3_dst": str(Path(mp3_root) / folder / safe_name(Path(album_path).name))}
     src, fdst, mdst = Path(pl["src"]), Path(pl["flac_dst"]), Path(pl["mp3_dst"])
@@ -748,11 +747,6 @@ def _get(url, timeout=12):
         return r.read().decode("utf-8", "replace")
 
 
-def _strip(h):
-    import html
-    return html.unescape(re.sub(r"<[^>]+>", " ", h or "")).strip()
-
-
 _LAST = {"t": 0.0}
 
 
@@ -769,7 +763,7 @@ def _is_va(artist):
 
 
 def discogs_tags(artist, album, token):
-    """Discogs styles + genres (e.g. Dubstep, Bass Music, Electronic). Needs KP's free personal token."""
+    """Discogs styles + genres (e.g. Dubstep, Bass Music, Electronic). Needs the owner's free personal token."""
     import urllib.parse as up
     if not token:
         return [], ""
@@ -882,7 +876,7 @@ def musicbrainz_tags(artist, album):
 
 
 def web_genres(artist, album, his_words, discogs_token=""):
-    """Web tags + the ones that are already one of KP's own genre words (his spelling).
+    """Web tags + the ones that are already one of the owner's own genre words (same spelling).
     Bandcamp blocks scripts (JavaScript check page), so: Discogs styles (with token), then MusicBrainz."""
     tags, url, src, err = [], "", "", ""
     for name, fn in (("Discogs", lambda a, b: discogs_tags(a, b, discogs_token)), ("MusicBrainz", musicbrainz_tags)):

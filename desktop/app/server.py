@@ -54,48 +54,6 @@ PHONE.mkdir(parents=True, exist_ok=True)
 LEGEND_FILE = DATA / "legend.json"
 
 
-def migrate_old_installs():
-    """First start of a v2 install: take over sessions, notes, clips and IN files from old CrateBoy_v1.x folders."""
-    flag = DATA / "migrated.txt"
-    if flag.exists():
-        return
-    found = []
-    for root in {BASE.parent, BASE.parent.parent}:
-        for pat in ("CrateBoy", "*/CrateBoy", "*/*/CrateBoy"):
-            try:
-                for d in root.glob(pat):
-                    if d.resolve() != BASE.resolve() and (d / "OUT" / ".crateboy").is_dir():
-                        found.append(d)
-            except OSError:
-                pass
-    found = sorted(set(found), key=lambda d: (d / "OUT" / ".crateboy").stat().st_mtime)
-    import shutil as _sh
-    for old in found:                                   # oldest first, newer ones win for single files
-        od = old / "OUT" / ".crateboy"
-        for f in (od / "sessions").glob("*.json"):
-            if not (SESS / f.name).exists():
-                _sh.copy2(f, SESS / f.name)
-        for name in ("inbox.json", "history.csv", "pending.json", "settings.json"):
-            if (od / name).exists():
-                _sh.copy2(od / name, DATA / name)
-        for sub in ("desk",):
-            if (old / "OUT" / sub).is_dir():
-                (OUT / sub).mkdir(exist_ok=True)
-                for f in (old / "OUT" / sub).iterdir():
-                    if not (OUT / sub / f.name).exists():
-                        _sh.copy2(f, OUT / sub / f.name)
-        for f in list((old / "OUT").glob("*.txt")) + list((old / "OUT").glob("*.csv")) + list((old / "OUT").glob("*.xml")):
-            if not (OUT / f.name).exists():
-                _sh.copy2(f, OUT / f.name)
-        for f in (old / "IN").glob("*"):
-            if f.is_file() and not f.name.startswith(".") and not (IN / f.name).exists():
-                _sh.copy2(f, IN / f.name)
-    flag.write_text("from: " + ", ".join(str(d) for d in found) if found else "nothing to take over", encoding="utf-8")
-    if found:
-        print("migrated from", [str(d) for d in found], flush=True)
-
-
-migrate_old_installs()
 E.load_private(LEGEND_FILE)
 
 PORT = 8818
@@ -409,8 +367,8 @@ def cards_from_notes(notes):
 
 
 def auto_keep(c):
-    """KP doesn't want to check every card: a card whose track was found for sure and that has stars
-    is kept right away. SORT then only stops at the cards that really need him."""
+    """The owner doesn't want to check every card: a card whose track was found for sure and that has stars
+    is kept right away. SORT then only stops at the cards that really need a look."""
     if c.get("status") != "new" or c.get("exported"):
         return
     if c.get("match") is None and (c.get("title") or c.get("artist")):
@@ -792,7 +750,7 @@ def send_wishes(link):
 
 
 def my_set_tracklists():
-    """KP's own sets (Track-ID 'my sets'): [{name, tracks: [{t, artist, title}]}], newest first. For the phone player."""
+    """The owner's own sets (Track-ID 'my sets'): [{name, tracks: [{t, artist, title}]}], newest first. For the phone player."""
     out = trackid_out()
     if not out or not (out / "my sets").is_dir():
         return []
@@ -881,7 +839,7 @@ POCKET = {"t": 0}
 
 
 def genre_items(g):
-    """KP's genre field -> [[Genre, [descriptor, ...]], ...]. Genres are Capitalised and split by ",";
+    """The owner's genre field -> [[Genre, [descriptor, ...]], ...]. Genres are Capitalised and split by ",";
     descriptors are lower case and hang on the genre before them with "/" (e.g. "Techno/hypnotic/deep, Dub")."""
     out = []
     for part in (g or "").split(","):
@@ -1471,7 +1429,7 @@ def export(fixes):
         hist, descs = [h for h, k in zip(hist, new) if k], [x for x, k in zip(descs, new) if k]
         with open(DATA / "history.csv", "a", encoding="utf-8", newline="") as f:
             csv.writer(f).writerows(hist)
-    if descs:                       # KP's own words per track, kept for later use
+    if descs:                       # the owner's own words per track, kept for later use
         p = OUT / "descriptions.csv"
         new_file = not p.exists()
         with open(p, "a", encoding="utf-8-sig", newline="") as f:
@@ -1693,7 +1651,7 @@ def wants_csv():
 
 
 def artist_love(lib):
-    """normalized artist -> (number of 4-5 star tracks in KP's collection, artist as written). Local only."""
+    """normalized artist -> (number of 4-5 star tracks in the owner's collection, artist as written). Local only."""
     out = {}
     if lib is None:
         return out
@@ -2015,7 +1973,7 @@ def intake_log():
     return [json.loads(x) for x in INTAKE_LOG.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
-INTAKE_RB = DATA / "intake_in_rekordbox.json"  # {log time: date} filed albums KP ticked off as imported into Rekordbox
+INTAKE_RB = DATA / "intake_in_rekordbox.json"  # {log time: date} filed albums the owner ticked off as imported into Rekordbox
 
 
 _CF = {}
@@ -2215,7 +2173,7 @@ def pocket_match(a, idx):
 
 
 def dj_table():
-    """KP's recording -> DJs list. Private: kept only on this PC (dropped into IN or OUT/.crateboy), never in the repo."""
+    """The owner's recording -> DJs list. Private: kept only on this PC (dropped into IN or OUT/.crateboy), never in the repo."""
     for p in (DATA / "djs.json", IN / "djs.json"):
         if p.is_file():
             return E.load_json(p, {})
@@ -2309,7 +2267,7 @@ H6_CLOCK = DATA / "h6_clock.json"      # last known clock offset (days), kept fo
 
 
 def gear_pins():
-    """Pairings KP confirmed himself: {"ZOOM0013|835172352": {"hists": [["H:\\", 63], ["E:\\", 8]],
+    """Pairings confirmed by hand: {"ZOOM0013|835172352": {"hists": [["H:\\", 63], ["E:\\", 8]],
     "day": "19.12.2026", "b2b": ""}}. hists [] = this recording has no stick list. They beat every guess."""
     return E.load_json(GEAR_PINS, {})
 
@@ -2529,7 +2487,7 @@ def gear_name(take, tracks, word=""):
 
 
 def _master_set(src, dst, master=True, trim=True, cut_in=None, cut_out=None):
-    """Raw recording -> MP3 320 with KP's Ableton set chain and a tidy start/end (see mastering.py)."""
+    """Raw recording -> MP3 320 with the owner's Ableton set chain and a tidy start/end (see mastering.py)."""
     tmp = dst.with_name(dst.name + ".part")
     GEAR.update(step="LISTENING", done=0, total=100)
     plan = PREVIEW.get(str(src)) or MS.analyze(src, lambda f: GEAR.update(done=int(f * 15)))
@@ -2956,7 +2914,7 @@ def go_plan(g=None):
     g = g or gear_state()
     st = settings()
     skip = set(st.get("go_skip", []))
-    me = st.get("dj_name") or "Kizpe"
+    me = (st.get("dj_name") or "").strip()
     takes = [t for r in g["recorders"] for t in r["takes"]]
     hk = lambda t: (t.get("day", ""), tuple((x["root"], int(x["id"])) for x in (t.get("suggest") or [])))
     groups = collections.OrderedDict()
@@ -2995,7 +2953,7 @@ def go_plan(g=None):
         name = _go_name(dict(t0, secs=secs), tracks)
         b2b = ((t0.get("pin") or {}).get("b2b") or "").strip()
         if b2b:
-            name = name.replace(" - ", f" - {me} b2b {b2b} - ", 1)
+            name = name.replace(" - ", f" - {me} b2b {b2b} - ".replace("  ", " "), 1)
         sure = bool(sg) and all(x.get("sure") for x in sg)
         items.append({"take": t0["id"], "more": [t["id"] for t in ts[1:]], "key": _take_key(t0), "rec": " + ".join(t["name"] for t in ts),
                       "length": DV.nice_len(secs), "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
@@ -3761,7 +3719,7 @@ def _stars_of(idx, artist, title):
 
 
 def play_sets():
-    """KP's own sets that have an MP3 in Track-ID's my sets: name, audio, map, tracklist with ratings."""
+    """The owner's own sets that have an MP3 in Track-ID's my sets: name, audio, map, tracklist with ratings."""
     src = myset_dir()
     out_dir = trackid_out()
     res = []
@@ -4060,6 +4018,8 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/icon.png", "/favicon.ico"):
                 f = APP / ("icon.png" if u.path == "/icon.png" else "crateboy.ico")
                 return self.send(f.read_bytes(), ctype="image/png" if f.suffix == ".png" else "image/x-icon")
+            if u.path in ("/fonts/press-start-2p.woff2", "/fonts/vt323.woff2"):
+                return self.send((APP / u.path[1:]).read_bytes(), ctype="font/woff2")
             if u.path in ("/", "/index.html"):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/api/intake":

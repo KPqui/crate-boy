@@ -1,6 +1,6 @@
 """
-What KP found with the Track-ID tool (SO808\\OUT): every identified track, which recording it came from,
-what kind of recording that is (pocket = heard in a club himself, web = someone's set online, mine = his own set)
+What the owner found with the Track-ID tool (SO808\\OUT): every identified track, which recording it came from,
+what kind of recording that is (pocket = heard in a club, web = someone's set online, mine = an own set)
 and which DJs played that night. Read-only; the Track-ID tool's files are never changed.
 """
 import csv
@@ -9,7 +9,7 @@ from pathlib import Path
 
 KINDS = {"pocket": "pocket", "web sets": "web", "my sets": "mine"}
 
-# Recording -> DJs lives only on KP's PC (OUT/.crateboy/djs.json, never in this public repo):
+# Recording -> DJs lives only on the owner's PC (OUT/.crateboy/djs.json, never in this public repo):
 # {"<recording folder name, lower case, without _trackid>": ["DJ", "DJ"]}. Unknown recordings: guessed from the name.
 DJS = {}
 VENUES = r"\b(bar|club|live|set|dj set|night|first|then|ra|essential mix|in session|podcast|mix)\b"
@@ -35,7 +35,7 @@ def _dkey(n):
 
 
 def canonical(names, known):
-    """Map spelling variants and 'Name + venue' guesses onto the names KP's list already uses."""
+    """Map spelling variants and 'Name + venue' guesses onto the names the owner's list already uses."""
     by_key = {_dkey(k): k for k in known}
     out = []
     for n in names:
@@ -81,7 +81,7 @@ _CACHE = {"sig": None, "idx": {}, "names": {}}
 
 def load(out_dir, table=None):
     """{track key: [{"rec", "kind", "djs", "date"}]} from every tracklist.csv under SO808\\OUT.
-    table: KP's own recording -> DJs list (local file)."""
+    table: the owner's own recording -> DJs list (local file)."""
     out_dir = Path(out_dir)
     files = []
     for sub, kind in KINDS.items():

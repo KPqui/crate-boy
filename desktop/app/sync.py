@@ -1,7 +1,7 @@
 """
-Crate Boy phone link: talks to KP's PRIVATE data repo on GitHub.
+Crate Boy phone link: talks to the owner's PRIVATE data repo on GitHub.
 
-- legend.json on the main branch: KP's legend, word list and rules (kept out of the public code).
+- legend.json on the main branch: the owner's legend, word list and rules (kept out of the public code).
 - branch "inbox": the phone uploads voice notes and DJ-set parts there. The PC downloads them,
   then rewrites the branch WITHOUT those files (fresh orphan commit), so the audio doesn't pile up
   in the history. GitHub may keep unreachable data for a while before cleaning it up.
