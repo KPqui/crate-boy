@@ -62,8 +62,9 @@ A small gear opens SETTINGS (phone key, folders, mic, model, language, wishes).
 
 ## What still needs a hand
 
-- Rekordbox: export the collection, import the file, sync the stick. It offers no safe way for another program
-  to do this, and writing into its database could damage it.
+- Rekordbox: export the collection, import the file, sync the stick. A direct way into its database exists and could
+  remove most of these steps, but it is unofficial. It gets tested on a copy first: see choice A in
+  [decisions.md](decisions.md).
 - Clearing the card, filing albums, emptying comments: always a yes first.
 
 ## Data
@@ -80,6 +81,8 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 
 ## Order
 
+0. Safety basics from the [field check](decisions.md): newest rating wins, daily backup, damaged files are never treated
+   as empty, "fix last" on the phone.
 1. Tapped ratings go straight to "ready", notes become cards by themselves. Biggest gain, small change.
 2. HOME with the to-do list and the Rekordbox steps; SAVE disappears.
 3. RATE from DESK + SORT + CHECK.
@@ -91,4 +94,4 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 
 1. Is the table right, above all the "remove" lines?
 2. May an exact match (title and artist) skip the check completely?
-3. Start with step 1 only, and look at it before the rest?
+3. Start with step 0 only, and look at it before the rest?
