@@ -4,7 +4,7 @@ The owner's library rating tool, in two parts.
 
 - **Phone app ("Pocket")** – open https://kpqui.github.io/crate-boy/ on the phone and "Add to home screen".
   Hold-to-talk notes and whole-set recordings. Sends them to the private inbox; the PC picks them up.
-  LIST plays a music folder or single files from the phone and rates them, also without internet. The music is never uploaded.
+  TAP plays a music folder or single files from the phone and rates them, also without internet. The music is never uploaded.
   SENT shows what is waiting, what arrived on the PC and what went wrong.
 - **PC app** – put `desktop/CrateBoy.bat` in its own folder and double-click it. It downloads the newest
   version on every start, sets itself up the first time, and takes over data from older CrateBoy_v1.x folders.

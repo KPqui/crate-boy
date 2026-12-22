@@ -48,7 +48,9 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.goto(`http://localhost:${WEB}/`); await page.evaluate(() => navigator.serviceWorker.ready); await sleep(800); await page.reload(); await sleep(800);
 
   // open many files, titles come out of the files
-  await tab("tap"); await shot("0-tap"); await tab("list"); await shot("1-list"); await page.setInputFiles("#fp-file", files);
+  await tab("tap"); await shot("0-tap"); assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight <= m.clientHeight; }), "rating fits one screen");
+  await page.click("#fp-more"); assert.ok(await page.isVisible("#pl summary") && await page.isVisible("#fp-hint")); await shot("0b-more"); await page.click("#fp-more");
+  await tab("list"); assert.ok(await page.isVisible("#set-start") && await page.isVisible("#ls-pick") && await page.isVisible("#sets")); await shot("1-list"); await tab("tap"); await page.setInputFiles("#fp-file", files);
   await until("first track plays", async () => (await val("#tp-title")) === "Third Tune" && await page.evaluate(() => !document.querySelector("#fp-audio").paused));
   assert.equal(await val("#tp-artist"), "File Name Guy");
   await until("all titles read", () => page.evaluate(() => FP.tracks[3].title === "Old Tag"));
@@ -75,7 +77,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.click("#fp-prev"); await until("back", async () => (await val("#tp-title")) === "Third Tune"); await page.click("#fp-next");
 
   // offline (also after a restart of the page): rate, next track, nothing lost
-  await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("list"); await page.setInputFiles("#fp-file", files);
+  await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);
   await until("goes on where it was", async () => (await val("#tp-title")) === "Überfluß 東京");
   await page.click("#tp-stars button:nth-child(4)"); await page.click("#tp-send");
   await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>"); assert.match(await txt("#fp-now"), /^3 LEFT TO RATE · 1 DONE/);
@@ -86,7 +88,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   const now = "Old Tag"; await until("next one plays", async () => (await val("#tp-title")) === now); await page.click("#tp-fix"); await until("last rating is back", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
   assert.equal(await page.evaluate(() => TP.rating), 5); await page.click("#tp-stars button:nth-child(3)"); await shot("2b-fix"); await page.click("#tp-send");
   await until("back to the playing track", async () => (await val("#tp-title")) === now); assert.equal(await page.evaluate(() => TP.rating || TP.fix), "");
-  await page.reload(); await sleep(500); await tab("list"); await page.setInputFiles("#fp-file", files);      // opened again after a refresh: what is rated stays rated
+  await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);      // opened again after a refresh: what is rated stays rated
   await until("still counted", async () => /^2 LEFT TO RATE · 2 DONE/.test(await txt("#fp-now")));
   await tab("queue"); await until("two wait", async () => /3 on this phone, not sent yet: no internet/.test(await txt("#q-sum"))); await shot("3-waiting-offline");
 
@@ -102,15 +104,15 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   // a folder that is remembered: after a restart one tap goes on, a file that was taken out meanwhile is passed over
   await page.addInitScript(() => { window.showDirectoryPicker = async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate", { create: true });
     for (const n of ["a - gone.mp3", "Folder Guy - Folder Tune.mp3", "Next Guy - Next Tune.mp3"]){ const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(await (await fetch("/tests-sound")).blob()); await w.close(); } return d; }; });
-  await page.reload(); await sleep(500); await tab("list"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-dir");
-  await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("list"); await shot("5b-folder"); assert.match(await txt("#fp-again"), /UPDATE \+ PLAY “2 rate”/);
+  await page.reload(); await sleep(500); await tab("tap"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-dir");
+  await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("tap"); await shot("5b-folder"); assert.match(await txt("#fp-again"), /UPDATE \+ PLAY “2 rate”/);
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); await d.removeEntry("a - gone.mp3"); FileSystemHandle.prototype.requestPermission = async () => "granted"; });
   await page.click("#fp-again"); await until("goes on", async () => (await val("#tp-title")) === "Folder Tune");
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); FP.tracks[1].file = null; FP.tracks[1].ready = null; await d.removeEntry("Next Guy - Next Tune.mp3"); });
   await page.click("#fp-next"); await until("passes over a missing file", async () => /no longer there|End of the list/.test(await txt("#toast"))); await page.evaluate(() => lsStop());
 
   // shuffle: every track without a rating once before any repeats, never a rated one, back goes to what was heard before
-  await tab("list"); await page.setInputFiles("#fp-file", files); await until("open again", () => page.evaluate(() => fpOn() && FP.tracks.length === 4));
+  await tab("tap"); await page.setInputFiles("#fp-file", files); await until("open again", () => page.evaluate(() => fpOn() && FP.tracks.length === 4));
   const mix = await page.evaluate(async () => {
     FP.tracks = Array.from({ length: 30 }, (_, i) => ({ ...FP.tracks[0], key: "k" + i, title: "T" + i, name: i + ".mp3", ready: Promise.resolve() })); FP.done = ["k3", "k7"]; FP.past = []; FP.heard.clear();
     document.querySelector("#fp-mix").click(); await fpPlay(0); const seen = [0];
@@ -122,7 +124,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
 
   // a browser without folder access (Brave): the older folder picker, only the files right in the folder
   const SYNC = path.join(TMP, "phone folder"); fs.mkdirSync(path.join(SYNC, ".stversions"), { recursive: true }); fs.copyFileSync(files[0], path.join(SYNC, "one.mp3")); fs.copyFileSync(files[3], path.join(SYNC, "two.mp3")); fs.copyFileSync(files[3], path.join(SYNC, ".stversions/old.mp3"));
-  await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("list");
+  await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("tap");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await chooser.setFiles(SYNC);
   await until("folder of Brave plays", async () => (await page.evaluate(() => FP.tracks.length)) === 2 && /phone folder: 2 tracks/.test(await txt("#fp-hint"))); assert.match(await txt("#fp-dir"), /UPDATE \+ PLAY “phone folder”/); await page.evaluate(() => lsStop());
 
@@ -133,14 +135,14 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
 
   // the PC window
   const pc = await br.newPage({ viewport: { width: 1180, height: 920 }, deviceScaleFactor: 2 }); pc.on("pageerror", e => errors.push("PC: " + e.message));
-  await pc.goto(`http://127.0.0.1:${PC}/`); await until("the unsure one waits", async () => /1 cards waiting in Ratings/.test(await pc.textContent("#quests")));
+  await pc.goto(`http://127.0.0.1:${PC}/`); await until("the unsure one waits", async () => /1 card needs a look/.test(await pc.textContent("#quests")));
   // the rating that fits exactly one track went into the import file without a click
   await until("import file made", async () => /1 change in the file/.test(await pc.textContent("#sync"))); const RB = path.join(CB, "OUT/crateboy_import.xml");
   assert.match(fs.readFileSync(RB, "utf8"), /Name="Second &lt;b&gt;Tune&lt;\/b&gt;"[^>]*Rating="153"/);
-  assert.equal(await pc.$$eval("#tabs .tab", t => t.length), 9); await shot("7a-pc-sync", pc); await pc.click("#rdy summary");
-  // CHANGE: opens it in SORT, out of the file; four stars, keep, and the file is made again
-  await pc.click("#rdy-l button"); await until("in SORT", async () => pc.evaluate(() => view === "sort" && card().title === "Second <b>Tune</b>" && card().status === "new")); assert.ok(!fs.existsSync(RB));
-  await pc.keyboard.press("4"); await pc.keyboard.press("Enter"); await sleep(700); await pc.click('.tab[data-v="crate"]');
+  assert.equal(await pc.$$eval("#tabs .tab", t => t.length), 5); await shot("7a-pc-sync", pc); await pc.click("#rdy summary");
+  // CHANGE: opens it in RATE, out of the file; four stars, keep, and the file is made again
+  await pc.click("#rdy-l button"); await until("in RATE", async () => pc.evaluate(() => view === "rate" && card() && card().title === "Second <b>Tune</b>" && card().status === "new")); assert.ok(!fs.existsSync(RB));
+  await pc.keyboard.press("4"); await pc.keyboard.press("Enter"); await sleep(700); await pc.click('.tab[data-v="home"]');
   await until("changed file", async () => fs.existsSync(RB) && /Rating="204"/.test(fs.readFileSync(RB, "utf8")));
   // Rekordbox read directly: switched on with one click, a newer track is known at once, and the import is noticed without an export
   const rekordbox = (stars, comment) => execFileSync("python3", [path.join(__dirname, "fake_rekordbox.py"), path.join(TMP, "rb/master.db"), JSON.stringify([
@@ -157,14 +159,14 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await pc.selectOption("#pool-gb", { label: "500 tracks" }); await until("limit saved", async () => (await api("/api/pool")).max === 500 && await pc.inputValue("#pool-gb") === "0,500");
   await pc.locator("#pool").scrollIntoViewIfNeeded(); await shot("7d-pc-pool", pc);
   await pc.click('#sync button:text-is("OFF")'); await until("off again", async () => /your collection from/.test(await pc.textContent("#sync"))); fs.utimesSync(path.join(CB, "IN/collection.xml"), new Date(), new Date());
-  // a tidied comment from CHECK joins the next file
+  // a tidied comment joins the next file
   await pc.evaluate(() => api("/api/fixes", { add: [{ trackid: "0", comment: "A" }] })); await until("fix joined", async () => /Comments="A"/.test(fs.readFileSync(RB, "utf8")));
   await pc.click('summary:text-is("OR ONE FOLDER, ONCE")'); await pc.click("#torate button:nth-of-type(1)"); await until("folder", async () => /3 tracks ready/.test(await pc.textContent("#torate"))); await shot("7-pc-home", pc);
   assert.equal(fs.readdirSync(path.join(CB, "OUT", fs.readdirSync(path.join(CB, "OUT")).find(d => d.startsWith("to rate")))).length, 3);
-  await pc.click('.tab[data-v="dig"]'); await until("arrivals", async () => /Sample Artist/.test(await pc.textContent("#lk-list"))); await shot("8-pc-link", pc);
+  await pc.click('.tab[data-v="gear"]'); await until("arrivals", async () => /Sample Artist/.test(await pc.textContent("#lk-list"))); await shot("8-pc-link", pc);
   await pc.setViewportSize({ width: 700, height: 700 }); await shot("9-pc-narrow", pc);
-  // INTAKE warns about music that is already there, in the list and again before filing
-  await pc.setViewportSize({ width: 1180, height: 920 }); await pc.click('.tab[data-v="intake"]');
+  // NEW MUSIC warns about music that is already there, in the list and again before filing
+  await pc.setViewportSize({ width: 1180, height: 920 }); await pc.click('.tab[data-v="albums"]');
   await until("double found", async () => /1 may be doubles/.test(await pc.textContent("#i-dup")));
   const rows = await pc.$$eval("#i-list .ia", r => r.map(x => [/Second source/.test(x.innerHTML) || /Überfluß/.test(x.textContent) || !!x.querySelector(".dup"), (x.querySelector(".dup") || {}).textContent || ""]));
   assert.equal(rows.filter(r => /DOUBLE\? 1 of 1 track already in the library: Dub \/ Filed release/.test(r[1])).length, 1); assert.equal(rows.filter(r => !r[1]).length, 1);

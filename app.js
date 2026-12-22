@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.8";
+const APP_VERSION = "2.9";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -475,7 +475,7 @@ async function fpFolderBtn(){
     b.style.display = "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; return; }
   const d = (await chunksOf("folder:").catch(() => []))[0];
   $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = update(d.name);
-  b.style.display = "block"; b.textContent = d ? "OTHER FOLDER" : first; b.classList.toggle("dark", !d); b.classList.toggle("sm", !!d);
+  b.style.display = d ? "none" : "block"; b.textContent = first; $("#fp-other").style.display = d ? "block" : "none";
 }
 function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA._t = null; fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
@@ -501,7 +501,9 @@ $("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; 
 $("#fp-dirfile").addEventListener("change", e => {      // only the folder itself, not what a sync tool keeps below it
   const fs = [...e.target.files].filter(f => f.webkitRelativePath.split("/").length <= 2); e.target.value = "";
   const n = (fs[0] && fs[0].webkitRelativePath.split("/")[0]) || "Folder"; localStorage.setItem("cb-folder", n); fpFolderBtn(); fpOpen(fs, n); });
-$("#fp-dir").onclick = () => fpFolder(false); $("#fp-again").onclick = () => fpFolder(true); fpFolderBtn();
+$("#fp-dir").onclick = $("#fp-other").onclick = () => fpFolder(false);
+$("#fp-more").onclick = () => { const o = $("#fp-opts"); o.hidden = !o.hidden; $("#fp-more").setAttribute("aria-expanded", !o.hidden); };
+ $("#fp-again").onclick = () => fpFolder(true); fpFolderBtn();
 $("#fp-pos").addEventListener("input", e => { FP.drag = true; $("#fp-t").textContent = fpT(+e.target.value); });
 $("#fp-pos").addEventListener("change", e => { FP.drag = false; fpA.currentTime = +e.target.value; });
 $("#fp-pp").onclick = () => fpA.paused ? fpA.play().catch(() => {}) : fpA.pause();
