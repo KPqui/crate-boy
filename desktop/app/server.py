@@ -414,11 +414,50 @@ def tap_ready(c):
     return False
 
 
+def note_cards(day, items):
+    """The spoken notes of one day as cards, worked out again with every new, corrected or deleted note, so an add-on lands
+    on its track. A card you changed, or that is in Rekordbox, stays as it is."""
+    sid = day.replace("-", "") + "-notes"
+    s = E.load_json(SESS / f"{sid}.json", None) or {
+        "id": sid, "name": f"Notes {day[8:10]}.{day[5:7]}.", "created": day + "T00:00", "source": "desk", "cards": [], "notes": []}
+    if any(c.get("exported") for c in s["cards"]):
+        rb_unburn()                                     # not imported yet: comes back out, so the add-on goes along
+        s = E.load_json(SESS / f"{sid}.json", None) or s
+    s["notes"] = [[f"{day[8:10]}.{day[5:7]} {i['t']}", i["text"]] for i in sorted(items, key=lambda i: i["t"])
+                  if i.get("auto") and i["day"] == day and i["text"] != "(heard nothing)"]
+    mine = [c for c in s["cards"] if c.get("exported") or c.get("edited") or c.get("held") or c["status"] not in ("new", "keep")]
+    heard = {tuple(x) for c in mine for x in c.get("said") or []}
+    names = {E.norm(c.get("title") or "") for c in mine} - {""}
+    old = {json.dumps(c.get("said")): c for c in s["cards"] if c not in mine}
+    cards = []
+    for c in cards_from_notes(s["notes"]):
+        more = [x for x in c["said"] if tuple(x) not in heard]
+        if not more:
+            continue
+        if len(more) < len(c["said"]) or E.norm(c.get("title") or "") in names:
+            c.update(note="You said more about this track after you sorted it", status="new", auto=False)
+        cards.append(old.get(json.dumps(c["said"])) or c)
+    stay = {c["id"] for c in mine + cards}
+    s["replaced"] = s.get("replaced", []) + [c["id"] for c in s["cards"] if c["id"] not in stay]      # an open window must not bring them back
+    s["cards"] = mine + cards
+    save_session(s)
+
+
+def pile(most=50):
+    """Every card that needs a look, from all sessions, newest first. Tracks you do not own yet wait silently."""
+    out = []
+    for s in sorted(all_sessions(), key=lambda s: s.get("created") or "", reverse=True):
+        out += [dict(c, sid=s["id"], of=s["name"]) for c in s["cards"] if c["status"] == "new" and not c.get("exported")]
+    for c in out[:most]:
+        rematch(c)
+    return {"id": "pile", "name": "ALL OPEN CARDS", "created": "", "source": "pile", "cards": out[:most], "total": len(out)}
+
+
 SORTED = {"sig": None}
 
 
 def auto_sort():
-    """Tapped ratings become cards by themselves, one session per day. Certain ones are ready at once, the others wait
+    """Tapped ratings and spoken notes become cards by themselves, one session per day. Certain ones are ready at once, the others wait
     in SORT. With a new collection export, cards whose track was missing are looked at again. Waits for a collection."""
     lib = library()
     if lib is None:
@@ -445,6 +484,11 @@ def auto_sort():
                 s["notes"].append([c["t"], c["text"]])
             save_session(s)
             i["used"] = True
+            E.save_json(INBOX, items)
+        for day in sorted({i["day"] for i in items if i.get("auto") and not i.get("used")}):
+            note_cards(day, items)
+            for i in items:
+                i["used"] = i.get("used") or bool(i.get("auto") and i["day"] == day)
             E.save_json(INBOX, items)
         sig = (str(lib.path), lib.mtime)
         if SORTED["sig"] == sig:
@@ -491,6 +535,8 @@ def make_session(name, cards, source, notes=None):
 
 
 def get_session(sid):
+    if sid == "pile":
+        return pile()
     if sid == "pending":
         cards = E.load_json(DATA / "pending.json", [])
         s = {"id": "pending", "name": "PENDING (not in crate yet)", "created": "", "source": "pending", "cards": cards}
@@ -553,6 +599,42 @@ def save_session(s):
         E.save_json(DATA / "pending.json", s["cards"])
     else:
         E.save_json(SESS / f"{safe(s['id'])}.json", s)
+
+
+def store_cards(s):
+    """Cards from the window. It may be older than what is stored here, so what changed meanwhile wins over it."""
+    with SESS_LOCK:
+        if s["id"] == "pile":                           # each card goes back into its own session
+            for sid in {c["sid"] for c in s["cards"]}:
+                o = get_session(sid)
+                mine = {c["id"]: {k: v for k, v in c.items() if k not in ("sid", "of")} for c in s["cards"] if c["sid"] == sid}
+                if o:
+                    store_cards({**o, "cards": [mine.get(c["id"], c) for c in o["cards"]]})
+            return len(s["cards"])
+        srv = get_session(s["id"]) if s["id"] != "pending" else None
+        if srv:
+            ids = {c["id"] for c in s["cards"]}
+            s["replaced"] = srv.get("replaced", [])
+            s["cards"] = [c for c in s["cards"] if c["id"] not in s["replaced"]]
+            s["cards"] += [c for c in srv["cards"] if c["id"] not in ids and not s.get("_rebuilt")]
+            s["notes"] = srv.get("notes", s.get("notes"))
+        was = {c["id"]: c for c in (srv or get_session("pending"))["cards"]}
+        if not srv:                                     # the pending pile: cards that left it meanwhile stay gone, new ones stay
+            mine = {c["id"] for c in s["cards"]}
+            s["cards"] = [c for c in s["cards"] if c["id"] in was] + [c for k, c in was.items() if k not in mine]
+        for c in s["cards"]:
+            c["comment"] = E.format_tags(c["tags"])
+            o = was.get(c["id"])
+            if o and o.get("at"):
+                c["at"] = o["at"]
+            if o:                                       # what is in the import file is decided here, not by an older window
+                c["exported"] = o.get("exported", False)
+            if o and any(c.get(k) != o.get(k) for k in ("rating", "tags", "genre_spec", "status", "match", "title", "artist", "flags")):
+                c["edited"] = True                      # yours now: later notes do not rebuild it
+            if o and not c.get("exported") and any(c.get(k) != o.get(k) for k in ("rating", "tags", "genre_spec")):
+                c["at"] = dt.datetime.now().isoformat(timespec="seconds")     # changed here and now
+        save_session(s)
+        return len(s["cards"])
 
 
 def list_sessions():
@@ -619,6 +701,35 @@ def get_model(model_key):
         if _MODEL["name"] != name:
             _MODEL.update(name=name, obj=WhisperModel(name, device="cpu", compute_type="int8"))
         return _MODEL["obj"]
+
+
+JOBS = []
+
+
+def listen(fname):
+    """Write a recording from IN down, one after the other."""
+    with LOCK:
+        JOBS.append(fname)
+        if len(JOBS) > 1:
+            return
+        STATE["job"] = {**STATE["job"], "state": "loading"}
+
+    def work():
+        while JOBS:
+            st = settings()
+            transcribe_job(JOBS[0], st.get("model", "accurate"), st.get("language", "en"))
+            with LOCK:
+                JOBS.pop(0)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def session_from_file(p):
+    notes = []
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.strip():
+            m = re.match(r"\s*\[(.*?)\]\s*(.*)", line)
+            notes.append([m.group(1), m.group(2)] if m else ["", line.strip()])
+    return make_session(p.stem, cards_from_notes(notes), "text", notes)
 
 
 def transcribe_job(fname, model_key, language):
@@ -978,8 +1089,12 @@ def add_inbox(item):
         old = next((k for k, x in enumerate(items) if item.get("fixes") and x.get("pid") == item["fixes"]), None)
         if old is not None:
             del items[old]
-        items.append(item)
+        items.append(item if item.get("tap") else dict(item, auto=True))      # notes from before 2.35 stay in the list, unsorted
         E.save_json(INBOX, items)
+    try:
+        auto_sort()
+    except Exception:                                   # the note itself is stored: it is sorted later
+        log("sorting failed", traceback.format_exc())
     DESK_STATE["last"] = item["text"]
     log("desk note", item["t"], item["text"][:60])
 
@@ -1217,10 +1332,6 @@ def phone_process(audio_path, meta):
                    "text": tap_text(meta), "wav": "", "src": "tap", "used": False, "pid": meta.get("id") or "", "fixes": meta.get("fixes") or "",
                    "tap": {"title": meta.get("title", ""), "artist": meta.get("artist", ""), "rating": meta.get("rating"),
                            "tags": tags, "genre_spec": meta.get("genre_spec", ""), "misc": meta.get("misc", "")}})
-        try:
-            auto_sort()
-        except Exception:                               # the rating itself is stored: it is sorted later
-            log("sorting ratings failed", traceback.format_exc())
         return
     st = settings()
     lang = st.get("language", "en")
@@ -4020,6 +4131,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(f.read_bytes(), ctype="image/png" if f.suffix == ".png" else "image/x-icon")
             if u.path in ("/fonts/press-start-2p.woff2", "/fonts/vt323.woff2"):
                 return self.send((APP / u.path[1:]).read_bytes(), ctype="font/woff2")
+            if re.fullmatch(r"/ui/[a-z]+\.js", u.path) and (APP / u.path[1:]).is_file():
+                return self.send((APP / u.path[1:]).read_bytes(), ctype="text/javascript; charset=utf-8")
             if u.path in ("/", "/index.html"):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/api/intake":
@@ -4168,7 +4281,11 @@ class H(BaseHTTPRequestHandler):
                 data = self.body()
                 (IN / name).write_bytes(data)
                 library()
-                return self.send({"ok": True, "name": name})
+                ext = Path(name).suffix.lower()
+                if ext in AUDIO:
+                    listen(name)
+                return self.send({"ok": True, "name": name, "listening": ext in AUDIO,
+                                  "cards": len(session_from_file(IN / name)["cards"]) if ext == ".txt" else 0})
             d = json.loads(self.body() or b"{}")
             if u.path == "/api/desk/start":
                 try:
@@ -4223,7 +4340,10 @@ class H(BaseHTTPRequestHandler):
                     for i in items:
                         if i["id"] in ids and i.get("wav"):
                             (OUT / "desk" / safe(i["wav"])).unlink(missing_ok=True)
-                    E.save_json(INBOX, [i for i in items if i["id"] not in ids])
+                    left = [i for i in items if i["id"] not in ids]
+                    E.save_json(INBOX, left)
+                    for day in {i["day"] for i in items if i["id"] in ids and i.get("auto") and i.get("used")}:
+                        note_cards(day, left)
                 return self.send({"ok": True})
             if u.path == "/api/inbox/edit":
                 with SESS_LOCK:
@@ -4231,7 +4351,9 @@ class H(BaseHTTPRequestHandler):
                     for i in items:
                         if i["id"] == d["id"]:
                             i["text"] = d.get("text", i["text"]).strip()
+                            i["used"] = i.get("used") and not i.get("auto")       # its card is worked out again
                     E.save_json(INBOX, items)
+                    auto_sort()
                 return self.send({"ok": True})
             if u.path == "/api/inbox/session":
                 ids = d.get("ids", [])
@@ -4265,13 +4387,7 @@ class H(BaseHTTPRequestHandler):
                 threading.Timer(0.3, lambda: os._exit(0)).start()
                 return self.send({"ok": True})
             if u.path == "/api/transcribe":
-                if STATE["job"].get("state") in ("loading", "running"):
-                    return self.send({"error": "Already transcribing something."}, 409)
-                st = settings()
-                st.update({k: d[k] for k in ("model", "language") if k in d})
-                E.save_json(DATA / "settings.json", st)
-                threading.Thread(target=transcribe_job, args=(d["file"], st["model"], st["language"]),
-                                 daemon=True).start()
+                listen(safe(d["file"]))
                 return self.send({"ok": True})
             if u.path == "/api/winsize":
                 w, h = int(d.get("w") or 0), int(d.get("h") or 0)
@@ -4281,25 +4397,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/settings":
                 st = settings(); st.update(d); E.save_json(DATA / "settings.json", st)
                 return self.send(st)
-            if u.path == "/api/session/from_text":
-                cards = cards_from_notes([["", ln] for ln in d.get("text", "").splitlines() if ln.strip()])
-                if not cards:
-                    return self.send({"error": "No notes found in that text."}, 400)
-                s = make_session(d.get("name") or "Typed notes " + time.strftime("%d.%m %H:%M"), cards, "text")
-                return self.send(s)
             if u.path == "/api/session/from_file":
-                p = IN / safe(d["file"])
-                txt = p.read_text(encoding="utf-8", errors="replace")
-                cards, notes = [], []
-                for line in txt.splitlines():
-                    if not line.strip():
-                        continue
-                    m = re.match(r"\s*\[(.*?)\]\s*(.*)", line)
-                    t, body = (m.group(1), m.group(2)) if m else ("", line.strip())
-                    notes.append([t, body])
-                cards = cards_from_notes(notes)
-                s = make_session(p.stem, cards, "text", notes)
-                return self.send(s)
+                return self.send(session_from_file(IN / safe(d["file"])))
             if u.path == "/api/session/from_tracks":
                 lib = library()
                 cards = []
@@ -4318,30 +4417,7 @@ class H(BaseHTTPRequestHandler):
                 s = make_session(d.get("name") or "Crate pick " + time.strftime("%d.%m %H:%M"), cards, "crate")
                 return self.send(s)
             if u.path == "/api/session/save":
-                s = d["session"]
-                with SESS_LOCK:
-                    srv = get_session(s["id"]) if s["id"] != "pending" else None
-                    if srv:
-                        ids = {c["id"] for c in s["cards"]}
-                        s["replaced"] = srv.get("replaced", [])
-                        s["cards"] = [c for c in s["cards"] if c["id"] not in s["replaced"]]
-                        s["cards"] += [c for c in srv["cards"] if c["id"] not in ids and not s.get("_rebuilt")]
-                        s["notes"] = srv.get("notes", s.get("notes"))
-                    was = {c["id"]: c for c in (srv or get_session("pending"))["cards"]}
-                    if not srv:                             # the pending pile: cards that left it meanwhile stay gone, new ones stay
-                        mine = {c["id"] for c in s["cards"]}
-                        s["cards"] = [c for c in s["cards"] if c["id"] in was] + [c for k, c in was.items() if k not in mine]
-                    for c in s["cards"]:
-                        c["comment"] = E.format_tags(c["tags"])
-                        o = was.get(c["id"])
-                        if o and o.get("at"):
-                            c["at"] = o["at"]
-                        if o:                               # what is in the import file is decided here, not by an older window
-                            c["exported"] = o.get("exported", False)
-                        if o and not c.get("exported") and any(c.get(k) != o.get(k) for k in ("rating", "tags", "genre_spec")):
-                            c["at"] = dt.datetime.now().isoformat(timespec="seconds")     # changed here and now
-                    save_session(s)
-                return self.send({"ok": True, "n": len(s["cards"])})
+                return self.send({"ok": True, "n": store_cards(d["session"])})
             if u.path == "/api/pickfolder":
                 # the normal Windows "choose folder" window, opened in a helper process so the server never blocks
                 code = ("import tkinter as t,tkinter.filedialog as f,sys;r=t.Tk();r.withdraw();r.attributes('-topmost',1);"
@@ -4517,15 +4593,6 @@ class H(BaseHTTPRequestHandler):
                     ticks.pop(d["key"], None)
                 E.save_json(WANTS_TICKS, ticks)
                 return self.send({"ok": True})
-            if u.path == "/api/session/redraft":
-                with SESS_LOCK:
-                    s = get_session(d["id"])
-                    keep = [c for c in s["cards"] if c.get("exported") or c.get("source") == "tap"]
-                    notes = [n for n in session_notes(s) if not n[1].startswith("[TAPPED]")]
-                    s["notes"] = session_notes(s)
-                    s["cards"] = keep + cards_from_notes(notes)
-                    save_session(s)
-                return self.send(get_session(d["id"]))
             if u.path == "/api/session/delete":
                 if d["id"] == "pending":
                     E.save_json(DATA / "pending.json", [])

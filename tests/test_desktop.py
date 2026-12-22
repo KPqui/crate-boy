@@ -254,6 +254,52 @@ class TwoWay(unittest.TestCase):
         self.assertEqual(S.xp()["xp"], 2)                      # made twice, counted once
         self.assertFalse(S.rb_state()["can_burn"])
 
+    def say(self, text, t="12:00:00"):
+        S.add_inbox({"id": f"n{t}", "day": "2030-01-02", "t": t, "text": text, "wav": "", "src": "phone", "used": False})
+
+    def test_notes_become_cards_and_an_add_on_lands_on_its_track(self):
+        self.export(age=10)
+        self.say("Next: One by Nobody. Four stars.")
+        self.assertEqual(self.cards(), {"One": "keep"})
+        S.rb_burn()
+        self.assertEqual(self.infile(), {"One0": 4})
+        self.say("Correction, two stars.", "12:01:00")
+        self.say("Next: Unknown by Nobody. Three stars.", "12:02:00")
+        self.assertEqual(self.cards(), {"One": "keep", "Unknown": "new"})
+        one = next(c for s in S.all_sessions() for c in s["cards"] if c["title"] == "One")
+        self.assertEqual((len(one["said"]), one["exported"]), (2, False))        # back out of the waiting file, with both notes
+        self.assertTrue(all(i["used"] for i in S.inbox()))
+
+    def test_later_notes_leave_your_own_card_alone(self):
+        self.export()
+        self.say("Next: Unknown by Nobody. Three stars.")
+        p = S.pile()
+        p["cards"][0]["rating"] = 5
+        S.store_cards(p)
+        self.say("Also a vocal.", "12:01:00")
+        cs = [c for s in S.all_sessions() for c in s["cards"]]
+        self.assertEqual([c["rating"] for c in cs][0], 5)
+        self.assertIn("said more", cs[1]["note"])
+        self.assertEqual(cs[1]["status"], "new")
+
+    def test_pile_holds_only_what_needs_a_look_and_saves_into_the_right_place(self):
+        self.export()
+        for t in ("One", "Unknown", "Twin"):
+            self.rate(t)
+        self.say("Next: Elsewhere by Nobody. Three stars.")
+        p = S.pile()
+        self.assertEqual(sorted(c["title"] for c in p["cards"]), ["Elsewhere", "Twin", "Unknown"])
+        for c in p["cards"]:
+            c["status"] = "skip" if c["title"] == "Twin" else c["status"]
+        S.store_cards(p)
+        self.assertEqual(self.cards(), {"One": "keep", "Unknown": "new", "Twin": "skip", "Elsewhere": "new"})
+        self.assertEqual(S.pile()["total"], 2)
+
+    def test_notes_from_an_older_version_are_not_sorted_by_themselves(self):
+        S.E.save_json(S.INBOX, [{"id": "old", "day": "2029-01-01", "t": "10:00:00", "text": "Next: One by Nobody. Four stars.", "wav": "", "used": False}])
+        self.export()
+        self.assertEqual(self.cards(), {})
+
     def test_change_takes_it_out_and_it_stays_out(self):
         self.export(age=10)
         self.rate("One", 3)
