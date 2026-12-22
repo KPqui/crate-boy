@@ -243,6 +243,62 @@ class TrackIdAgain(unittest.TestCase):
         self.assertNotIn("runs Track-ID on it again", json.dumps(S.set_health()))
 
 
+class Doubles(unittest.TestCase):
+    def test_what_counts_as_the_same_track(self):
+        k, same = S.I.track_key, S.I.same_track
+        a = k("Sample Artist", "Night Bus (Original Mix)", 360)
+        for b in (k("sample artist", "Night Bus", 361), k("Sample Artist & Friend", "Night Bus (feat. Somebody)", 355), k("Sämple Artist", "NIGHT BUS - Original Mix", 0),
+                  k("", "Night Bus", 361), k("Sample Artist", "Night Bus (2015 Remaster)", 362)):
+            self.assertTrue(same(a, b), b)
+        for b in (k("Sample Artist", "Night Bus (Other Remix)", 360), k("Someone Else", "Night Bus", 360), k("Sample Artist", "Night Bus", 200),
+                  k("", "Night Bus", 0), k("Sample Artist", "", 360)):
+            self.assertFalse(same(a, b), b)
+
+    def test_library_filed_but_not_exported_and_second_download(self):
+        root = TMP / "dup"
+        shutil.rmtree(root, ignore_errors=True)
+        song = lambda p, text="x": (p.parent.mkdir(parents=True, exist_ok=True), p.write_text(text))
+        tag = lambda f: {"artist": "Nobody", "title": f.stem[5:], "_length": 300.0}           # "01 - Title"
+        for n in ("One", "Two"):
+            song(root / "mp3" / "Dub" / "Exported" / f"01 - {n}.mp3")
+            song(root / "drop" / "Exported from a shop" / f"01 - {n}.flac")
+        song(root / "mp3" / "Dub" / "Just filed" / "01 - Three.mp3")
+        song(root / "flac" / "Dub" / "Just filed" / "01 - Three.flac")
+        song(root / "drop" / "Three again" / "01 - Three.flac")
+        song(root / "flac" / "Dub" / "Only lossless" / "CD1" / "01 - Four.flac")
+        song(root / "drop" / "Four and more" / "01 - Four.mp3")
+        song(root / "drop" / "Four and more" / "01 - Five.mp3")
+        song(root / "drop" / "Same from elsewhere" / "01 - Five.mp3")
+        song(root / "drop" / "All new" / "01 - Six.mp3")
+        before = sorted(str(p) for p in root.rglob("*"))
+        for f in S.IN.glob("*.xml"):
+            f.unlink()
+        (S.IN / "c.xml").write_text('<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>' + "".join(
+            f'<TRACK TrackID="{n}" Name="{n}" Artist="Nobody" TotalTime="301" Location="file://localhost{quote(str(root / "mp3" / "Dub" / "Exported" / f"01 - {n}.mp3"))}"/>'
+            for n in ("One", "Two")) + "</COLLECTION></DJ_PLAYLISTS>")
+        S.library(reload=True)
+        S.E.save_json(S.DATA / "settings.json", {"intake": {k: str(root / k) for k in ("drop", "flac", "mp3")}})
+        with unittest.mock.patch.object(S.I, "read_tags", tag):
+            self.assertTrue(S.intake_state()["dupcheck"]["busy"] or S.DUP["idx"])
+            for _ in range(100):
+                if not S.DUP["busy"]:
+                    break
+                time.sleep(0.02)
+            st = S.intake_state()
+        self.assertEqual(st["dupcheck"], {"busy": False, "error": ""})
+        got = {a["folder"]: a["dup"] for a in st["albums"]}
+        short = lambda d: d and (d["n"], d["of"], Path(d["where"]).name, d["strong"])
+        self.assertEqual({k: v and (short(v["lib"]), short(v["new"])) for k, v in got.items()}, {
+            "Exported from a shop": ((2, 2, "Exported", True), None),
+            "Three again": ((1, 1, "Just filed", True), None),
+            "Four and more": ((1, 2, "Only lossless", False), (1, 2, "Same from elsewhere", False)),
+            "Same from elsewhere": (None, (1, 1, "Four and more", True)),
+            "All new": None})
+        self.assertTrue(got["Exported from a shop"]["lib"]["better"])        # the library has only the MP3
+        self.assertFalse(got["Three again"]["lib"]["better"])
+        self.assertEqual(before, sorted(str(p) for p in root.rglob("*")))
+
+
 class Lights(unittest.TestCase):
     def test_strobocop_is_found_in_its_folder_or_one_further_down(self):
         top = TMP / "StroboCop"

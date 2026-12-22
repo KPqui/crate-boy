@@ -304,6 +304,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .pl-lights{border:3px dashed var(--g0);padding:10px;background:var(--g3)}
 .pl-lights.on{border-style:solid}
 .pl-big{font-size:20px}
+.dup{background:#9b1e3c;color:#fff;padding:2px 6px;margin:3px 0;font-size:17px;line-height:1.1}
 </style>
 </head>
 <body>
@@ -544,7 +545,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
           <div class="bar" id="ip-bar" onclick="ipSeekBar(event)"><i id="ip-pos"></i></div>
           <div style="font-size:15px;margin-top:4px">Keys: 1–6 jump to a spot · N next track · P previous · space pause. Genre buttons go to this album's row.</div>
           <audio id="ip-audio" preload="auto"></audio></div>
-        <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b>
+        <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b id="i-count" style="font-family:var(--px);font-size:9px"></b><span id="i-dup" role="status" style="font-size:17px"></span>
           <button class="btn sm" onclick="iCopyClaude()" title="Copies the list of album names (only names, no files) to paste in the Claude chat">COPY FOR CLAUDE</button>
           <button class="btn sm" onclick='$("i-paste").style.display="block"'>PASTE GENRES</button>
           
@@ -569,7 +570,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         </div><div class="ipanel" id="i-panel"><div class="ipfor" id="i-for">click an album row, then genres</div><div id="i-chips"></div></div></div>
         <div class="row" style="margin-top:10px;align-items:center">
           <button class="btn dark" onclick="iPreview()">FILE SELECTED ▶</button>
-          <button class="btn sm" onclick="loadIntake()">RESCAN</button>
+          <button class="btn sm" onclick="loadIntake(true)">RESCAN</button>
           <span class="muted" style="font-size:16px">Copies FLAC + makes 320 kbps MP3, checks every file, ticks the album off your dig list.</span>
         </div>
         <div id="i-prev" class="box" style="display:none;margin-top:10px"></div>
@@ -1504,8 +1505,8 @@ $("w-s").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
 /* ======================================================= intake */
 let IT=null,iFocus=-1,iTimer=null,iLimit=60,iF="all";
 function iSetF(v){iRemember();iF=v;document.querySelectorAll("#i-flt button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));renderIntake()}
-async function loadIntake(){
-  iRemember();const r=await fetch("/api/intake");IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
+async function loadIntake(fresh){
+  iRemember();const r=await fetch("/api/intake"+(fresh===true?"?fresh=1":""));IT=await r.json().catch(()=>null);if(!IT)return;renderIntake()}
 let iKeep=(()=>{try{return JSON.parse(localStorage.cbIKeep||"{}")}catch(e){return{}}})();   // ticks + genres survive filters, MORE and restarts
 function iRemember(){(IT?._shown||[]).forEach((a,i)=>{const g=$("i-g"+i);if(g)iKeep[a.path]={g:g.value,f:$("i-f"+i).value,c:$("i-c"+i).checked}});
   if(IT?.albums){const live=new Set(IT.albums.map(a=>a.path));for(const k in iKeep)if(!live.has(k))delete iKeep[k]}
@@ -1552,11 +1553,18 @@ function renderIntake(){
     if(k.includes("mine"))h+=`<span class="bdg old">MY SET</span>`;
     h+=a.new?`<span class="bdg new">NEW ${esc((a.added||"").slice(0,7))}</span>`:`<span class="bdg old" title="files from ${esc(a.filedate||"?")}">${esc((a.added||"").slice(0,4))}</span>`;
     return h};
+  const dupHtml=a=>{const d=a.dup;if(!d)return"";const fold=w=>w.replace(/[\\/]+$/,"").split(/[\\/]/).slice(-2).join(" / ");
+    const line=(x,place)=>x?`<div class="${x.strong?"dup":"why"}">${x.strong?"⚠ DOUBLE? ":""}${x.n} of ${x.of} track${x.of===1?"":"s"} already ${place}: <span title="${esc(x.where)}">${esc(fold(x.where))}</span>${x.better?" · the library has no lossless copy, this one is better":""}</div>`:"";
+    return line(d.lib,"in the library")+line(d.new,"in NEW MUSIC")};
+  IT._dup=dupHtml;
+  const dc2=IT.dupcheck||{},nd=IT.albums.filter(a=>a.dup&&((a.dup.lib||{}).strong||(a.dup.new||{}).strong)).length;
+  $("i-dup").textContent=!ready?"":dc2.busy?"Looking for doubles in your library…":dc2.error?"⚠ The check for doubles failed: "+dc2.error:nd?`⚠ ${nd} may be doubles`:"No doubles found";
   $("i-list").innerHTML=!ready?`<div class="box">Set your three folders above first.</div>`:
     (list.length?list.slice(0,iLimit).map((a,i)=>`<div class="ia ${a.queued?"q":""} ${iKind(a)==="club"&&!a.mark?"pk":""} ${a.mark?"mk-"+a.mark:""}" onclick="if(!event.target.closest('button,select'))iSetFocus(${i})">
       <input type="checkbox" id="i-c${i}" ${a.queued?"disabled":""}>
       <div><div style="font-size:22px">${badges(a)}${esc(a.album)}</div>
         <div class="why">${esc(a.artist)}${playedTxt(a.found)}</div>
+        ${dupHtml(a)}
         <div class="why">${a.rel.includes("/")||a.rel.includes("\\")?"in "+esc(a.rel.replace(/[\\/][^\\/]*$/,""))+" · ":""}${a.files} ${esc(a.kinds.join("/"))} · ${a.size_mb} MB${a.queued?" · IN QUEUE":""}</div>
         <div style="margin-top:4px"><button class="btn sm" onclick="ipOpen(${i})" title="listen here: jump through spots of each track">▶ LISTEN</button>
         <button class="btn sm" onclick="iMark(${i},'later')" title="push back: leaves TO DO">${a.mark==="later"?"UN-LATER":"LATER"}</button>
@@ -1587,7 +1595,8 @@ function renderIntake(){
     todo.map(([e,k])=>`<div id="i-l${k}">${inx(e)} ${esc(e.t)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} · ${esc(e.genre)} · ${e.files} files <button class="btn sm" onclick="iShow(${k})" title="opens the MP3 album in Explorer: drag it onto Collection in Rekordbox">SHOW MP3</button> <button class="btn sm" onclick="iInRb(${k})" title="it's in Rekordbox now: scratch it off this list">IN REKORDBOX ✓</button> <button class="btn sm" onclick="iUndo(${k})">UNDO</button></div>`).join("")+
     (done.length?`<details style="margin-top:8px"><summary style="cursor:pointer" class="muted">${done.length} recently ticked off (in Rekordbox)</summary>`+
       done.map(([e,k])=>`<div class="muted">✓ ${esc(e.rb)} · ${esc(e.src.split(/[\\/]/).pop())} → ${esc(e.folder)} <button class="btn sm" onclick="iShow(${k})">SHOW MP3</button> <button class="btn sm" onclick="iInRb(${k},false)" title="put it back on the to-do list">NOT YET</button></div>`).join("")+`</details>`:"");
-  clearTimeout(iTimer);if(J.busy&&view==="intake")iTimer=setTimeout(loadIntake,1500)}
+  clearTimeout(iTimer);const again=()=>{if(view!=="intake")return;if(!J.busy&&document.activeElement.closest("#i-list"))iTimer=setTimeout(again,1500);else loadIntake()};   // never redraw under your typing
+  if((J.busy||dc2.busy)&&view==="intake")iTimer=setTimeout(again,1500)}
 /* ---- listen: jump through spots of every track (like clicking around in Rekordbox / VLC) */
 const SPOTS=[0.08,0.25,0.4,0.55,0.7,0.85];let IP={tracks:[],t:0,i:-1,tour:false,tt:null,spot:-1};
 const ipA=()=>$("ip-audio");
@@ -1659,7 +1668,7 @@ async function iPreview(){const items=iItems();if(!items.length)return toast("Ti
   if(miss.length)return toast(`${miss.length} ticked album(s) still need a genre and a folder: ${miss.slice(0,3).map(x=>x.album).join(", ")}`,6000);
   const pl=await api("/api/intake/plan",{items});
   $("i-prev").style.display="block";
-  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO · ${pl.length} ALBUM(S)</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:8px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}`+
+  $("i-prev").innerHTML=`<h3 style="margin-top:0">CHECK, THEN GO · ${pl.length} ALBUM(S)</h3>`+pl.map(p=>`<div style="font-size:17px;margin-bottom:8px"><b>${esc(p.name)}</b> · genre <b>${esc(p.genre)}</b><br>FLAC → ${esc(p.flac_dst)}<br>MP3 → ${esc(p.mp3_dst)}${IT._dup(IT.albums.find(a=>a.path===p.src)||{})}`+
     (p.tidy?(p.renames.length?`<details><summary style="cursor:pointer">${p.renames.length} file name(s) tidied${p.changes.length?" · "+p.changes.length+" tag fix(es)":""}</summary>`+
       p.renames.map(r=>`<div class="why">${esc(r[0])}<br>&nbsp;→ <b>${esc(r[1])}</b></div>`).join("")+p.changes.map(c=>`<div class="why">${esc(c)}</div>`).join("")+`</details>`:
       `<div class="why">names already tidy</div>`):`<div class="why">keeping original names and tags</div>`)+`</div>`).join("")+

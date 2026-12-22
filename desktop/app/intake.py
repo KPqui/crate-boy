@@ -19,6 +19,7 @@ import json
 import re
 import shutil
 import time
+import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -90,13 +91,15 @@ def album_dirs(drop):
     return out
 
 
-def scan(drop):
+def scan(drop, skip=lambda d: False, limit=40):
     """Album folders waiting in the drop folder. Tags are read once per folder and cached."""
     drop = Path(drop)
     albums = []
     if not drop.is_dir():
         return albums
     for d in album_dirs(drop):
+        if skip(d):
+            continue
         try:
             sig = (str(d), d.stat().st_mtime)
         except OSError:
@@ -106,7 +109,7 @@ def scan(drop):
             continue
         files = sorted(f for f in d.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO
                        and all(DISC.match(p.name) for p in f.relative_to(d).parents if str(p) != "."))
-        tags = [read_tags(f) for f in files[:40]]
+        tags = [read_tags(f) for f in files[:limit]]
         try:                                   # when it came into NEW MUSIC (folder created) and how old the files are
             st = d.stat()
             created = min(st.st_ctime, st.st_mtime) if hasattr(st, "st_ctime") else st.st_mtime
@@ -125,11 +128,58 @@ def scan(drop):
              "album": first("album") or d.name, "file_genre": first("genre"),
              "size_mb": round(sum(f.stat().st_size for f in files) / 1e6),
              "tracks": [(t.get("artist") or t.get("albumartist") or "", t.get("title") or "") for t in tags if t.get("title")],
+             "keys": [track_key(t.get("artist") or t.get("albumartist"), t.get("title") or _from_filename(f.stem, t.get("artist") or ""),
+                                t.get("_length")) for f, t in zip(files, tags)],
              "added": time.strftime("%Y-%m-%d", time.localtime(created)) if created else "",
              "filedate": time.strftime("%Y-%m-%d", time.localtime(fdate)) if fdate else ""}
         _SCAN_CACHE[sig] = a
         albums.append(a)
     return albums
+
+
+# ---------------------------------------------------------------- doubles: is this music already here?
+SAME = re.compile(r"[(\[]\s*(original( mix| version)?|(\d{4} )?(digital )?remaster(ed)?( \d{4})?)\s*[)\]]|\s-\s*original( mix)?\s*$")
+FEAT = re.compile(r"[(\[]?\s*\b(feat|ft|featuring)\b\.?\s[^()\[\]]*[)\]]?")
+
+
+def track_key(artist, title, secs=0):
+    """(title, artists, seconds) in a form that two sources of the same track share. Remix names stay: another
+    remix is another track."""
+    plain = lambda s: "".join(c for c in unicodedata.normalize("NFKD", s or "") if not unicodedata.combining(c)).lower()
+    arts = {_norm(x) for x in re.split(r"\s*(?:[,&;/]| x | vs\.? | feat\.? | ft\.? | featuring | and )\s*", plain(artist))}
+    return _norm(FEAT.sub(" ", SAME.sub(" ", plain(title)))), frozenset(arts - {"", "various", "various artists", "va"}), float(secs or 0)
+
+
+def same_track(a, b):
+    """Same title, an artist in common, and about the same length (a radio edit is not the long version).
+    With an artist missing on one side the length has to fit exactly."""
+    if not a[0] or a[0] != b[0]:
+        return False
+    if a[2] and b[2] and abs(a[2] - b[2]) > 15:
+        return False
+    return bool(a[1] & b[1]) or (not (a[1] and b[1]) and bool(a[2] and b[2]) and abs(a[2] - b[2]) <= 2)
+
+
+def index_tracks(rows):
+    """rows: [(key, folder)] -> {title: [(key, folder)]}"""
+    idx = collections.defaultdict(list)
+    for k, where in rows:
+        if k[0]:
+            idx[k[0]].append((k, where))
+    return idx
+
+
+def find_doubles(keys, idx, me=""):
+    """How many of these tracks are already in idx, and the folder that holds most of them. None if there are none."""
+    hits, n = collections.Counter(), 0
+    for k in keys:
+        folders = {w for other, w in idx.get(k[0], ()) if w != me and same_track(k, other)}
+        hits.update(folders)
+        n += bool(folders)
+    if not n:
+        return None
+    where = min(hits, key=lambda w: (-hits[w], w))
+    return {"n": n, "of": len(keys), "where": where, "strong": n >= 0.6 * len(keys)}
 
 
 # ---------------------------------------------------------------- what KP's genres look like (learned from his own library)

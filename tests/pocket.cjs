@@ -20,8 +20,11 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   // the PC app in its own folder, the stand-in for GitHub, the phone page
   const CB = path.join(TMP, "cb"); fs.cpSync(path.join(ROOT, "desktop/app"), path.join(CB, "app"), { recursive: true });
   fs.mkdirSync(path.join(CB, "OUT/.crateboy"), { recursive: true }); fs.mkdirSync(path.join(CB, "IN"));
-  fs.writeFileSync(path.join(CB, "OUT/.crateboy/settings.json"), JSON.stringify({ github: { owner: "someone", repo: "data", token: "x" } }));
+  fs.writeFileSync(path.join(CB, "OUT/.crateboy/settings.json"), JSON.stringify({ github: { owner: "someone", repo: "data", token: "x" }, intake: Object.fromEntries(["drop", "flac", "mp3"].map(k => [k, path.join(TMP, k)])) }));
   fs.writeFileSync(path.join(CB, "IN/collection.xml"), `<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>${files.map((f, i) => `<TRACK TrackID="${i}" Name="Tune ${i}" Artist="Nobody" Rating="0" DateAdded="2030-01-0${i + 1}" Location="file://localhost${encodeURI(f)}"/>`).join("")}</COLLECTION></DJ_PLAYLISTS>`);
+  // an album that is filed already, and the same music from another source waiting in NEW MUSIC, next to a new one
+  for (const [to, f] of [["mp3/Dub/Filed release", 0], ["flac/Dub/Filed release", 0], ["drop/Second source", 0], ["drop/Brand new", 1]]){
+    fs.mkdirSync(path.join(TMP, to), { recursive: true }); fs.copyFileSync(files[f], path.join(TMP, to, "some name.mp3")); }
   run("python3", [path.join(__dirname, "fake_github.py"), String(GH)]);
   const startPC = () => run("python3", ["server.py"], { cwd: path.join(CB, "app"), env: { ...process.env, CRATEBOY_NO_BROWSER: "1", CRATEBOY_GH_API: `http://127.0.0.1:${GH}` } });
   const types = { ".html": "text/html", ".js": "text/javascript", ".woff2": "font/woff2", ".png": "image/png", ".webmanifest": "application/json" };
@@ -105,6 +108,14 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   assert.equal(fs.readdirSync(path.join(CB, "OUT", fs.readdirSync(path.join(CB, "OUT")).find(d => d.startsWith("to rate")))).length, 4);
   await pc.click('.tab[data-v="dig"]'); await until("arrivals", async () => /Sample Artist/.test(await pc.textContent("#lk-list"))); await shot("8-pc-link", pc);
   await pc.setViewportSize({ width: 700, height: 700 }); await shot("9-pc-narrow", pc);
+  // INTAKE warns about music that is already there, in the list and again before filing
+  await pc.setViewportSize({ width: 1180, height: 920 }); await pc.click('.tab[data-v="intake"]');
+  await until("double found", async () => /1 may be doubles/.test(await pc.textContent("#i-dup")));
+  const rows = await pc.$$eval("#i-list .ia", r => r.map(x => [/Second source/.test(x.innerHTML) || /Überfluß/.test(x.textContent) || !!x.querySelector(".dup"), (x.querySelector(".dup") || {}).textContent || ""]));
+  assert.equal(rows.filter(r => /DOUBLE\? 1 of 1 track already in the library: Dub \/ Filed release/.test(r[1])).length, 1); assert.equal(rows.filter(r => !r[1]).length, 1);
+  await pc.evaluate(() => { const i = IT._shown.findIndex(a => a.dup); $("i-g" + i).value = "Dub"; $("i-f" + i).value = "Dub"; $("i-c" + i).checked = true; });
+  await shot("11-pc-doubles", pc); await pc.evaluate(() => iPreview()); await until("warned before GO", async () => /DOUBLE\?/.test(await pc.textContent("#i-prev")));
+  assert.deepEqual(errors, []);
   // a damaged file: the window opens, says so, and the file stays as it is
   const box = path.join(CB, "OUT/.crateboy/inbox.json"); fs.writeFileSync(box, "[{"); await pc.setViewportSize({ width: 1180, height: 920 });
   await pc.reload(); await until("warning", async () => /inbox\.json is damaged/.test(await pc.textContent("#trouble"))); await shot("10-pc-damaged", pc);

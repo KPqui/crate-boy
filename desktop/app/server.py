@@ -1658,7 +1658,68 @@ def filed_log():
     return [e for e in ents if not e["rb"]] + [e for e in ents if e["rb"]][:15]
 
 
-def intake_state():
+DUP = {"idx": None, "busy": False, "sig": None, "at": 0.0}
+
+
+def dup_index(st):
+    """Every track of the library: the collection export, plus the folders in the MP3 and FLAC trees the export does
+    not know yet (just filed, or never imported). Only reads."""
+    lib, rows = library(), []
+    for t in (lib.tracks if lib else []):
+        rows.append((I.track_key(t.get("Artist"), t.get("Name"), t.get("TotalTime")), str(track_file(t).parent)))
+    low = lambda p: str(p).replace("\\", "/").rstrip("/").lower()
+    known = {low(w) for _, w in rows}
+    known |= {k.rsplit("/", 1)[0] for k in known if I.DISC.match(k.rsplit("/", 1)[-1])}      # .../Album/CD1 -> .../Album
+    seen = set()                                    # genre/release that is covered: the FLAC twin needs no second look
+    for root in (st["mp3"], st["flac"]):
+        def skip(d):
+            rel = low(d.relative_to(root))
+            hit = low(d) in known if root == st["mp3"] else rel in seen
+            seen.add(rel)
+            return hit
+        for a in I.scan(root, skip, limit=None):
+            rows += [(k, a["path"]) for k in a["keys"]]
+    return I.index_tracks(rows)
+
+
+def dup_refresh(st, fresh=False):
+    """Builds the index in the background: the first look through a big library takes a while."""
+    lib = library()
+    sig = (st["mp3"], st["flac"], str(lib.path) if lib else "", lib.mtime if lib else 0, INTAKE_LOG.stat().st_size if INTAKE_LOG.exists() else 0)
+    with INTAKE_LOCK:
+        if DUP["busy"] or (DUP["idx"] is not None and DUP["sig"] == sig and time.time() - DUP["at"] < 600 and not fresh):
+            return
+        DUP["busy"] = True
+
+    def work():
+        try:
+            DUP.update(idx=dup_index(st), sig=sig, error="")
+        except Exception as ex:
+            log("doubles check failed", traceback.format_exc())
+            DUP.update(error=str(ex) or type(ex).__name__, sig=sig, idx=DUP["idx"] or {})
+        finally:
+            DUP.update(busy=False, at=time.time())
+    threading.Thread(target=work, daemon=True).start()
+
+
+def dup_for(a, st, new_idx):
+    """Is this new album already in the library, or a second time in NEW MUSIC?"""
+    out = {"lib": I.find_doubles(a["keys"], DUP["idx"] or {}), "new": I.find_doubles(a["keys"], new_idx, a["path"])}
+    if out["lib"]:                                  # only an MP3 there and lossless here: the new one is the better copy
+        w = Path(out["lib"]["where"])
+        try:
+            w = Path(st["flac"]) / w.relative_to(st["mp3"])
+        except ValueError:
+            pass
+        try:
+            there = any(f.suffix.lower() in I.LOSSLESS for f in w.rglob("*")) if w.is_dir() else False
+        except OSError:
+            there = False
+        out["lib"]["better"] = not there and any("." + k in I.LOSSLESS for k in a["kinds"])
+    return out if out["lib"] or out["new"] else None
+
+
+def intake_state(fresh=False):
     st = intake_paths()
     out = {"has_discogs": bool(settings().get("discogs_token")), "paths": st, "job": {k: INTAKE[k] for k in ("busy", "now", "step", "done", "errors")},
            "queue": len(INTAKE["queue"]), "log": filed_log(), "export": {k: _CF.get(k) for k in ("name", "date")}, "albums": [], "folders": [], "words": []}
@@ -1672,9 +1733,13 @@ def intake_state():
     year = time.strftime("%Y")
     web = E.load_json(WEB_GENRES, {})
     marks = E.load_json(INTAKE_MARKS, {})
+    dup_refresh(st, fresh)
+    waiting = I.scan(st["drop"])
+    new_idx = I.index_tracks([(k, a["path"]) for a in waiting for k in a["keys"]])
     albums = []
-    for a in I.scan(st["drop"]):
+    for a in waiting:
         a = dict(a)
+        a["dup"] = dup_for(a, st, new_idx)
         a["sug"] = I.suggest(a, learned, folders)
         a["queued"] = a["path"] in queued
         a["pocket"] = pocket_match(a, pocket)
@@ -1701,7 +1766,8 @@ def intake_state():
     for a in albums:
         a["prio"] = prio(a)
         a.pop("tracks", None)
-    out.update(albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), groups=learned.get("groups", []), pocket_total=sum(1 for a in albums if a["pocket"]))
+        a.pop("keys", None)
+    out.update(dupcheck={"busy": DUP["busy"], "error": DUP.get("error", "")}, albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), groups=learned.get("groups", []), pocket_total=sum(1 for a in albums if a["pocket"]))
     return out
 
 
@@ -3485,7 +3551,7 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 return self.send((APP / "ui.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/api/intake":
-                return self.send(intake_state())
+                return self.send(intake_state(fresh=q.get("fresh") == "1"))
             if u.path == "/api/intake/folderfor":
                 st = intake_paths()
                 folders = I.genre_folders(st.get("flac"), st.get("mp3"))
