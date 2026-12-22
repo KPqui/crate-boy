@@ -48,7 +48,9 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.goto(`http://localhost:${WEB}/`); await page.evaluate(() => navigator.serviceWorker.ready); await sleep(800); await page.reload(); await sleep(800);
 
   // open many files, titles come out of the files
-  await tab("tap"); await shot("0-tap"); await tab("list"); await shot("1-list"); await page.setInputFiles("#fp-file", files);
+  await tab("tap"); await shot("0-tap"); assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight <= m.clientHeight; }), "rating fits one screen");
+  await page.click("#fp-more"); assert.ok(await page.isVisible("#pl summary") && await page.isVisible("#fp-hint")); await shot("0b-more"); await page.click("#fp-more");
+  await tab("list"); assert.ok(await page.isVisible("#set-start") && await page.isVisible("#ls-pick") && await page.isVisible("#sets")); await shot("1-list"); await tab("tap"); await page.setInputFiles("#fp-file", files);
   await until("first track plays", async () => (await val("#tp-title")) === "Third Tune" && await page.evaluate(() => !document.querySelector("#fp-audio").paused));
   assert.equal(await val("#tp-artist"), "File Name Guy");
   await until("all titles read", () => page.evaluate(() => FP.tracks[3].title === "Old Tag"));
@@ -75,10 +77,10 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.click("#fp-prev"); await until("back", async () => (await val("#tp-title")) === "Third Tune"); await page.click("#fp-next");
 
   // offline (also after a restart of the page): rate, next track, nothing lost
-  await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("list"); await page.setInputFiles("#fp-file", files);
+  await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);
   await until("goes on where it was", async () => (await val("#tp-title")) === "Überfluß 東京");
   await page.click("#tp-stars button:nth-child(4)"); await page.click("#tp-send");
-  await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
+  await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>"); assert.match(await txt("#fp-now"), /^3 LEFT TO RATE · 1 DONE/);
   await until("a finished track goes on by itself", async () => (await val("#tp-title")) === "Old Tag");
   await page.click("#fp-prev"); await page.click("#tp-stars button:nth-child(5)"); await sleep(4000);
   assert.equal(await val("#tp-title"), "Second <b>Tune</b>", "a half-made rating keeps its track"); await page.click("#tp-send");
@@ -86,6 +88,8 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   const now = "Old Tag"; await until("next one plays", async () => (await val("#tp-title")) === now); await page.click("#tp-fix"); await until("last rating is back", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
   assert.equal(await page.evaluate(() => TP.rating), 5); await page.click("#tp-stars button:nth-child(3)"); await shot("2b-fix"); await page.click("#tp-send");
   await until("back to the playing track", async () => (await val("#tp-title")) === now); assert.equal(await page.evaluate(() => TP.rating || TP.fix), "");
+  await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);      // opened again after a refresh: what is rated stays rated
+  await until("still counted", async () => /^2 LEFT TO RATE · 2 DONE/.test(await txt("#fp-now")));
   await tab("queue"); await until("two wait", async () => /3 on this phone, not sent yet: no internet/.test(await txt("#q-sum"))); await shot("3-waiting-offline");
 
   // online again, PC still closed
@@ -100,12 +104,29 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   // a folder that is remembered: after a restart one tap goes on, a file that was taken out meanwhile is passed over
   await page.addInitScript(() => { window.showDirectoryPicker = async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate", { create: true });
     for (const n of ["a - gone.mp3", "Folder Guy - Folder Tune.mp3", "Next Guy - Next Tune.mp3"]){ const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(await (await fetch("/tests-sound")).blob()); await w.close(); } return d; }; });
-  await page.reload(); await sleep(500); await tab("list"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-dir");
-  await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("list"); await shot("5b-folder");
+  await page.reload(); await sleep(500); await tab("tap"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-dir");
+  await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("tap"); await shot("5b-folder"); assert.match(await txt("#fp-again"), /UPDATE \+ PLAY “2 rate”/);
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); await d.removeEntry("a - gone.mp3"); FileSystemHandle.prototype.requestPermission = async () => "granted"; });
   await page.click("#fp-again"); await until("goes on", async () => (await val("#tp-title")) === "Folder Tune");
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); FP.tracks[1].file = null; FP.tracks[1].ready = null; await d.removeEntry("Next Guy - Next Tune.mp3"); });
   await page.click("#fp-next"); await until("passes over a missing file", async () => /no longer there|End of the list/.test(await txt("#toast"))); await page.evaluate(() => lsStop());
+
+  // shuffle: every track without a rating once before any repeats, never a rated one, back goes to what was heard before
+  await tab("tap"); await page.setInputFiles("#fp-file", files); await until("open again", () => page.evaluate(() => fpOn() && FP.tracks.length === 4));
+  const mix = await page.evaluate(async () => {
+    FP.tracks = Array.from({ length: 30 }, (_, i) => ({ ...FP.tracks[0], key: "k" + i, title: "T" + i, name: i + ".mp3", ready: Promise.resolve() })); FP.done = ["k3", "k7"]; FP.past = []; FP.heard.clear();
+    document.querySelector("#fp-mix").click(); await fpPlay(0); const seen = [0];
+    for (let n = 0; n < 27; n++){ lsStep(1); await new Promise(r => setTimeout(r)); seen.push(LS.active.i); }
+    const before = seen[seen.length - 2]; fpA.currentTime = 0; fpPrev(); await new Promise(r => setTimeout(r)); const back = LS.active.i === before;
+    document.querySelector("#fp-mix").click(); FP.past = []; await fpPlay(29); lsStep(1); await new Promise(r => setTimeout(r)); const wrap = LS.active.i;
+    FP.done = FP.tracks.map(t => t.key).filter(k => k !== "k0"); lsStep(1); const end = !fpOn(); FP.done = []; return { n: new Set(seen).size, rated: seen.includes(3) || seen.includes(7), sorted: seen.every((x, i) => !i || x > seen[i - 1]), back, wrap, end }; });
+  assert.deepEqual(mix, { n: 28, rated: false, sorted: false, back: true, wrap: 0, end: true });
+
+  // a browser without folder access (Brave): the older folder picker, only the files right in the folder
+  const SYNC = path.join(TMP, "phone folder"); fs.mkdirSync(path.join(SYNC, ".stversions"), { recursive: true }); fs.copyFileSync(files[0], path.join(SYNC, "one.mp3")); fs.copyFileSync(files[3], path.join(SYNC, "two.mp3")); fs.copyFileSync(files[3], path.join(SYNC, ".stversions/old.mp3"));
+  await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("tap");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await chooser.setFiles(SYNC);
+  await until("folder of Brave plays", async () => (await page.evaluate(() => FP.tracks.length)) === 2 && /phone folder: 2 tracks/.test(await txt("#fp-hint"))); assert.match(await txt("#fp-dir"), /UPDATE \+ PLAY “phone folder”/); await page.evaluate(() => lsStop());
 
   // a wrong key is said in words, and stays on screen
   await page.evaluate(async () => { window._gh = gh; gh = async () => new Response("", { status: 401 }); S.inboxOk = false; await putItem({ id: "20300101120000zzzz", kind: "tap", recordedAt: "2030-01-01T12:00:00Z", status: "new", tap: { title: "X" } }); await sendAll(); });
