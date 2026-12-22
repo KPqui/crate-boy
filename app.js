@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.7";
+const APP_VERSION = "2.8";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -466,12 +466,16 @@ async function fpFolder(again){
     const items = []; for await (const f of d.values()) if (f.kind === "file") items.push(f);
     if (!again) await putChunk("folder:0", d);
     fpFolderBtn(); await fpOpen(items, d.name);
-  } catch(e){ if (e.name !== "AbortError") toast("The folder could not be opened. Use OPEN MP3s instead.", 4000); }
+  } catch(e){ if (e.name !== "AbortError") toast("The folder could not be opened. Use SINGLE FILES instead.", 4000); }
 }
 async function fpFolderBtn(){
-  if (!window.showDirectoryPicker){ $("#fp-dir").style.display = "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; return; }
+  const update = n => "↻ UPDATE + PLAY “" + n + "”", b = $("#fp-dir"), first = "📁 CHOOSE YOUR MUSIC FOLDER";
+  if (!window.showDirectoryPicker){                                     // Brave: the same button, it asks for the folder again
+    const n = localStorage.getItem("cb-folder"); b.textContent = n ? update(n) : first;
+    b.style.display = "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; return; }
   const d = (await chunksOf("folder:").catch(() => []))[0];
-  $("#fp-dir").style.display = "block"; $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = "▶ GO ON WITH “" + d.name + "”";
+  $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = update(d.name);
+  b.style.display = "block"; b.textContent = d ? "OTHER FOLDER" : first; b.classList.toggle("dark", !d); b.classList.toggle("sm", !!d);
 }
 function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA._t = null; fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
@@ -496,7 +500,7 @@ $("#pl-audio").addEventListener("play", () => fpA.pause());
 $("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) fpOpen(fs); });
 $("#fp-dirfile").addEventListener("change", e => {      // only the folder itself, not what a sync tool keeps below it
   const fs = [...e.target.files].filter(f => f.webkitRelativePath.split("/").length <= 2); e.target.value = "";
-  fpOpen(fs, (fs[0] && fs[0].webkitRelativePath.split("/")[0]) || "Folder"); });
+  const n = (fs[0] && fs[0].webkitRelativePath.split("/")[0]) || "Folder"; localStorage.setItem("cb-folder", n); fpFolderBtn(); fpOpen(fs, n); });
 $("#fp-dir").onclick = () => fpFolder(false); $("#fp-again").onclick = () => fpFolder(true); fpFolderBtn();
 $("#fp-pos").addEventListener("input", e => { FP.drag = true; $("#fp-t").textContent = fpT(+e.target.value); });
 $("#fp-pos").addEventListener("change", e => { FP.drag = false; fpA.currentTime = +e.target.value; });
