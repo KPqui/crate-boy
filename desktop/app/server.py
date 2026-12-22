@@ -793,8 +793,10 @@ def desk_state():
 
 
 # ---------------------------------------------------------------- phone link (private GitHub repo)
-LINK = {"state": "off", "msg": "", "last": "", "pulled": 0, "busy": 0, "legend_sha": None}
+LINK = {"state": "off", "msg": "", "last": "", "ok_at": "", "pulled": 0, "busy": 0, "legend_sha": None, "problems": []}
 SEEN_FILE = DATA / "phone_seen.json"
+PHONE_LOG = DATA / "phone_log.json"      # what arrived from the phone, newest last: {name, kind, label, got, state, why}
+PC_STATUS = {"h": "", "t": 0}
 PHONE_Q = []
 PHONE_LOCK = threading.Lock()
 
@@ -810,14 +812,48 @@ def make_link():
     return G.Link(c["owner"], c["repo"], c["token"], log)
 
 
-def phone_item(audio_path, meta):
-    seen = set(E.load_json(SEEN_FILE, []))
-    if audio_path.name in seen:
-        return
-    seen.add(audio_path.name)
-    E.save_json(SEEN_FILE, sorted(seen)[-5000:])
+def phone_note(name, **kw):
+    """Add or update one line of the arrivals list."""
     with PHONE_LOCK:
-        PHONE_Q.append((audio_path, meta))
+        rows = E.load_json(PHONE_LOG, [])
+        row = next((x for x in rows if x["name"] == name), None)
+        if row is None:
+            row = {"name": name, "got": dt.datetime.now().isoformat(timespec="seconds")}
+            rows.append(row)
+        row.update(kw)
+        # what is not finished is never dropped from the list, however old
+        E.save_json(PHONE_LOG, [x for x in rows[:-500] if x["state"] != "done"] + rows[-500:])
+
+
+def phone_item(path, meta):
+    """One download from the inbox. True if it was new. It only counts as received once it is safely stored here."""
+    seen = set(E.load_json(SEEN_FILE, []))
+    if path.name in seen:
+        return False
+    kind = meta.get("kind") or "note"
+    if kind == "tap":
+        if not str(meta.get("title") or "").strip():
+            raise ValueError("a rating without a title")
+        phone_process(path, meta)
+        phone_note(path.name, kind=kind, state="done", why="",
+                   label=" · ".join(str(x) for x in (meta["title"], meta.get("artist")) if x))
+    else:
+        phone_note(path.name, kind=kind, state="waiting", why="",
+                   label=meta.get("name") or ("voice note" if kind == "note" else "set recording"))
+        with PHONE_LOCK:
+            PHONE_Q.append((path, meta))
+    seen.add(path.name)
+    E.save_json(SEEN_FILE, sorted(seen)[-5000:])
+    return True
+
+
+def phone_resume():
+    """Recordings that were not finished when Crate Boy closed (or failed) are tried again at the next start."""
+    for x in E.load_json(PHONE_LOG, []):
+        p = PHONE / x["name"]
+        if x["state"] != "done" and p.exists():
+            with PHONE_LOCK:
+                PHONE_Q.append((p, E.load_json(p.with_suffix(".json"), {})))
 
 
 def phone_worker():
@@ -830,10 +866,37 @@ def phone_worker():
         LINK["busy"] += 1
         try:
             phone_process(*job)
-        except Exception:
+            phone_note(job[0].name, state="done", why="")
+        except Exception as ex:
             log("phone item failed", traceback.format_exc())
+            phone_note(job[0].name, state="error", why=f"could not be written down: {ex}")
         finally:
             LINK["busy"] -= 1
+
+
+def link_info():
+    """The phone link in plain facts, for the window."""
+    rows = E.load_json(PHONE_LOG, [])
+    c = link_cfg()
+    return {**{k: v for k, v in LINK.items() if k != "now"}, "owner": c.get("owner", ""),
+            "repo": c.get("repo", "crate-boy-data"), "has_token": bool(c.get("token")),
+            "queue": len(PHONE_Q), "legend": E.PRIVATE["loaded"], "arrived": rows[-40:][::-1],
+            "failed": sum(x["state"] == "error" for x in rows) + len(LINK["problems"]),
+            "unsorted": sum(1 for i in inbox() if i.get("src") in ("tap", "phone") and not i.get("used"))}
+
+
+def send_status(link):
+    """pc_status.json in the PRIVATE data repo: what this PC received, so the phone can say "arrived".
+    Written when something changed, and once an hour so the phone knows the PC is looking."""
+    got = sorted((Path(n).stem for n in E.load_json(SEEN_FILE, [])), key=lambda n: n.split("_", 1)[-1])[-1000:]
+    failed = [{"name": Path(x["name"]).stem, "why": x["why"]} for x in E.load_json(PHONE_LOG, []) if x["state"] == "error"]
+    body = {"version": VERSION, "got": got, "failed": failed + LINK["problems"]}
+    h = json.dumps(body)
+    if h == PC_STATUS["h"] and time.time() - PC_STATUS["t"] < 3600:
+        return
+    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    link.put_file("pc_status.json", json.dumps({"seen": now, **body}, ensure_ascii=False), "status from Crate Boy")
+    PC_STATUS.update(h=h, t=time.time())
 
 
 def _local(iso):
@@ -919,27 +982,42 @@ def link_round():
     if link is None:
         LINK.update(state="off", msg="Not connected")
         return
-    try:
+
+    def legend():
         sha, how = link.pull_legend(LEGEND_FILE, LINK["legend_sha"])
         if sha and sha != LINK["legend_sha"]:
             LINK["legend_sha"] = sha
             E.load_private(LEGEND_FILE)
-        n = G.pull_inbox(link, PHONE, phone_item, log)
-        send_wishes(link)
-        send_tracklists(link)
+        elif not sha:
+            LINK["msg"] = "legend: " + how
+
+    def pull():
+        n, LINK["problems"] = G.pull_inbox(link, PHONE, phone_item, log)
+        LINK["pulled"] += n
+
+    # each step on its own: a broken legend or tracklist must never stop the ratings from arriving
+    LINK["msg"] = "connected"
+    bad = []
+    for what, step in (("Legend", legend), ("Phone inbox", pull), ("Wishes", lambda: send_wishes(link)),
+                       ("Tracklists for the phone", lambda: send_tracklists(link)),
+                       ("Track lookup for the phone", lambda: send_pocket_lib(link)),
+                       ("Report to the phone", lambda: send_status(link))):
         try:
-            send_pocket_lib(link)
-        except G.GitHubError:
-            raise
-        except Exception:
-            log("phone lookup failed", traceback.format_exc())
-        LINK.update(state="ok", msg=("legend: " + how) if not sha else "connected",
-                    last=time.strftime("%H:%M:%S"), pulled=LINK["pulled"] + n)
-    except G.GitHubError as ex:
-        LINK.update(state="error", msg=str(ex), last=time.strftime("%H:%M:%S"))
-    except Exception as ex:
-        log("link round failed", traceback.format_exc())
-        LINK.update(state="error", msg=f"{type(ex).__name__}: {ex}", last=time.strftime("%H:%M:%S"))
+            step()
+        except Exception as ex:
+            if not isinstance(ex, G.GitHubError):
+                log("link step failed:", what, traceback.format_exc())
+            bad.append(f"{what}: {ex if isinstance(ex, G.GitHubError) else type(ex).__name__ + ': ' + str(ex)}")
+            if what == "Phone inbox" and isinstance(ex, G.GitHubError):
+                break                                   # no way through to GitHub: the rest would fail the same way
+    LINK["last"] = time.strftime("%H:%M:%S")
+    if bad:
+        if bad != LINK.get("bad"):
+            log("phone link problem:", " | ".join(bad))
+        LINK.update(state="error", msg=bad[-1] if bad[-1].startswith("Phone inbox") else " · ".join(bad))
+    else:
+        LINK.update(state="ok", ok_at=dt.datetime.now().isoformat(timespec="seconds"))
+    LINK["bad"] = bad
 
 
 def link_loop():
@@ -1024,6 +1102,68 @@ def export(fixes):
             w.writerows(descs)
     log("export", n, "tracks", len(pend_new), "pending")
     return {"n": n, "pending": len(pend_new), "path": str(path), "file": Path(path).name if path else ""}
+
+
+# ---------------------------------------------------------------- folder for the phone: tracks that still need stars
+RATE = {"busy": False, "done": 0, "total": 0, "path": "", "msg": ""}
+
+
+def track_file(t):
+    p = unquote(t.get("Location") or "").replace("file://localhost", "", 1)
+    return Path(p[1:] if re.match(r"/[A-Za-z]:", p) else p)
+
+
+def to_rate(lib):
+    """Collection tracks without stars, newest first, minus those already rated in Crate Boy but not burned yet."""
+    ids, names = set(), set()
+    cards = E.load_json(DATA / "pending.json", []) + [c for f in SESS.glob("*.json") for c in (E.load_json(f, None) or {}).get("cards", [])]
+    for c in cards + [i["tap"] for i in inbox() if i.get("tap")]:
+        if c.get("rating") and c.get("status") != "skip":
+            ids.add((c.get("match") or {}).get("trackid"))
+            names.add((E.norm(c.get("title")), E.norm(c.get("artist"))))
+    out = [t for t in lib.tracks if not E.xml_to_stars(t.get("Rating")) and t.get("TrackID") not in ids
+           and (E.norm(t.get("Name")), E.norm(t.get("Artist"))) not in names and track_file(t).suffix.lower() == ".mp3"]
+    return sorted(out, key=lambda t: t.get("DateAdded") or "", reverse=True)
+
+
+def rate_folder(n):
+    """Copy up to n unrated MP3s into a new folder in OUT. Originals are only read."""
+    try:
+        lib = library()
+        if lib is None:
+            raise RuntimeError("Load your collection first: export it from Rekordbox into IN.")
+        files, missing = [], 0
+        for t in to_rate(lib):
+            f = track_file(t)
+            if f.is_file():
+                files.append(f)
+                if len(files) == n:
+                    break
+            else:
+                missing += 1
+        gone = f" {missing} files were not found where Rekordbox says they are (drive not plugged in?)." if missing else ""
+        if not files:
+            raise RuntimeError("No MP3 without stars found." + gone)
+        need, free = sum(f.stat().st_size for f in files), shutil.disk_usage(OUT).free
+        if need > free - 1e9:
+            raise RuntimeError(f"Not enough space on this PC: {need / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free.")
+        dst = OUT / ("to rate " + time.strftime("%Y-%m-%d %H%M%S"))
+        dst.mkdir()
+        RATE.update(total=len(files), path=str(dst))
+        for f in files:
+            to = dst / f.name
+            if to.exists():
+                to = dst / f"{f.stem} ({RATE['done']}){f.suffix}"
+            shutil.copyfile(f, to)
+            RATE["done"] += 1
+        RATE["msg"] = f"{len(files)} tracks ready ({need / 1e9:.1f} GB)." + gone
+        if os.name == "nt":
+            os.startfile(str(dst))
+    except Exception as ex:
+        log("rate folder failed", traceback.format_exc())
+        RATE["msg"] = f"⚠ {ex}"
+    finally:
+        RATE["busy"] = False
 
 
 # ---------------------------------------------------------------- want list (digging list)
@@ -3272,7 +3412,8 @@ class H(BaseHTTPRequestHandler):
                                 "stats": h[0] if h else None, "error": STATE["lib_error"]},
                     "files": files, "sessions": list_sessions(), "job": STATE["job"], "xp": xp(),
                     "settings": {k: v for k, v in settings().items() if k != "github"}, "legend": E.LEGEND,
-                    "short": E.SHORT, "syn": E.SYN, "version": VERSION, "legend_loaded": E.PRIVATE["loaded"]})
+                    "short": E.SHORT, "syn": E.SYN, "version": VERSION, "legend_loaded": E.PRIVATE["loaded"],
+                    "link": link_info(), "rate": RATE})
             if u.path == "/api/desk":
                 STATE["ping"] = time.time()
                 return self.send(desk_state())
@@ -3286,10 +3427,7 @@ class H(BaseHTTPRequestHandler):
                         i["label"] = (d0["title"] + (" · " + d0["artist"] if d0["artist"] else "")) if d0["title"] else ""
                 return self.send(items)
             if u.path == "/api/link":
-                c = link_cfg()
-                return self.send({**{k: v for k, v in LINK.items() if k != "now"}, "owner": c.get("owner", ""),
-                                  "repo": c.get("repo", "crate-boy-data"), "has_token": bool(c.get("token")),
-                                  "queue": len(PHONE_Q), "legend": E.PRIVATE["loaded"]})
+                return self.send(link_info())
             if u.path == "/api/clip":
                 f = (PHONE if q.get("src") == "phone" else OUT / "desk") / safe(q.get("name", ""))
                 if not f.exists():
@@ -3698,6 +3836,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(c)
             if u.path == "/api/export":
                 return self.send(export(d.get("fixes", [])))
+            if u.path == "/api/ratefolder":
+                n = max(1, min(500, int(d.get("n") or 50)))
+                with LOCK:
+                    if RATE["busy"]:
+                        return self.send({"error": "Already copying."}, 409)
+                    RATE.update(busy=True, done=0, total=0, path="", msg="")
+                threading.Thread(target=rate_folder, args=(n,), daemon=True).start()
+                return self.send({"ok": True})
             if u.path == "/api/open":
                 target = {"out": OUT, "in": IN}.get(d.get("what"), OUT)
                 if os.name == "nt":
@@ -3745,7 +3891,7 @@ def watchdog():
     A minimized window pings rarely (the browser slows it down), so a short timeout would kill the phone sync."""
     while True:
         time.sleep(15)
-        busy = STATE["job"].get("state") in ("loading", "running") or DESK.on or DESK_STATE["busy"] or LINK["busy"] or PHONE_Q
+        busy = STATE["job"].get("state") in ("loading", "running") or DESK.on or DESK_STATE["busy"] or LINK["busy"] or PHONE_Q or RATE["busy"]
         quiet = time.time() - STATE["ping"]
         if busy:
             continue
@@ -3782,6 +3928,7 @@ def main():
     log("Crate Boy started", url)
     threading.Thread(target=library, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
+    phone_resume()
     threading.Thread(target=phone_worker, daemon=True).start()
     threading.Thread(target=link_loop, daemon=True).start()
     if settings().get("desk_auto") and D.parts_available()[0]:

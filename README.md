@@ -4,7 +4,13 @@ KP's library rating tool, in two parts.
 
 - **Phone app ("Pocket")** – open https://kpqui.github.io/crate-boy/ on the phone and "Add to home screen".
   Hold-to-talk notes and whole-set recordings. Sends them to the private inbox; the PC picks them up.
+  LIST → OPEN MP3s plays files from the phone and rates them, also without internet. The music is never uploaded.
+  SENT shows what is waiting, what arrived on the PC and what went wrong.
 - **PC app** – put `desktop/CrateBoy.bat` in its own folder and double-click it. It downloads the newest
   version on every start, sets itself up the first time, and takes over data from older CrateBoy_v1.x folders.
 
 Your legend, word list and rules are not in this public repo: they live in the private data repo.
+
+Tests (invented data only): `python -m unittest discover tests` and `node tests/pocket.cjs`.
+Changed `app.js`? Raise `?v=` in `index.html` and `sw.js`. Changed `desktop/app`? Raise `VERSION`, or PCs will not update.
+Plan for the next big change: [docs/overhaul-plan.md](docs/overhaul-plan.md).
