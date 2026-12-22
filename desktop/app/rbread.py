@@ -17,8 +17,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 PACKAGE = "pyrekordbox==0.5.0"
-FIELDS = ("id", "Name", "Artist", "Album", "Genre", "Comments", "Rating", "AverageBpm", "Tonality", "path", "DateAdded", "TotalTime", "Size")
-SQL = """select c.ID, c.Title, a.Name, b.Name, g.Name, c.Commnt, c.Rating, c.BPM, k.ScaleName, c.FolderPath, c.StockDate, c.Length, c.FileSize
+FIELDS = ("id", "Name", "Artist", "Album", "Genre", "Comments", "Rating", "AverageBpm", "Tonality", "path", "DateAdded", "TotalTime", "Size", "Year")
+SQL = """select c.ID, c.Title, a.Name, b.Name, g.Name, c.Commnt, c.Rating, c.BPM, k.ScaleName, c.FolderPath, c.StockDate, c.Length, c.FileSize, c.ReleaseYear
 from djmdContent c left join djmdArtist a on a.ID = c.ArtistID left join djmdAlbum b on b.ID = c.AlbumID
 left join djmdGenre g on g.ID = c.GenreID left join djmdKey k on k.ID = c.KeyID
 where ifnull(c.rb_local_deleted, 0) = 0 and ifnull(c.FolderPath, '') <> ''"""

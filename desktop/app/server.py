@@ -150,6 +150,7 @@ class LiveLibrary(E.Library):
             t.set("AverageBpm", f"{(d['AverageBpm'] or 0) / 100:.2f}")
             t.set("Location", "file://localhost" + ("" if p.startswith("/") else "/") + urllib.parse.quote(p, safe="/:"))
             t.set("Size", str(d.get("Size") or 0))
+            t.set("Year", str(d.get("Year") or 0))
             self.own[str(d["id"])] = t
             self.tracks.append(t)
         self.by_id = {t.get("TrackID"): t for t in self.tracks}
@@ -1555,20 +1556,19 @@ def prio(kinds, pocket, new):
 
 
 def pool_tracks(lib, lists):
-    """[(priority, track)] of the MP3s without stars in these playlists, each once, in INTAKE's order: priority,
-    latest find, newest."""
+    """[(priority, track)] of the MP3s without stars in these playlists, each once, in INTAKE's order. Within
+    club and web finds: most independent DJs, then old ones that are still played (5+ years, more than once), then newest."""
     ids = {i for p in lib.lists if p["id"] in lists and not p["error"] for i in p["ids"]}
     found = T.load(trackid_out(), dj_table()) if trackid_out() else {}
-    pocket, year = {}, time.strftime("%Y")
-    for e in pocket_index():
-        for h in e["heard"]:
-            k = T.key(*h.split(" - ", 1)) if " - " in h else h
-            pocket[k] = max(pocket.get(k, 0), e["pos"])
-    out = []
+    pocket = {T.key(*h.split(" - ", 1)) for e in pocket_index() for h in e["heard"] if " - " in h}
+    names, year, out = T.names() if found else {}, time.strftime("%Y"), []
     for t in to_rate(lib, [lib.own[i] for i in ids if i in lib.own]):      # newest first already, the sort keeps that
-        k = T.key(t.get("Artist"), t.get("Name"))
-        out.append((prio({h["kind"] for h in found.get(k, ())}, k in pocket, (t.get("DateAdded") or "").startswith(year)), -pocket.get(k, 0), t))
-    return [(p, t) for p, _, t in sorted(out, key=lambda x: x[:2])]
+        k, f = T.key(t.get("Artist"), t.get("Name")), T.found_for([(t.get("Artist"), t.get("Name"))], found) or {}
+        p = prio(f.get("kinds", []), k in pocket, (t.get("DateAdded") or "").startswith(year))
+        y = re.search(r"\d{4}", t.get("Year") or "") or re.search(r"\d{4}", (names.get(k) or {}).get("released", ""))
+        old = bool(y) and int(year) - int(y[0]) >= 5 and max(f.get("indep", 0), f.get("repeat", 0)) >= 2
+        out.append((p, -f.get("indep", 0) if p < 2 else 0, p < 2 and not old, t))
+    return [(x[0], x[3]) for x in sorted(out, key=lambda x: x[:3])]
 
 
 def pool_fit(tracks, gb):

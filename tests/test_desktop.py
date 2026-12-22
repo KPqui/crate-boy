@@ -441,6 +441,20 @@ class ReadRekordbox(TwoWay):
         self.assertTrue((S.POOL_DIR / "mine.mp3").exists())
         self.assertEqual(len(list(m.rglob("*.mp3"))), 4)           # the originals are all there
 
+    def test_order_of_finds_most_djs_then_old_but_still_played_then_newest(self):
+        rows = [[str(i), n, "Nobody", None, None, "", 0, 0, None, f"/m/{n}.mp3", f"2020-01-{i + 1:02}", 300, 1, y]
+                for i, (n, y) in enumerate([("Classic", 2001), ("Many", 2024), ("Fresh", 2024), ("Once", 2001), ("Newer", 2024), ("Plain old", 1999), ("Plain", 2024)])]
+        S.STATE["live"] = S.LiveLibrary(rows, None, [{"id": "a", "name": "x", "folder": "", "smart": True, "ids": [r[0] for r in rows], "error": ""}])
+        tid = TMP / "ordertid"
+        for rec, who in (("DJ One", ["Many", "Classic", "Fresh", "Once", "Newer"]), ("DJ Two", ["Many", "Classic", "Fresh"]), ("DJ Three", ["Many"])):
+            d = tid / "web sets" / f"{rec}_trackid"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "tracklist.csv").write_text("artist,title,status,hits\n" + "".join(f"Nobody,{w},locked,5\n" for w in who))
+        djs = {"dj one": ["One"], "dj two": ["Two"], "dj three": ["Three"]}
+        with unittest.mock.patch.object(S, "trackid_out", lambda: tid), unittest.mock.patch.object(S, "dj_table", lambda: djs):
+            got = [(p, t.get("Name")) for p, t in S.pool_tracks(S.library(), ["a"])]
+        self.assertEqual(got, [(1, "Many"), (1, "Classic"), (1, "Fresh"), (1, "Newer"), (1, "Once"), (3, "Plain"), (3, "Plain old")])
+
     def test_a_match_survives_when_rekordbox_cannot_be_read(self):
         self.located("One", age=10)
         self.read()
