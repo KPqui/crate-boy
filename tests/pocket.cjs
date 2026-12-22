@@ -100,7 +100,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   // a folder that is remembered: after a restart one tap goes on, a file that was taken out meanwhile is passed over
   await page.addInitScript(() => { window.showDirectoryPicker = async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate", { create: true });
     for (const n of ["a - gone.mp3", "Folder Guy - Folder Tune.mp3", "Next Guy - Next Tune.mp3"]){ const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(await (await fetch("/tests-sound")).blob()); await w.close(); } return d; }; });
-  await page.reload(); await sleep(500); await tab("list"); await page.click("#fp-dir");
+  await page.reload(); await sleep(500); await tab("list"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-dir");
   await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("list"); await shot("5b-folder");
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); await d.removeEntry("a - gone.mp3"); FileSystemHandle.prototype.requestPermission = async () => "granted"; });
   await page.click("#fp-again"); await until("goes on", async () => (await val("#tp-title")) === "Folder Tune");

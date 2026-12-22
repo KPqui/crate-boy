@@ -413,6 +413,23 @@ class ReadRekordbox(TwoWay):
         self.assertEqual(live(T1=4), [2, 3])
         cfg(gb=4)
         self.assertEqual(live(T1=4), [3])                          # the newest fit
+        tid = TMP / "pooltid"
+        for kind, who in (("pocket", "T0"), ("web", "T2")):
+            d = tid / next(k for k, v in S.T.KINDS.items() if v == kind) / f"{kind}_trackid"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "tracklist.csv").write_text(f"artist,title,status,hits\nNobody,{who},locked,5\n")
+        with unittest.mock.patch.object(S, "trackid_out", lambda: tid):
+            self.assertEqual(live(T1=4), [2])                      # found in a set online: before the newest
+            S.E.save_json(S.INBOX, [])
+            for f in S.SESS.glob("*.json"):
+                f.unlink()
+            self.assertEqual(live(T1=4), [0])                      # heard in a club: before everything
+            cfg()
+            live(T1=4)
+            self.assertEqual((S.pool_info()["prio"], S.pocket_lib()["pool"]), ([1, 1, 0, 1], ["same.mp3", "t2.mp3", "t3.mp3"]))
+        self.rate("T0", 5)
+        cfg(gb=4)
+        self.assertEqual(live(T1=4), [3])
         i = S.pool_info()
         self.assertEqual((i["total"], i["fits"], [p["n"] for p in i["playlists"]], [p["all"] for p in i["playlists"]]), ({"n": 2, "gb": 8.0}, {"n": 1, "gb": 4.0}, [1, 2], [3, 2]))
         cfg()

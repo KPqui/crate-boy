@@ -394,7 +394,8 @@ async function fileTags(f){
 const isMusic = f => /^audio\//.test(f.type || "") || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name);
 /* items: files, or entries of a remembered folder (a hundred of those would be slow to open, so each is opened when its turn comes) */
 async function fpOpen(items, folder){
-  const files = [...items].filter(isMusic).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const rank = new Map(LIB.pool.map((n, i) => [n, i])), at = f => rank.has(f.name) ? rank.get(f.name) : 1e9;      // the PC's priority first, then by name
+  const files = [...items].filter(isMusic).sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   if (!files.length){ toast("No music files in there."); return; }
   if (fpOn()) fpStop();
   const tracks = FP.tracks = files.map(f => ({ key: f.getFile ? f.name + "|folder" : f.name + "|" + f.size, file: f.getFile ? null : f, handle: f.getFile ? f : null, name: f.name, ...nameTags(f.name) }));
@@ -504,7 +505,7 @@ $("#pl").addEventListener("toggle", () => { if ($("#pl").open && !PL.sets.length
 /* ------------------------------------------------------------ fast entry: your library on the phone
    pocket_lib.json.gz (written by Crate Boy on the PC to the private repo): your genre words with how often you
    use them together, and every track you might name (stick / intake / wants / collection). */
-const LIB = { tracks: [], genres: [], combos: [], gs: [], made: "", by: new Map() };
+const LIB = { pool: [], tracks: [], genres: [], combos: [], gs: [], made: "", by: new Map() };
 const unacc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const lnorm = s => unacc(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 async function gunzipJSON(blob){
@@ -512,7 +513,7 @@ async function gunzipJSON(blob){
   return JSON.parse(await new Response(st).text());
 }
 function libUse(J){
-  LIB.genres = J.genres || []; LIB.combos = J.combos || []; LIB.gs = J.gs || []; LIB.made = J.made || "";
+  LIB.genres = J.genres || []; LIB.combos = J.combos || []; LIB.gs = J.gs || []; LIB.made = J.made || ""; LIB.pool = J.pool || [];
   LIB.by = new Map();
   LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi]) => {
     const t = { title, artist, src, stars, genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };

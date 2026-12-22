@@ -983,11 +983,11 @@ def pocket_lib():
             g = t.get("Genre", "")
             fields.append(g)
             add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g)
-    gs = {}
+    gs, pool = {}, E.load_json(POOL_FILE, {})
     for r in rows:
         r[4] = gs.setdefault(r[4], len(gs)) if r[4] else -1
     return {"v": 1, "made": dt.datetime.now().isoformat(timespec="minutes"), **genre_vocab(fields),
-            "gs": list(gs), "tracks": rows}
+            "gs": list(gs), "tracks": rows, "pool": sorted(pool, key=lambda n: pool[n].get("rank", 0))}
 
 
 def send_pocket_lib(link, force=False):
@@ -1549,19 +1549,35 @@ def pool_cfg():
     return {"lists": [], "gb": 20, "on": False, **settings().get("pool", {})}
 
 
+def prio(kinds, pocket, new):
+    """The order everything new is offered in: 0 heard in a club, 1 found in a set online, 2 new this year, 3 the rest."""
+    return 0 if "pocket" in kinds else 1 if pocket or "web" in kinds else 2 if new else 3
+
+
 def pool_tracks(lib, lists):
-    """The MP3s without stars in these playlists, newest first, each once."""
+    """[(priority, track)] of the MP3s without stars in these playlists, each once, in INTAKE's order: priority,
+    latest find, newest."""
     ids = {i for p in lib.lists if p["id"] in lists and not p["error"] for i in p["ids"]}
-    return to_rate(lib, [lib.own[i] for i in ids if i in lib.own])
+    found = T.load(trackid_out(), dj_table()) if trackid_out() else {}
+    pocket, year = {}, time.strftime("%Y")
+    for e in pocket_index():
+        for h in e["heard"]:
+            k = T.key(*h.split(" - ", 1)) if " - " in h else h
+            pocket[k] = max(pocket.get(k, 0), e["pos"])
+    out = []
+    for t in to_rate(lib, [lib.own[i] for i in ids if i in lib.own]):      # newest first already, the sort keeps that
+        k = T.key(t.get("Artist"), t.get("Name"))
+        out.append((prio({h["kind"] for h in found.get(k, ())}, k in pocket, (t.get("DateAdded") or "").startswith(year)), -pocket.get(k, 0), t))
+    return [(p, t) for p, _, t in sorted(out, key=lambda x: x[:2])]
 
 
 def pool_fit(tracks, gb):
     out, left = [], gb * 1e9 if gb else float("inf")
-    for t in tracks:
+    for p, t in tracks:
         left -= int(t.get("Size") or 0)
         if left < 0:
             break
-        out.append(t)
+        out.append((p, t))
     return out
 
 
@@ -1577,7 +1593,8 @@ def pool_info():
             out["playlists"].append({"id": p["id"], "name": p["name"], "folder": p["folder"], "smart": p["smart"], "error": p["error"], "all": len(ts),
                                      **total([t for t in ts if id(t) in ready])})
         want = pool_tracks(lib, cfg["lists"])
-        out.update(total=total(want), fits=total(pool_fit(want, cfg["gb"])))
+        fit = pool_fit(want, cfg["gb"])
+        out.update(total=total([t for _, t in want]), fits=total([t for _, t in fit]), prio=[sum(p == k for p, _ in fit) for k in range(4)])
     return out
 
 
@@ -1591,7 +1608,7 @@ def pool_sync():
     if broken or gone:
         POOL["msg"] = "⚠ paused: " + (f"the rules of {', '.join(broken)} can't be read" if broken else "a chosen playlist is no longer in Rekordbox. Choose again")
         return
-    want = {t.get("TrackID"): t for t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"])}
+    want = {t.get("TrackID"): t for _, t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"])}
     have, added, removed, missing = E.load_json(POOL_FILE, {}), 0, 0, 0
     POOL_DIR.mkdir(exist_ok=True)
     now = {lib.alias.get(v["tid"], v["tid"]): k for k, v in have.items()}
@@ -1629,7 +1646,11 @@ def pool_sync():
             E.save_json(POOL_FILE, have)
             added += 1
             POOL["msg"] = f"copying {k + 1} of {len(todo)}"
-        E.save_json(POOL_FILE, have)
+        rank = {tid: k for k, tid in enumerate(want)}
+        for v in have.values():
+            v["rank"] = rank.get(v["tid"], len(rank))       # the phone plays them in this order
+        if have != E.load_json(POOL_FILE, {}):
+            E.save_json(POOL_FILE, have)
         POOL["msg"] = f"{len(have)} tracks in the folder" + (f" · {missing} not found where Rekordbox says they are" if missing else "")
         POOL["at"] = dt.datetime.now().isoformat(timespec="seconds")
         if added or removed:
@@ -2117,17 +2138,11 @@ def intake_state(fresh=False):
     # Pocket ID albums first (newest night = latest in the playlist first), the rest as they were
     # pushed back ("later") go below the rest, "discard?" at the very bottom
     # order: club finds (pocket) first, then web-set finds, then new this year (newest first), then the rest
-    def prio(a):
-        f = a["found"] or {}
-        if "pocket" in f.get("kinds", []):
-            return 0
-        if a["pocket"] or "web" in f.get("kinds", []):
-            return 1
-        return 2 if a["new"] else 3
-    albums.sort(key=lambda a: ({"": 0, "later": 1, "discard": 2}.get(a["mark"], 0), prio(a),
+    for a in albums:
+        a["prio"] = prio((a["found"] or {}).get("kinds", []), a["pocket"], a["new"])
+    albums.sort(key=lambda a: ({"": 0, "later": 1, "discard": 2}.get(a["mark"], 0), a["prio"],
                                -(a["pocket"] or {}).get("pos", 0), -int((a.get("added") or "0").replace("-", "") or 0), a["mark_t"]))
     for a in albums:
-        a["prio"] = prio(a)
         a.pop("tracks", None)
         a.pop("keys", None)
     out.update(dupcheck={"busy": DUP["busy"], "error": DUP.get("error", "")}, albums=albums, folders=folders, words=learned["words"], all_words=learned.get("all_words", []), groups=learned.get("groups", []), pocket_total=sum(1 for a in albums if a["pocket"]))
