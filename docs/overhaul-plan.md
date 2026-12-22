@@ -1,7 +1,18 @@
-# Plan: Crate Boy with fewer screens (proposal, nothing built or removed yet)
+# Plan: Crate Boy with fewer screens
 
 **Goal.** You rate music. Crate Boy does the rest and only stops at what it cannot decide.
 Ten tabs on the PC become four.
+
+**Where it leads: a two-way update.** You open Crate Boy, and phone, Crate Boy and Rekordbox bring each other up to date.
+
+| Way | 2.31.0 | Still by hand | Next step |
+|---|---|---|---|
+| Phone → Crate Boy | by itself, certain ratings are ready at once | unclear ones, spoken notes | notes become cards by themselves |
+| Crate Boy → phone | by itself: lists, track lookup, what arrived | music folder by USB | none planned |
+| Rekordbox → Crate Boy | read from the export | export the collection | read Rekordbox's database directly, only reading, so no export is needed |
+| Crate Boy → Rekordbox | import file made by itself, a finished import is noticed in the next export | import it, sync the sticks | write directly, first tested on a copy (choice A in [decisions.md](decisions.md)) |
+
+**Rule for every removal:** whatever could be seen, changed or undone before stays reachable, and the change says where.
 
 ## What is slow today
 
@@ -83,15 +94,17 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 
 0. Done in 2.28.0, from the [field check](decisions.md): newest rating wins, daily backup, damaged files are never
    treated as empty, "fix last" on the phone.
-1. Tapped ratings go straight to "ready", notes become cards by themselves. Biggest gain, small change.
-2. HOME with the to-do list and the Rekordbox steps; SAVE disappears.
-3. RATE from DESK + SORT + CHECK.
-4. SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS.
-5. Phone page to three tabs.
-6. Remove what stayed hidden, and replace names and initials left in the public code with neutral words.
+1. Done in 2.31.0: tapped ratings go straight to "ready". Open: spoken notes become cards by themselves.
+2. Done in 2.31.0: HOME shows the three ways, everything on its way to Rekordbox (with CHANGE) and the next step there;
+   SAVE is gone. Its parts: import file, waiting ratings, tidied comments, older export, backup reminder and import
+   folder are all on HOME.
+3. New, next: read Rekordbox directly, only reading.
+4. RATE from DESK + SORT + CHECK.
+5. SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS.
+6. Phone page to three tabs.
+7. Remove what stayed hidden, and replace names and initials left in the public code with neutral words.
 
 ## Questions before building
 
 1. Is the table right, above all the "remove" lines?
-2. May an exact match (title and artist) skip the check completely?
-3. Start with step 1 only, and look at it before the rest?
+2. Answered: an exact match (title and artist, one track only) skips the check.

@@ -21,9 +21,9 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   const CB = path.join(TMP, "cb"); fs.cpSync(path.join(ROOT, "desktop/app"), path.join(CB, "app"), { recursive: true });
   fs.mkdirSync(path.join(CB, "OUT/.crateboy"), { recursive: true }); fs.mkdirSync(path.join(CB, "IN"));
   fs.writeFileSync(path.join(CB, "OUT/.crateboy/settings.json"), JSON.stringify({ github: { owner: "someone", repo: "data", token: "x" }, intake: Object.fromEntries(["drop", "flac", "mp3"].map(k => [k, path.join(TMP, k)])) }));
-  fs.writeFileSync(path.join(CB, "IN/collection.xml"), `<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>${files.map((f, i) => `<TRACK TrackID="${i}" Name="Tune ${i}" Artist="Nobody" Rating="0" DateAdded="2030-01-0${i + 1}" Location="file://localhost${encodeURI(f)}"/>`).join("")}</COLLECTION></DJ_PLAYLISTS>`);
+  fs.writeFileSync(path.join(CB, "IN/collection.xml"), `<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>${files.map((f, i) => `<TRACK TrackID="${i}" Name="${i === 1 ? "Second &lt;b&gt;Tune&lt;/b&gt;" : "Tune " + i}" Artist="${i === 1 ? "Another &amp; Friend" : "Nobody"}" Rating="0" DateAdded="2030-01-0${i + 1}" Location="file://localhost${encodeURI(f)}"/>`).join("")}</COLLECTION></DJ_PLAYLISTS>`);
   // an album that is filed already, and the same music from another source waiting in NEW MUSIC, next to a new one
-  for (const [to, f] of [["mp3/Dub/Filed release", 0], ["flac/Dub/Filed release", 0], ["drop/Second source", 0], ["drop/Brand new", 1]]){
+  for (const [to, f] of [["mp3/Dub/Filed release", 0], ["flac/Dub/Filed release", 0], ["drop/Second source", 0], ["drop/Brand new", 3]]){
     fs.mkdirSync(path.join(TMP, to), { recursive: true }); fs.copyFileSync(files[f], path.join(TMP, to, "some name.mp3")); }
   run("python3", [path.join(__dirname, "fake_github.py"), String(GH)]);
   const startPC = () => run("python3", ["server.py"], { cwd: path.join(CB, "app"), env: { ...process.env, CRATEBOY_NO_BROWSER: "1", CRATEBOY_GH_API: `http://127.0.0.1:${GH}` } });
@@ -103,9 +103,19 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
 
   // the PC window
   const pc = await br.newPage({ viewport: { width: 1180, height: 920 }, deviceScaleFactor: 2 }); pc.on("pageerror", e => errors.push("PC: " + e.message));
-  await pc.goto(`http://127.0.0.1:${PC}/`); await until("quest", async () => /2 from the phone arrived/.test(await pc.textContent("#quests")));
-  await pc.click("#torate button:nth-of-type(1)"); await until("folder", async () => /4 tracks ready/.test(await pc.textContent("#torate"))); await shot("7-pc-home", pc);
-  assert.equal(fs.readdirSync(path.join(CB, "OUT", fs.readdirSync(path.join(CB, "OUT")).find(d => d.startsWith("to rate")))).length, 4);
+  await pc.goto(`http://127.0.0.1:${PC}/`); await until("the unsure one waits", async () => /1 cards waiting in Ratings/.test(await pc.textContent("#quests")));
+  // the rating that fits exactly one track went into the import file without a click
+  await until("import file made", async () => /1 change in the file/.test(await pc.textContent("#sync"))); const RB = path.join(CB, "OUT/crateboy_import.xml");
+  assert.match(fs.readFileSync(RB, "utf8"), /Name="Second &lt;b&gt;Tune&lt;\/b&gt;"[^>]*Rating="153"/);
+  assert.equal(await pc.$$eval("#tabs .tab", t => t.length), 9); await shot("7a-pc-sync", pc); await pc.click("#rdy summary");
+  // CHANGE: opens it in SORT, out of the file; four stars, keep, and the file is made again
+  await pc.click("#rdy-l button"); await until("in SORT", async () => pc.evaluate(() => view === "sort" && card().title === "Second <b>Tune</b>" && card().status === "new")); assert.ok(!fs.existsSync(RB));
+  await pc.keyboard.press("4"); await pc.keyboard.press("Enter"); await sleep(700); await pc.click('.tab[data-v="crate"]');
+  await until("changed file", async () => fs.existsSync(RB) && /Rating="204"/.test(fs.readFileSync(RB, "utf8")));
+  // a tidied comment from CHECK joins it
+  await pc.evaluate(() => api("/api/fixes", { add: [{ trackid: "0", comment: "A" }] })); await until("fix joined", async () => /Comments="A"/.test(fs.readFileSync(RB, "utf8")));
+  await pc.click("#torate button:nth-of-type(1)"); await until("folder", async () => /3 tracks ready/.test(await pc.textContent("#torate"))); await shot("7-pc-home", pc);
+  assert.equal(fs.readdirSync(path.join(CB, "OUT", fs.readdirSync(path.join(CB, "OUT")).find(d => d.startsWith("to rate")))).length, 3);
   await pc.click('.tab[data-v="dig"]'); await until("arrivals", async () => /Sample Artist/.test(await pc.textContent("#lk-list"))); await shot("8-pc-link", pc);
   await pc.setViewportSize({ width: 700, height: 700 }); await shot("9-pc-narrow", pc);
   // INTAKE warns about music that is already there, in the list and again before filing

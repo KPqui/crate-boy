@@ -108,9 +108,6 @@ def format_tags(tags):
     return " / ".join(parts)
 
 
-def tags_empty(tags):
-    return not (tags["energy"] or tags["vibe"] or tags["elem"] or tags["role"])
-
 
 # ---------------------------------------------------------------- offline draft translator
 NUM = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
@@ -392,16 +389,6 @@ def speech_parts(text):
     after = re.split(r"[.!?,;]|\s(?:is|was|which|who|that|and it|feels|with|it's)\s", t[m.end():], maxsplit=1)[0].split()[:5]
     return norm(" ".join(before)), norm(" ".join(after))
 
-
-def speech_head(text):
-    """The bit of a note that names the track: around the first "X by Y", else the opening words."""
-    t = " ".join((text or "").split())
-    m = re.search(r"(?i)\bby\b", t)
-    if m:
-        before = re.split(r"[.!?]\s", t[:m.start()])[-1].split()[-9:]
-        after = re.split(r"[.!?,;]|\s(?:is|was|which|who|that|and it|feels|with|it's)\s", t[m.end():], maxsplit=1)[0].split()[:5]
-        return norm(" ".join(before + after))
-    return norm(" ".join(t.split()[:12]))
 
 
 def squash(s):

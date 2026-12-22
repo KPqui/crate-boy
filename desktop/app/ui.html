@@ -320,7 +320,6 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <button class="tab" data-v="dig">DIG<small>INBOX</small></button>
         <button class="tab" data-v="desk">DESK<small>MIC</small></button>
         <button class="tab" data-v="sort">SORT<small>RATE</small></button>
-        <button class="tab" data-v="save">SAVE<small>EXPORT</small></button>
         <button class="tab" data-v="check">CHECK<small>CLEANUP</small></button>
         <button class="tab" data-v="intake">INTAKE<small>NEW MUSIC</small></button>
         <button class="tab" data-v="wants">WANTS<small>DIG LIST</small></button>
@@ -353,7 +352,11 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <p class="muted" id="bkline" style="font-size:16px"></p>
           </div>
           <div class="col">
-            <h3 style="margin-top:0">MUSIC TO RATE ON THE PHONE</h3>
+            <h3 style="margin-top:0">UP TO DATE?</h3>
+            <div class="box" id="sync"></div>
+            <details class="box" id="rdy" style="display:none;margin-top:12px"><summary id="rdy-h" class="mono" style="cursor:pointer"></summary><div id="rdy-l" class="list" style="margin-top:8px;max-height:340px;overflow:auto"></div></details>
+            <div id="back"></div>
+            <h3>MUSIC TO RATE ON THE PHONE</h3>
             <div class="box" id="torate" style="margin-bottom:12px"></div>
             <div class="box" id="crate-box"></div>
           </div>
@@ -489,34 +492,6 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         </div>
       </div>
 
-      <!-- ===================== SAVE ===================== -->
-      <div class="view" id="v-save">
-        <div class="row">
-          <div class="col">
-            <h2>BURN TO REKORDBOX</h2>
-            <div class="box" id="save-sum"></div>
-            <h3>PRE-FLIGHT</h3>
-            <div class="box">
-              <label style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" id="bk" style="width:22px;height:22px"> I made a Rekordbox backup today (File → Library → Backup Library)</label>
-              <label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:6px"><input type="checkbox" id="fresh" style="width:22px;height:22px"> The collection in IN is a fresh export (otherwise newer cues or edits get overwritten)</label>
-            </div>
-            <div style="margin-top:14px"><button class="btn dark" id="burn" onclick="burn()">BURN IMPORT FILE</button></div>
-            <div id="burn-res" style="margin-top:14px"></div>
-          </div>
-          <div class="col">
-            <h3 style="margin-top:0">HOW THE IMPORT WORKS</h3>
-            <div class="box" style="font-size:19px;line-height:1.15">
-              1. Rekordbox → Preferences → Advanced → Database → <b>rekordbox xml</b>: Imported Library = <b>crateboy_import.xml</b> in OUT (always the same file, set it once).<br><br>
-              2. Sidebar → <b>rekordbox xml</b> → Playlists → <b>Crate Boy …</b><br><br>
-              3. Select all tracks → right-click → <b>Import To Collection</b>.<br><br>
-              4. First time ever: do it with 2–3 tracks and check that cues, grid and key stayed. Only rating, comment and genre should change.
-            </div>
-            <h3>NOT IN YOUR CRATE YET</h3>
-            <div class="box" style="font-size:19px">Cards marked PENDING (or kept without a match) wait in the PENDING session. Every time you load a new collection export, Crate Boy looks for them again.</div>
-          </div>
-        </div>
-      </div>
-
       <!-- ===================== INTAKE ===================== -->
       <div class="view" id="v-intake">
         <h2>INTAKE · NEW ALBUMS INTO YOUR CRATE</h2>
@@ -599,7 +574,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div id="go"></div>
         <div id="health"></div>
         <div id="card"></div>
-        <div id="back"></div>
+        <p class="fz muted" style="font-size:17px">Your ratings go back to Rekordbox and the sticks from HOME. <button class="btn sm" onclick="show('crate')">HOME ▶</button></p>
         <details class="gohand" id="fz-hand" ontoggle="if(this.open)loadFuse()"><summary>BY HAND · one recording at a time, with every option</summary>
         <div class="row">
           <div class="col" style="flex:0 0 330px">
@@ -743,7 +718,7 @@ async function goLoad(){clearTimeout(GOP.t);let p;try{p=await api("/api/go")}cat
     (c.sticks.length?c.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""}${s.error?" · can't read":" · "+s.n+" HISTORIES"}</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
     (p.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
   for(const n of p.new)if(!(n.take in GOP.pick))GOP.pick[n.take]=n.on;
-  goRender();bkLoad();cdLoad();hlLoad();
+  goRender();cdLoad();hlLoad();
   if(view==="fuse")GOP.t=setTimeout(goLoad,p.go.running||(CD.p&&CD.p.job&&CD.p.job.busy)?2000:6000)}
 function goStateTxt(it){const G=(LB.srv&&LB.srv.gear)||{};
   if(it.state==="bringing")return`${({LISTENING:"LISTENING",MASTERING:"MASTERING",COPYING:"COPYING",CHECKING:"CHECKING",JOINING:"JOINING","LISTENING CHECK":"LISTENING CHECK"})[G.step]||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`;
@@ -827,32 +802,50 @@ async function cdClear(){const p=CD.p;const clear=p.rows.filter(r=>CD.on[r.take]
 
 /* ======================================================= BACK: ratings into Rekordbox, sticks refreshed */
 let BK={s:null,burning:false};
-async function bkLoad(){try{BK.s=await api("/api/back")}catch(e){return}
-  const b=BK.s;if(b.fresh&&b.todo&&!BK.burning&&!(b.burned.at&&!b.done)){BK.burning=true;try{await api("/api/back/burn",{});beep(SFX.keep);BK.s=await api("/api/back")}catch(e){}BK.burning=false}
-  bkRender()}
-function bkRender(){const b=BK.s,el=$("back");if(!b||!el)return;
+async function bkLoad(){BK.at=Date.now();try{BK.s=await api("/api/back")}catch(e){return}
+  if(BK.s.fresh&&BK.s.can_burn)return bkBurn();bkRender()}
+async function bkBurn(anyway){if(BK.burning)return;BK.burning=true;
+  try{await api("/api/back/burn",{anyway:!!anyway});beep(SFX.keep)}catch(e){}
+  try{BK.s=await api("/api/back")}catch(e){}BK.burning=false;bkRender()}
+/* the three ways, in one look: phone, Rekordbox to here, here to Rekordbox */
+function syncRender(){const b=BK.s,l=S.link||{},line=(ok,name,txt,btn="")=>`<div class="item"><span class="pill">${ok?"✓":"!"}</span><span class="nm" style="white-space:normal"><b>${name}</b><br>${txt}</span>${btn}</div>`;
+  const e=b.export,age=e.age_min==null?"":e.age_min<60?e.age_min+" min":e.age_min<2880?Math.round(e.age_min/60)+" h":Math.round(e.age_min/1440)+" days",old=!e.name||b.rb_changed;
+  $("sync").innerHTML=`<div class="list">`+
+    line(l.state==="ok"&&!l.failed,"PHONE ⇄ CRATE BOY",l.state==="ok"?`up to date, looked at ${esc(l.last)}${l.failed?` · ${l.failed} with a problem`:""}`:l.state==="off"?"not connected":esc(l.msg),`<button class="btn sm" onclick="show('dig')">SEE</button>`)+
+    line(!old,"REKORDBOX → CRATE BOY",!e.name?"no collection yet: export it from Rekordbox":`your collection from ${age} ago${b.rb_changed?" · Rekordbox changed since: export again when you like":""}`)+
+    line(!b.todo&&(!b.burned.at||b.done),"CRATE BOY → REKORDBOX",b.burned.at&&!b.done?(b.imported?"imported, the last check is open (below)":`${b.ready_n+b.fixes} change${b.ready_n+b.fixes===1?"":"s"} in the file, waiting for your import (below)`):b.todo?`${b.todo} waiting for a fresh export (below)`:"nothing waiting")+`</div>`;
+  const n=b.ready_n+b.fixes+b.pending;$("rdy").style.display=n?"":"none";
+  $("rdy-h").textContent=`ON THE WAY TO REKORDBOX (${b.ready_n+b.fixes})${b.pending?` · ${b.pending} NOT IN YOUR COLLECTION YET`:""}`;
+  $("rdy-l").innerHTML=(b.pending?`<div class="item"><span class="nm" style="white-space:normal">${b.pending} rated, but the track is not in your collection yet. They go along by themselves once it is.</span><button class="btn sm" onclick="openSession('pending')">OPEN</button></div>`:"")+
+    (b.fixes?`<div class="item"><span class="nm">${b.fixes} tidied comment${b.fixes===1?"":"s"} from CHECK</span><button class="btn sm" onclick="fixDrop()">DROP</button></div>`:"")+
+    b.ready.map(r=>`<div class="item"><span class="nm" style="white-space:normal">${esc(r.title)} · ${esc(r.artist)}<br><span class="muted">${r.rating!=null?r.rating+"★ ":""}${esc([r.tags,r.genre].filter(Boolean).join(" · "))}${r.auto?" · matched by itself":""}</span></span><button class="btn sm" data-c="${esc(r.id)}" onclick="rdyChange(this.dataset.c)" title="takes it off this list and opens it in SORT">CHANGE</button></div>`).join("")+
+    (b.ready_n>b.ready.length?`<span class="muted">and ${b.ready_n-b.ready.length} more</span>`:"")}
+async function rdyChange(id){try{const r=await api("/api/back/change",{id});await openSession(r.sid);const i=sess.cards.findIndex(c=>c.id===id);if(i>=0)go(i)}catch(e){bkLoad()}}
+async function fixDrop(){if(!confirm("Drop the tidied comments? Nothing changes in Rekordbox. CHECK finds them again."))return;await api("/api/fixes",{clear:true});bkLoad()}
+function bkRender(){const b=BK.s,el=$("back");if(!b||!el||!S.link)return;syncRender();
   const active=b.todo||(b.burned.at&&!b.done);
-  if(!active){el.innerHTML=b.burned.at&&b.done&&b.burned_age_h<36?`<div class="bk"><div class="godone">✓ ALL BACK · ${b.burned.n} TRACKS IN REKORDBOX · STICKS READY TO EJECT</div></div>`:"";return}
+  if(!active){el.innerHTML=b.burned.at&&b.done&&b.burned_age_h<36?`<div class="bk"><div class="godone">✓ ALL BACK · ${b.burned.n} TRACKS IN REKORDBOX${b.synced_any?" · STICKS READY TO EJECT":" · SYNC YOUR STICKS NEXT"}</div></div>`:"";return}
   const st=[],cur=!!b.burned.at&&!b.done;
   const s2=cur, s1=s2||b.fresh, s3=cur&&b.imported, s4=s3&&b.synced_any, s5=false;
   const step=(ok,wait,n,html)=>`<div class="bkstep ${ok?"ok":wait?"wait":""}"><div class="n">${ok?"✓":n}</div><div class="b">${html}</div></div>`;
   st.push(step(s1,false,1,s1?`Fresh collection export in Crate Boy: ${esc(b.export.name)}${b.export.age_min!=null?` (${b.export.age_min<60?b.export.age_min+" min":Math.round(b.export.age_min/60)+" h"} old)`:""}.`:
-    `In Rekordbox: <b>File → Export Collection in xml format</b>, and save it into<br><code>${esc(b.in_dir)}</code><small>Replace the old one. Crate Boy sees it by itself. It has to be fresh, because the import copies whole tracks, cues included.</small>`));
+    `In Rekordbox: <b>File → Export Collection in xml format</b>, and save it into<br><code>${esc(b.in_dir)}</code><small>Replace the old one. Crate Boy sees it by itself. It has to be fresh, because the import copies whole tracks, cues included.</small>${b.can_burn&&b.export.name?`<div style="margin-top:6px"><button class="btn sm" onclick="if(confirm('Only if you changed no cues, grids or tags in Rekordbox since that export: the import would undo them. Use the export you have?'))bkBurn(true)">NOTHING CHANGED: USE THE ONE FROM ${b.export.age_min<2880?Math.round(b.export.age_min/60)+" H":Math.round(b.export.age_min/1440)+" DAYS"} AGO</button></div>`:""}`));
   st.push(step(s2,!s1,2,s2?`Import file made: ${b.burned.n} tracks with your new stars and tags (${esc(b.burned.at)}).`:
     `Crate Boy makes the import file by itself as soon as the export is in${b.todo?` (${b.todo} tracks waiting)`:""}.`));
   st.push(step(s3,!s2,3,s3?"Imported into your Rekordbox collection.":
-    `In Rekordbox: left side <b>rekordbox xml</b> (click its ⟳ refresh) → <b>Playlists → ${esc(b.burned.playlist||"Crate Boy …")}</b> → click a track, <b>Ctrl+A</b> → right-click → <b>Import To Collection</b>.
-     ${b.set_up?"":`<small>Only the first time: Rekordbox → Preferences → Advanced → Database → rekordbox xml → Imported Library = <code>${esc(b.fixed)}</code> (always the same file from now on).</small>`}
-     ${s2?`<div style="margin-top:8px"><button class="btn dark" onclick="bkMark({imported:true})">DONE IN REKORDBOX ▶</button></div>`:""}`));
+    `First a backup: <b>File → Library → Backup Library</b>. Then in Rekordbox: left side <b>rekordbox xml</b> (click its ⟳ refresh) → <b>Playlists → ${esc(b.burned.playlist||"Crate Boy …")}</b> → click a track, <b>Ctrl+A</b> → right-click → <b>Import To Collection</b>.
+     ${b.set_up?"":`<small>Only the first time: Rekordbox → Preferences → Advanced → Database → rekordbox xml → Imported Library = <code>${esc(b.fixed)}</code> (always the same file from now on). Try 2 or 3 tracks first and check that cues, grid and key stayed.</small>`}
+     ${s2?`<div style="margin-top:8px"><button class="btn dark" onclick="bkMark({imported:true,ts:BK.s.ts})">DONE IN REKORDBOX ▶</button></div>`:""}`));
   st.push(step(s4,!s3,4,s4?`Stick${(b.sticks||[]).filter(x=>x.synced).length>1?"s":""} updated: ${(b.sticks||[]).filter(x=>x.synced).map(x=>esc(fzDrive(x.root))).join(", ")||"yes"}.`:
     `Plug in the rate stick (and your main sticks) and click each one under <b>Devices</b> in Rekordbox. Its synced playlists update by themselves: rated tracks drop out of the to-rate lists.
      <small>Only the first time: in the stick's <b>Sync Manager</b>, tick "Synchronize playlists with a device" and the playlists it should carry. Crate Boy ticks this step off when it sees the stick change.</small>`));
   st.push(step(s5,!s4,5,s5?`Checked: all ${b.verified.of} new ratings are in the new collection export. Sticks are ready to eject.`:
     b.verified?`New export found, but only ${b.verified.ok} of ${b.verified.of} ratings are in it. Did Import To Collection run on all tracks? Do step 3 again, then export once more.`:
     `Last one: <b>File → Export Collection in xml format</b> into Crate Boy's IN again. Crate Boy checks every new star landed, and this export is already the fresh one for next time.`));
-  el.innerHTML=`<div class="bk"><div class="godone">BACK TO REKORDBOX + STICKS</div>${b.rb_changed&&!s2?`<p class="fz">Rekordbox changed after that export. If you edited cues or grids since, export again first.</p>`:""}${st.join("")}
-    ${b.burned.at?`<p class="fz muted" style="font-size:16px"><a href="#" onclick="bkMark({reset:true});return false">start over</a></p>`:""}</div>`}
-async function bkMark(o){try{BK.s=await api("/api/back/mark",o);beep(SFX.tick)}catch(e){}bkRender()}
+  el.innerHTML=`<div class="bk"><div class="godone">NEXT IN REKORDBOX</div>${b.rb_changed&&!s2?`<p class="fz">Rekordbox changed after that export. If you edited cues or grids since, export again first.</p>`:""}${st[[s1,s2,s3,s4,s5].indexOf(false)]||""}
+    <details ${BK.all?"open":""} ontoggle="BK.all=this.open"><summary class="fz" style="cursor:pointer;font-size:17px">all 5 steps</summary>${st.join("")}</details>
+    ${b.burned.at?`<p class="fz muted" style="font-size:16px"><a href="#" onclick="bkMark({reset:true});return false">start over</a> · <a href="#" onclick="api('/api/open',{what:'out'});return false">open the folder with the import files</a></p>`:""}</div>`}
+async function bkMark(o){try{BK.s=await api("/api/back/mark",o);beep(SFX.tick)}catch(e){}bkLoad()}
 
 /* ======================================================= FUSE: bring a set in (card + sticks are only read) */
 let FZ={cin:"",cout:"",replace:true,b2b:false,partner:"",master:true,trim:true,g:null,take:null,hist:"",hist2:"",tracks:[],bpm:"",word:"",name:"",edited:false,t:null};
@@ -861,9 +854,6 @@ function fzDrive(r){return String(r||"").replace(/[\\/]+$/,"")}
 async function loadFuse(){clearTimeout(FZ.t);if(!$("fz-hand").open)return;
   try{FZ.g=await api("/api/gear")}catch(e){return}
   const g=FZ.g,takes=g.recorders.flatMap(r=>r.takes.map(t=>({...t,root:r.root})));
-  if(0)$("fz-gear").innerHTML=(g.recorders.length?g.recorders.map(r=>`<span>🎙 H6 CARD ${esc(fzDrive(r.root))} · ${r.takes.length} RECORDINGS</span>`).join(""):`<span class="off">🎙 NO H6 CARD</span>`)+
-    (g.sticks.length?g.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""} · ${s.histories.length} HISTORIES</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
-    (g.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
   if(!takes.length){$("fz-takes").innerHTML=`<p class="muted">Plug in the H6 SD card and your XDJ stick(s). Crate Boy looks every few seconds.</p>`;$("fz-pick").innerHTML="";}
   else{if(!FZ.take||!takes.find(t=>t.id===FZ.take))fzTake(takes[0].id,true);
     $("fz-takes").innerHTML=takes.slice(0,24).map(t=>`<button class="${t.id===FZ.take?"on":""}" onclick="fzTake(this.dataset.id)" data-id="${esc(t.id)}">${esc(t.name)} · ${fzLen(t.secs)}${t===takes[0]?" · NEWEST":""}<br><small>${t.when?"🕒 "+esc(t.when)+"<br>":""}${t.file&&!t.file.toUpperCase().startsWith(t.name.toUpperCase())?esc(t.file)+"<br>":""}${t.brought?"✓ brought in as "+esc(t.brought.name):"not brought in yet"}${fzSugTxt(t)}</small></button>`).join("");
@@ -1021,9 +1011,9 @@ function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList
   document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
   if(v==="dig")pollLink();
   if(v==="crate")loadWishes();
-  if(v==="check")loadCheck(); if(v==="save")renderSave(); if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="fuse"){goLoad();loadFuse()} if(v==="play")plLoad(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
+  if(v==="check")loadCheck(); if(v==="crate")bkLoad(); if(v==="sort")renderSort(); if(v==="wants")loadWants(); if(v==="intake")loadIntake(); if(v==="fuse"){goLoad();loadFuse()} if(v==="play")plLoad(); if(v==="desk"){dkSetupKey="";pollDesk();loadInbox()}}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
-const ORDER=["crate","dig","desk","sort","save","check","intake","wants","fuse","play"];
+const ORDER=["crate","dig","desk","sort","check","intake","wants","fuse","play"];
 
 /* ======================================================= polling */
 async function poll(){
@@ -1037,7 +1027,7 @@ async function poll(){
   $("ver").textContent="v"+(S.version||"?");
   if(lastLevel===null){lastLevel=S.xp.level;sound=S.settings.sound!==false;$("snd-l").textContent=sound?"SOUND ON":"SOUND OFF"}
   if(S.xp.level>lastLevel){lastLevel=S.xp.level;levelUp()}
-  LK=S.link;renderHud();renderCrate();renderRate();renderDig();renderLink();if(view==="save")renderSave();
+  LK=S.link;renderHud();renderCrate();renderRate();renderDig();renderLink();if(view==="crate"&&Date.now()-(BK.at||0)>5000)bkLoad();
 }
 function renderHud(){const x=S.xp;$("hud").innerHTML=`LV ${x.level} · ${x.title}<br>XP ${x.xp} · TODAY ${x.today}`;
   $("p-title").textContent=x.title;$("p-lvl").textContent="LV "+x.level+"  ·  "+x.into+"/"+x.need+" TO NEXT";
@@ -1068,7 +1058,7 @@ function renderCrate(){
   }
   $("crate-box").innerHTML=h;
   const q=[]; const ses=S.sessions||[];
-  const open=ses.filter(s=>s.id!=="pending"&&s.done<s.n), ready=ses.reduce((a,s)=>a+(s.ready||0),0);
+  const open=ses.filter(s=>s.id!=="pending"&&s.done<s.n);
   const pend=ses.find(s=>s.id==="pending");
   if(S.job.state==="running"||S.job.state==="loading")q.push(["DIG","Listening… "+(S.job.progress||0)+"%","dig"]);
   if(!S.legend_loaded)q.push(["LINK","Connect the phone link (DIG) so your legend loads","dig"]);
@@ -1077,7 +1067,6 @@ function renderCrate(){
   if(S.link.failed)q.push(["PHONE",`⚠ ${S.link.failed} from the phone had a problem: see why`,"dig"]);
   if(S.link.unsorted)q.push(["PHONE",`${S.link.unsorted} from the phone arrived, not sorted yet`,"desk"]);
   open.slice(0,3).forEach(s=>q.push(["SORT",`${s.n-s.done} cards waiting in ${s.name}`,"sort:"+s.id]));
-  if(ready)q.push(["SAVE",`Burn ${ready} kept tracks into Rekordbox`,"save"]);
   if(pend&&pend.ready)q.push(["SORT",`${pend.ready} pending tracks are in your crate now`,"sort:pending"]);
   if(L.loaded&&st.fix)q.push(["CHECK",`Fix ${st.fix} tag typos`,"check"]);
   if(!q.length)q.push(["DIG","Play a set, talk to your phone, drop the memo in","dig"]);
@@ -1176,7 +1165,7 @@ function renderSort(){
   const c=card(); if(!c){$("sort-main").innerHTML+="";return}
   const auto=sess.cards.filter(x=>x.auto&&x.status==="keep"&&!x.exported).length;
   const open_=sess.cards.filter(x=>x.status==="new"&&!x.exported).length;
-  $("draft-banner").textContent=auto?`${auto} card(s) found for sure and kept automatically. ${open_?open_+" need you (track not sure or no stars).":"Nothing left to check: go to SAVE."}`:"";
+  $("draft-banner").textContent=auto?`${auto} card(s) found for sure and kept automatically. ${open_?open_+" need you (track not sure or no stars).":"Nothing left to check: they are on their way, see HOME."}`:"";
   $("card-pos").textContent=`CARD ${cur+1}/${sess.cards.length}${c.exported?" · BURNED":""}${c.auto&&c.status==="keep"?" · AUTO-KEPT":""}${c.source==="claude"?" · BY CLAUDE":c.source==="draft"?" · DRAFT":""}`;
   $("dots").innerHTML=sess.cards.map((x,i)=>`<div class="dot ${x.status} ${x.exported?"exp":""} ${i===cur?"cur":""}" title="${esc(x.title||x.text.slice(0,40))}" onclick="go(${i})"></div>`).join("");
   // sleeve
@@ -1252,7 +1241,7 @@ function setStatus(st){const c=card();if(!c)return;
   if(st==="keep"&&!c.match){toast("No track matched: search for it, or press PENDING.");beep(SFX.skip);return}
   c.status=st;beep(st==="keep"?SFX.keep:st==="skip"?SFX.skip:SFX.pend);dirty();
   const nx=sess.cards.findIndex((x,i)=>i>cur&&x.status==="new"&&!x.exported);
-  if(nx>=0)cur=nx;else if(cur<sess.cards.length-1)cur++;else toast("End of the session. Burn the kept ones in SAVE.");
+  if(nx>=0)cur=nx;else if(cur<sess.cards.length-1)cur++;else toast("End of the session. The kept ones are on their way: see HOME.");
   renderSort()}
 function dirty(){clearTimeout(saveT);saveT=setTimeout(()=>api("/api/session/save",{session:sess}).then(poll).catch(()=>{}),400)}
 async function copyClaude(){const j=await api("/api/prompt?id="+encodeURIComponent(sess.id));
@@ -1265,19 +1254,6 @@ async function redraft(){if(!confirm("Rebuild the rough draft cards from what yo
 function openModal(id){$(id).classList.add("on")}function closeModal(id){$(id).classList.remove("on")}
 
 /* ======================================================= save */
-function renderSave(){const ses=S.sessions||[];const ready=ses.reduce((a,s)=>a+(s.ready||0),0),pend=ses.reduce((a,s)=>a+(s.topend||0),0);
-  $("save-sum").innerHTML=`<div class="kv"><span>READY TO BURN</span><span></span><b>${ready}</b>
-    <span>→ PENDING (NOT IN CRATE)</span><span></span><b>${pend}</b>
-    <span>QUEUED TAG FIXES</span><span></span><b>${queuedFixes.length}</b></div>
-    ${S.library.loaded?"":'<p>Load your collection first (CRATE).</p>'}`;
-  $("burn").disabled=!(S.library.loaded&&(ready||pend||queuedFixes.length))}
-let queuedFixes=[];
-async function burn(){if(!$("bk").checked||!$("fresh").checked){toast("Tick both pre-flight boxes first.");beep(SFX.skip);return}
-  const r=await api("/api/export",{fixes:queuedFixes});queuedFixes=[];beep(SFX.burn);
-  $("burn-res").innerHTML=r.n||r.pending?`<div class="box inv"><div class="mono">BURNED ✓</div><p style="margin:8px 0">${r.n} tracks → <b>${esc(r.file||"–")}</b><br>${r.pending} cards moved to PENDING</p>
-   <button class="btn" onclick="api('/api/open',{what:'out'})">OPEN OUT FOLDER</button></div>`:'<div class="box">Nothing to burn.</div>';
-  if(sess)sess=await api("/api/session?id="+encodeURIComponent(sess.id)).catch(()=>null);poll()}
-
 /* ======================================================= check */
 document.querySelectorAll("#seg-check button").forEach(b=>b.onclick=()=>{checkKind=b.dataset.v;setSeg("seg-check",checkKind);renderCheck()});
 async function loadCheck(){checkData=await api("/api/check");renderCheck()}
@@ -1304,9 +1280,9 @@ function checkAll(v){document.querySelectorAll(".ck").forEach(c=>c.checked=v)}
 function picked(){const it=$("chk-list")._items||[],G=$("chk-list")._groups;
   if(G)return [...document.querySelectorAll(".ck:checked")].flatMap(c=>G[+c.dataset.g]);
   return [...document.querySelectorAll(".ck:checked")].map(c=>it[+c.dataset.i])}
-function checkFix(){const p=picked();if(!p.length)return toast("Tick some rows first.");
-  for(const i of p)if(!queuedFixes.some(q=>q.trackid===i.trackid))queuedFixes.push({trackid:i.trackid,comment:i.fixed||""});
-  toast(`${p.length} fixes queued. They burn with your next import (SAVE).`);beep(SFX.keep)}
+async function checkFix(){const p=picked();if(!p.length)return toast("Tick some rows first.");
+  await api("/api/fixes",{add:p.map(i=>({trackid:i.trackid,comment:i.fixed||""}))});
+  toast(`${p.length} fixes queued. They go along with your next import (see HOME).`);beep(SFX.keep)}
 async function checkToCards(){const p=picked();if(!p.length)return toast("Tick some rows first.");
   const s=await api("/api/session/from_tracks",{trackids:p.map(i=>i.trackid),name:"Crate "+checkKind+" "+new Date().toLocaleDateString()});beep(SFX.keep);openSession(s.id)}
 
@@ -1397,7 +1373,7 @@ async function inDelete(){if(!ibSel.size)return toast("Tick some notes first.");
   await api("/api/inbox/delete",{ids:[...ibSel]});ibSel.clear();beep(SFX.skip);loadInbox()}
 async function inSession(){if(!ibSel.size)return toast("Tick some notes first (TODAY selects today's).");
   const s=await api("/api/inbox/session",{ids:IB.filter(i=>ibSel.has(i.id)).map(i=>i.id)});ibSel.clear();beep(SFX.keep);
-  toast("Session made. COPY FOR CLAUDE is the next step.",3500);loadInbox();openSession(s.id)}
+  toast("Session made. Only the cards that are not sure wait for you.",3500);loadInbox();openSession(s.id)}
 setInterval(()=>{if(view==="desk"||(DK&&DK.rec))pollDesk()},300);
 setInterval(()=>{if(view!=="desk")pollDesk()},5000);
 
@@ -1409,7 +1385,7 @@ $("lvlup").onclick=()=>$("lvlup").classList.remove("on");
 function pad(k){
   if($("lvlup").classList.contains("on")){$("lvlup").classList.remove("on");return}
   if(k==="select"){show(ORDER[(ORDER.indexOf(view)+1)%ORDER.length]);beep(SFX.tick);return}
-  if(k==="start"){show("save");beep(SFX.tick);return}
+  if(k==="start"){show("crate");beep(SFX.tick);return}
   if(view==="sort"&&sess){if(k==="left")move(-1);if(k==="right")move(1);if(k==="a")setStatus("keep");if(k==="b")setStatus("skip");
     if(k==="up")setStars(Math.min(5,(card().rating||0)+1));if(k==="down")setStars(Math.max(0,(card().rating||0)-1));return}
   const v=document.querySelector(".view.on");if(k==="up")v.scrollBy(0,-120);if(k==="down")v.scrollBy(0,120);

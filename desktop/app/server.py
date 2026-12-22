@@ -243,10 +243,6 @@ def rematch(c, force=False):
     c["match"] = sure
 
 
-def cards_from_text(text, t=""):
-    return cards_from_notes([[t, text]])
-
-
 def cards_from_notes(notes):
     """Notes -> one draft card per track. Afterthoughts/rambling join the track before; tests are dropped."""
     cards = []
@@ -287,6 +283,102 @@ def auto_keep(c):
     if c.get("match") and c.get("rating") is not None and not c.get("note"):
         c["status"] = "keep"
         c["auto"] = True
+
+
+def exact_track(c):
+    """The one track in the collection with exactly this title and artist (only capitals and spaces may differ).
+    None if there is none, or more than one."""
+    lib = library()
+    if lib is None or not c.get("title") or not c.get("artist"):
+        return None
+    key = lambda a, t: (" ".join((a or "").lower().split()), " ".join((t or "").lower().split()))
+    if getattr(lib, "_exact", None) is None:
+        lib._exact = collections.defaultdict(list)
+        for t in lib.tracks:
+            lib._exact[key(t.get("Artist"), t.get("Name"))].append(t)
+    hit = lib._exact.get(key(c["artist"], c["title"])) or []
+    return dict(lib.info(hit[0]), score=1.0) if len(hit) == 1 else None
+
+
+def tap_card(i):
+    """A tapped rating (inbox item) as a card: taken exactly as entered."""
+    tp = i["tap"]
+    c = {"id": uuid.uuid4().hex[:6], "pid": i.get("pid") or i["id"], "t": f"{i['day'][8:10]}.{i['day'][5:7]} {i['t']}", "at": f"{i['day']}T{i['t']}",
+         "text": i["text"], "status": "new", "exported": False, "source": "tap", "fix": bool(i.get("fixes")), "title": tp["title"],
+         "artist": tp["artist"], "rating": tp["rating"], "tags": tp["tags"], "genre_spec": tp["genre_spec"], "misc": tp.get("misc") or "",
+         "match": None, "cands": []}
+    tap_ready(c)
+    return c
+
+
+def tap_ready(c):
+    """Title and artist exactly one track of the collection, with stars and no remark to read: nothing left to check."""
+    m = exact_track(c)
+    if m and c.get("rating") is not None and not c.get("misc"):
+        c.update(match=m, status="keep", auto=True)
+        return True
+    rematch(c)
+    return False
+
+
+SORTED = {"sig": None}
+
+
+def auto_sort():
+    """Tapped ratings become cards by themselves, one session per day. Certain ones are ready at once, the others wait
+    in SORT. With a new collection export, cards whose track was missing are looked at again. Waits for a collection."""
+    lib = library()
+    if lib is None:
+        return
+    with SESS_LOCK:
+        items = inbox()
+        for i in [i for i in items if i.get("tap") and not i.get("used")]:
+            if i.get("fixes"):
+                rb_unburn()                             # the first try may already sit in an import file that is still waiting
+            sid = i["day"].replace("-", "") + "-taps"
+            s = E.load_json(SESS / f"{sid}.json", None) or {
+                "id": sid, "name": f"Ratings {i['day'][8:10]}.{i['day'][5:7]}.", "created": i["day"] + "T00:00", "source": "tap", "cards": [], "notes": []}
+            c = tap_card(i)
+            if i.get("fixes"):                          # FIX LAST: the first try goes, wherever it was sorted
+                for o in [s, {"id": "pending", "cards": E.load_json(DATA / "pending.json", [])}] + [o for o in all_sessions() if o["id"] != sid]:
+                    old = [x["id"] for x in o["cards"] if x.get("pid") == i["fixes"] and not x.get("exported")]
+                    if old:
+                        o["cards"] = [x for x in o["cards"] if x["id"] not in old]
+                        o["replaced"] = o.get("replaced", []) + old       # an open SORT window must not bring it back
+                        if o is not s:
+                            save_session(o)
+            if not any(x.get("pid") and x["pid"] == c["pid"] for x in s["cards"]):
+                s["cards"].append(c)
+                s["notes"].append([c["t"], c["text"]])
+            save_session(s)
+            i["used"] = True
+            E.save_json(INBOX, items)
+        sig = (str(lib.path), lib.mtime)
+        if SORTED["sig"] == sig:
+            return
+        for s in list(all_sessions()) + [{"id": "pending", "cards": E.load_json(DATA / "pending.json", [])}]:
+            n = 0
+            for c in s["cards"]:
+                if c.get("exported"):
+                    continue
+                if c["status"] == "keep" and c.get("match") and c["match"]["trackid"] not in lib.by_id:      # gone from the collection
+                    c.update(match=exact_track(c))
+                    if not c["match"]:
+                        c.update(status="new", auto=False)
+                    n += 1
+                    continue
+                if c.get("held"):
+                    continue
+                if c.get("source") == "tap" and c["status"] == "new":
+                    n += tap_ready(c)
+                elif c["status"] == "pending" or (s["id"] == "pending" and c["status"] == "new"):     # you approved it, only the track was missing
+                    m = exact_track(c)
+                    if m:
+                        c.update(match=m, status="keep", auto=True)
+                        n += 1
+            if n:
+                save_session(s)
+        SORTED["sig"] = sig
 
 
 def make_session(name, cards, source, notes=None):
@@ -613,7 +705,7 @@ def note_lists():
         if (ss.get("created") or "") < cut:
             continue
         tr = [{"title": c["title"], "artist": c.get("artist", ""), "at": c.get("t", "")} for c in ss.get("cards", [])
-              if (c.get("title") or "").strip() and c.get("rating") is None and c.get("status") != "skip"]
+              if (c.get("title") or "").strip() and c.get("rating") is None and c.get("status") != "skip" and c.get("source") != "tap"]
         if tr:
             out.append({"name": "SORT: " + (ss.get("name") or ss["id"]), "kind": "notes", "tracks": tr})
     return out
@@ -781,8 +873,8 @@ def add_inbox(item):
         record_wishes(item["tap"]["misc"], "tap")
     with SESS_LOCK:
         items = inbox()
-        # FIX LAST on the phone: takes the place of the first try, unless that was sorted already (then the newer time wins)
-        old = next((k for k, x in enumerate(items) if item.get("fixes") and x.get("pid") == item["fixes"] and not x.get("used")), None)
+        # FIX LAST on the phone: takes the place of the first try (auto_sort does the same with its card)
+        old = next((k for k, x in enumerate(items) if item.get("fixes") and x.get("pid") == item["fixes"]), None)
         if old is not None:
             del items[old]
         items.append(item)
@@ -1026,6 +1118,10 @@ def phone_process(audio_path, meta):
                    "text": tap_text(meta), "wav": "", "src": "tap", "used": False, "pid": meta.get("id") or "", "fixes": meta.get("fixes") or "",
                    "tap": {"title": meta.get("title", ""), "artist": meta.get("artist", ""), "rating": meta.get("rating"),
                            "tags": tags, "genre_spec": meta.get("genre_spec", ""), "misc": meta.get("misc", "")}})
+        try:
+            auto_sort()
+        except Exception:                               # the rating itself is stored: it is sorted later
+            log("sorting ratings failed", traceback.format_exc())
         return
     st = settings()
     lang = st.get("language", "en")
@@ -1137,6 +1233,7 @@ def export(fixes):
     lib = library()
     if lib is None:
         raise RuntimeError("No collection loaded. Export your collection from Rekordbox into IN first.")
+    burned, pile = [], []                       # ids of the session cards / whole cards of the pending pile that go in
     updates, hist, pend_new, descs, grid = {}, [], [], [], []
     rated = []                                  # (when, card, already burned?) of every rating of a track
     pending = E.load_json(DATA / "pending.json", [])
@@ -1162,6 +1259,8 @@ def export(fixes):
                 m = c["match"]
                 t = lib.by_id.get(m["trackid"])
                 if t is None:
+                    if s is None:
+                        keep_pending.append(c)
                     continue
                 comment = E.format_tags(c["tags"])
                 rated.append((card_when(c, s) or waiting.get(c["id"], ""), c, False))
@@ -1175,6 +1274,9 @@ def export(fixes):
             else:
                 pc = dict(c, status="new", exported=False, match=None, cands=[], at=card_when(c, s))
                 pend_new.append(pc)
+                c["exported"] = True
+                continue
+            (pile if s is None else burned).append(c if s is None else c["id"])
             c["exported"] = True
     # one track rated more than once: per field (stars, letters, genre) the newest word counts, also over an older
     # card that is only burned now
@@ -1193,8 +1295,12 @@ def export(fixes):
         if c.get("fix"):                        # FIX LAST replaces the whole older rating, also what was taken out
             taken |= {(tid, k) for k in ("rating", "comment", "genre")}
     updates = list(updates.values())
-    for f in fixes:
-        updates.append({"trackid": f["trackid"], "rating": None, "comment": f["comment"], "genre": None})
+    for f in fixes:                             # new letters for the same track say more than a tidied comment
+        u = next((u for u in updates if u["trackid"] == f["trackid"]), None)
+        if u is None:
+            updates.append(u := {"trackid": f["trackid"], "rating": None, "comment": None, "genre": None})
+        if u["comment"] is None:
+            u["comment"] = f["comment"]
     path = ""
     n = 0
     if updates:
@@ -1210,7 +1316,13 @@ def export(fixes):
         if s is not None:
             save_session(s)
     E.save_json(DATA / "pending.json", keep_pending + pend_new)
-    if hist:
+    if hist:                        # a file that is made again before the import does not count twice
+        last = {}
+        if (DATA / "history.csv").exists():
+            with open(DATA / "history.csv", encoding="utf-8", newline="") as f:
+                last = {r[1]: r[4:] for r in csv.reader(f) if len(r) > 5}
+        new = [last.get(h[1]) != [str(x) for x in h[4:]] for h in hist]
+        hist, descs = [h for h, k in zip(hist, new) if k], [x for x, k in zip(descs, new) if k]
         with open(DATA / "history.csv", "a", encoding="utf-8", newline="") as f:
             csv.writer(f).writerows(hist)
     if descs:                       # KP's own words per track, kept for later use
@@ -1223,7 +1335,7 @@ def export(fixes):
             w.writerows(descs)
     log("export", n, "tracks", len(pend_new), "pending")
     return {"n": n, "pending": len(pend_new), "path": str(path), "file": Path(path).name if path else "",
-            "ratings": {u["trackid"]: int(u["rating"]) for u in updates if u["rating"] is not None}}
+            "burned": burned, "pile": pile, "updates": updates, "ratings": {u["trackid"]: int(u["rating"]) for u in updates if u["rating"] is not None}}
 
 
 # ---------------------------------------------------------------- folder for the phone: tracks that still need stars
@@ -3115,13 +3227,10 @@ RB_FRESH_H = 12                            # a collection export this recent cou
 
 def unburned_count():
     """Kept cards with a track match that are not in an import file yet (what the next BURN would carry)."""
-    n = 0
-    for s in all_sessions():
-        for c in s["cards"]:
-            if not c.get("exported") and c.get("status") == "keep" and c.get("match"):
-                n += 1
-    n += sum(1 for c in E.load_json(DATA / "pending.json", []) if c.get("status") == "keep" and c.get("match"))
-    return n
+    lib = library()
+    return sum(1 for cards in [s["cards"] for s in all_sessions()] + [E.load_json(DATA / "pending.json", [])] for c in cards
+               if not c.get("exported") and c.get("status") == "keep" and c.get("match")
+               and (lib is None or c["match"]["trackid"] in lib.by_id))
 
 
 def rb_master_db():
@@ -3131,14 +3240,86 @@ def rb_master_db():
     return p if p.is_file() else None
 
 
+FIXES = DATA / "fixes.json"                 # tidied comments from CHECK, waiting for the next import file
+
+
+def rb_waiting(f):
+    """The import file was made here but not brought into Rekordbox yet: it can still be changed."""
+    return bool(f.get("burned_at")) and f.get("imported_at", 0) < f["burned_at"] and "cards" in f
+
+
+def rb_unburn():
+    """Take everything back out of an import file that was not imported yet, so it can be made again."""
+    with SESS_LOCK:
+        f = E.load_json(RB_FLOW, {})
+        if not rb_waiting(f):
+            return
+        ids = set(f["cards"])
+        for s in list(all_sessions(strict=True)):
+            hit = [c for c in s["cards"] if c["id"] in ids and c.get("exported")]
+            for c in hit:
+                c["exported"] = False
+            if hit:
+                save_session(s)
+        pile = E.load_json(DATA / "pending.json", [])
+        have = {c["id"] for c in pile}
+        E.save_json(DATA / "pending.json", pile + [dict(c, exported=False) for c in f["pile"] if c["id"] not in have])
+        fixes = E.load_json(FIXES, [])
+        have = {x["trackid"] for x in fixes}
+        E.save_json(FIXES, fixes + [x for x in f["fixes"] if x["trackid"] not in have])
+        E.save_json(RB_FLOW, {"set_up": f.get("set_up", False)})
+        RB_FIXED.unlink(missing_ok=True)
+
+
+def rb_ready():
+    """Every rating on its way to Rekordbox, newest first, for the list on HOME."""
+    f = E.load_json(RB_FLOW, {})
+    infile = set(f["cards"]) if rb_waiting(f) else set()
+    pile = E.load_json(DATA / "pending.json", [])
+    rows = []
+    for s in list(all_sessions()) + [{"id": "pending", "cards": pile + (f["pile"] if rb_waiting(f) else [])}]:
+        for c in s["cards"]:
+            if c.get("status") == "keep" and c.get("match") and (not c.get("exported") or c["id"] in infile or s["id"] == "pending"):
+                rows.append({"id": c["id"], "sid": s["id"], "title": c["match"].get("name") or c.get("title"), "artist": c["match"].get("artist") or c.get("artist"),
+                             "rating": c.get("rating"), "tags": E.format_tags(c["tags"]), "genre": c.get("genre_spec") or "", "auto": bool(c.get("auto")),
+                             "at": card_when(c, s)})
+    rows.sort(key=lambda x: x["at"], reverse=True)
+    return {"ready": rows[:300], "ready_n": len(rows), "pending": sum(1 for c in pile if c["status"] != "skip" and not c.get("match")),
+            "fixes": len(E.load_json(FIXES, [])) + (len(f["fixes"]) if rb_waiting(f) else 0)}
+
+
+def rb_take_back(cid):
+    """CHANGE on HOME: the card goes back to SORT and stays there until you decide."""
+    rb_unburn()
+    with SESS_LOCK:
+        for s in list(all_sessions(strict=True)) + [{"id": "pending", "cards": E.load_json(DATA / "pending.json", [])}]:
+            c = next((c for c in s["cards"] if c["id"] == cid and not c.get("exported")), None)
+            if c:
+                c.update(status="new", held=True, auto=False)
+                save_session(s)
+                return {"ok": True, "sid": s["id"]}
+    return {"error": "That one is in Rekordbox already. Rate the track again to change it."}
+
+
+def rb_landed(f):
+    """Is everything from the import file in the newest collection export?"""
+    lib = library()
+    same = lambda t, u: t is not None and all(have == u[k] for k, have in (
+        ("rating", E.xml_to_stars(t.get("Rating"))), ("comment", (t.get("Comments") or "").strip()), ("genre", t.get("Genre") or "")) if u[k] is not None)
+    return bool(lib and f.get("updates")) and all(same(lib.by_id.get(u["trackid"]), u) for u in f["updates"])
+
+
 def rb_state():
     """Where the way back stands: fresh export -> import file -> Rekordbox import -> sticks synced -> new export."""
     f = E.load_json(RB_FLOW, {})
     lib_p = E.find_library(IN)
     now = time.time()
     xm = lib_p.stat().st_mtime if lib_p else 0
+    if rb_waiting(f) and xm > f["burned_at"] and rb_landed(f):      # you imported it and exported again: no need to say so
+        f.update(imported_at=f["burned_at"], set_up=True)
+        E.save_json(RB_FLOW, f)
     burned, imported = f.get("burned_at", 0), f.get("imported_at", 0)
-    out = {"todo": unburned_count(), "in_dir": str(IN), "fixed": str(RB_FIXED), "set_up": bool(f.get("set_up")),
+    out = {"todo": unburned_count() + len(E.load_json(FIXES, [])), "ts": burned, "in_dir": str(IN), "fixed": str(RB_FIXED), "set_up": bool(f.get("set_up")),
            "export": {"name": lib_p.name if lib_p else "", "age_min": int((now - xm) / 60) if xm else None},
            "burned": {"at": time.strftime("%d.%m. %H:%M", time.localtime(burned)) if burned else "", "n": f.get("n", 0),
                       "playlist": f.get("playlist", "")},
@@ -3165,31 +3346,42 @@ def rb_state():
                       and E.xml_to_stars(lib.by_id[tid].get("Rating")) == r)
             out["verified"] = {"ok": got, "of": len(want)}
             out["done"] = got == len(want)
+    # new ratings also go into a file that was made but not imported yet: it is made again with all of them
+    out["can_burn"] = bool(xm and (out["todo"] and (not burned or out["done"]) or rb_waiting(f) and (out["todo"] or xm > burned)))
     return out
 
 
-def rb_burn():
+def rb_burn(anyway=False):
     """GO's way back, step 2: the import file, only from a fresh export (it copies whole tracks, cues included)."""
     st = rb_state()
-    if not st["fresh"]:
+    if not st["can_burn"]:
+        return {"error": "First finish bringing the last import file into Rekordbox." if st["todo"] else "No new ratings to bring into Rekordbox."}
+    if not st["fresh"] and not anyway:
         return {"error": "First export the collection from Rekordbox into Crate Boy's IN (it must be fresh)."}
-    if not st["todo"]:
-        return {"error": "No new ratings to bring into Rekordbox."}
-    r = export([])
-    if not r.get("n"):
-        return {"error": "Nothing could be written (the tracks were not found in the export)."}
-    f = E.load_json(RB_FLOW, {})
-    f.update(burned_at=time.time(), n=r["n"], file=r["path"], playlist=f"Crate Boy {Path(r['path']).stem[-13:]}",
-             ratings=r["ratings"], imported_at=0, synced=[])
-    E.save_json(RB_FLOW, f)
+    with SESS_LOCK:
+        rb_unburn()
+        fixes = E.load_json(FIXES, [])
+        r = export(fixes)
+        f = E.load_json(RB_FLOW, {})
+        if not r.get("n"):
+            E.save_json(FIXES, [])                          # their tracks are gone from the collection
+            return {"error": "Nothing could be written (the tracks were not found in the export)."}
+        f.update(cards=r["burned"], pile=r["pile"], fixes=fixes, updates=r["updates"])
+        E.save_json(FIXES, [])
+        f.update(burned_at=time.time(), n=r["n"], file=r["path"], playlist=f"Crate Boy {Path(r['path']).stem[-13:]}",
+                 ratings=r["ratings"], imported_at=0, synced=[])
+        E.save_json(RB_FLOW, f)
     return dict(r, ok=True)
 
 
 def rb_mark(d):
     f = E.load_json(RB_FLOW, {})
     if d.get("imported"):
+        if d.get("ts") and d["ts"] != f.get("burned_at"):
+            return dict(rb_state(), error="New ratings were added to the file in the meantime. Refresh the list in Rekordbox and import once more.")
         f.update(imported_at=time.time(), set_up=True, synced=[])
     if d.get("reset"):
+        rb_unburn()                                     # what was not imported yet stays on the list
         f = {"set_up": f.get("set_up", False)}
     E.save_json(RB_FLOW, f)
     return rb_state()
@@ -3587,10 +3779,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(couch_clock())
             if u.path == "/couch/lib":
                 return self.send(couch_vocab())
-            if u.path == "/api/go/state":
-                return self.send(go_state())
             if u.path == "/api/back":
-                return self.send(rb_state())
+                return self.send(dict(rb_state(), **rb_ready()))
             if u.path == "/api/play/clock":
                 return self.send(play_clock())
             if u.path == "/api/play/cmd":
@@ -3625,6 +3815,7 @@ class H(BaseHTTPRequestHandler):
                 STATE["ping"] = time.time()
                 STATE["bye"] = False
                 lib = library()
+                auto_sort()
                 h = STATE["health"]
                 files = []
                 for p in sorted(IN.iterdir(), key=lambda p: -p.stat().st_mtime):
@@ -3677,8 +3868,6 @@ class H(BaseHTTPRequestHandler):
                 if not h:
                     return self.send({"stats": None, "issues": []})
                 return self.send({"stats": h[0], "issues": h[1][:3000], "total_issues": len(h[1])})
-            if u.path == "/api/format":
-                return self.send({"comment": E.format_tags(json.loads(q.get("tags", "{}")))})
             self.send({"error": "not found"}, 404)
         except E.DamagedFile as ex:
             if u.path == "/api/state":                  # the window still opens and says what is wrong
@@ -3715,9 +3904,6 @@ class H(BaseHTTPRequestHandler):
                 DESK.capture = True
                 if not DESK.on:
                     return self.send({"error": "Switch the desk mic on first, then set the key."}, 400)
-                return self.send({"ok": True})
-            if u.path == "/api/desk/savekey":
-                st = settings(); st.setdefault("desk", {})["key"] = DESK.cfg.get("key"); E.save_json(DATA / "settings.json", st)
                 return self.send({"ok": True})
             if u.path == "/api/link/save":
                 st = settings()
@@ -3779,11 +3965,7 @@ class H(BaseHTTPRequestHandler):
                     spoken = [[t, txt] for i, (t, txt) in zip(pick, notes) if not i.get("tap")]
                     for i, (t, txt) in zip(pick, notes):
                         if i.get("tap"):                    # tapped: take it exactly as entered
-                            tp = i["tap"]
-                            c = {"id": uuid.uuid4().hex[:6], "t": t, "at": f"{i['day']}T{i['t']}", "text": txt, "status": "new", "exported": False,
-                                 "source": "tap", "fix": bool(i.get("fixes")), "title": tp["title"], "artist": tp["artist"], "rating": tp["rating"],
-                                 "tags": tp["tags"], "genre_spec": tp["genre_spec"], "match": None, "cands": []}
-                            rematch(c)
+                            c = tap_card(i)
                             cards.append(c)
                     cards += cards_from_notes(spoken)
                     days = sorted({i["day"] for i in pick})
@@ -3801,9 +3983,6 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/quit":
                 threading.Timer(0.3, lambda: os._exit(0)).start()
                 return self.send({"ok": True})
-            if u.path == "/api/library/reload":
-                library(reload=True)
-                return self.send({"ok": STATE["lib"] is not None, "error": STATE["lib_error"]})
             if u.path == "/api/transcribe":
                 if STATE["job"].get("state") in ("loading", "running"):
                     return self.send({"error": "Already transcribing something."}, 409)
@@ -3863,14 +4042,21 @@ class H(BaseHTTPRequestHandler):
                     srv = get_session(s["id"]) if s["id"] != "pending" else None
                     if srv:
                         ids = {c["id"] for c in s["cards"]}
+                        s["replaced"] = srv.get("replaced", [])
+                        s["cards"] = [c for c in s["cards"] if c["id"] not in s["replaced"]]
                         s["cards"] += [c for c in srv["cards"] if c["id"] not in ids and not s.get("_rebuilt")]
                         s["notes"] = srv.get("notes", s.get("notes"))
                     was = {c["id"]: c for c in (srv or get_session("pending"))["cards"]}
+                    if not srv:                             # the pending pile: cards that left it meanwhile stay gone, new ones stay
+                        mine = {c["id"] for c in s["cards"]}
+                        s["cards"] = [c for c in s["cards"] if c["id"] in was] + [c for k, c in was.items() if k not in mine]
                     for c in s["cards"]:
                         c["comment"] = E.format_tags(c["tags"])
                         o = was.get(c["id"])
                         if o and o.get("at"):
                             c["at"] = o["at"]
+                        if o:                               # what is in the import file is decided here, not by an older window
+                            c["exported"] = o.get("exported", False)
                         if o and not c.get("exported") and any(c.get(k) != o.get(k) for k in ("rating", "tags", "genre_spec")):
                             c["at"] = dt.datetime.now().isoformat(timespec="seconds")     # changed here and now
                     save_session(s)
@@ -4017,7 +4203,19 @@ class H(BaseHTTPRequestHandler):
             if u.path in ("/couch/rate", "/couch/control"):
                 return self.send(couch_post(u.path[6:], d))
             if u.path == "/api/back/burn":
-                return self.send(rb_burn())
+                return self.send(rb_burn(bool(d.get("anyway"))))
+            if u.path == "/api/back/change":
+                return self.send(rb_take_back(d.get("id")))
+            if u.path == "/api/fixes":                  # tidied comments from CHECK: add some, or drop all that wait
+                with SESS_LOCK:
+                    if d.get("clear"):
+                        rb_unburn()
+                        E.save_json(FIXES, [])
+                    else:
+                        have = {x["trackid"]: x for x in E.load_json(FIXES, [])}
+                        have.update({x["trackid"]: {"trackid": x["trackid"], "comment": x.get("comment", "")} for x in d.get("add", [])})
+                        E.save_json(FIXES, list(have.values()))
+                return self.send({"ok": True})
             if u.path == "/api/back/mark":
                 return self.send(rb_mark(d))
             if u.path == "/api/wants/tick":
@@ -4066,12 +4264,6 @@ class H(BaseHTTPRequestHandler):
                         rematch(c, force=True)
                 save_session(s)
                 return self.send({"ok": True, "updated": n, "session": get_session(d["id"])})
-            if u.path == "/api/rematch":
-                c = d["card"]
-                rematch(c, force=True)
-                return self.send(c)
-            if u.path == "/api/export":
-                return self.send(export(d.get("fixes", [])))
             if u.path == "/api/ratefolder":
                 n = max(1, min(500, int(d.get("n") or 50)))
                 with LOCK:

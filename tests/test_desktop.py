@@ -191,6 +191,133 @@ class NewestRating(unittest.TestCase):
         self.assertEqual(S.unburned_count(), 1)
 
 
+class TwoWay(unittest.TestCase):
+    """Ratings from the phone to Rekordbox and back without anybody sorting them."""
+    def setUp(self):
+        for f in [*S.SESS.glob("*.json"), *S.IN.glob("*.xml"), S.INBOX, S.DATA / "pending.json", S.DATA / "history.csv", S.RB_FLOW, S.FIXES, S.RB_FIXED]:
+            f.unlink(missing_ok=True)
+        S.SORTED["sig"] = None
+        self.n = 0
+
+    def export(self, age=0, **stars):
+        """A collection export from Rekordbox, `age` seconds old."""
+        rows = {"One": "", "Two": "", "Twin": "", "Fix": "", **stars}
+        xml = "".join(f'<TRACK TrackID="{k}{i}" Name="{k}" Artist="Nobody" Rating="{51 * int(v or 0)}" Comments="" Genre="Dub"/>'
+                      for k, v in rows.items() for i in range(2 if k == "Twin" else 1))
+        f = S.IN / "c.xml"
+        f.write_text(f'<DJ_PLAYLISTS Version="1.0.0"><COLLECTION>{xml}</COLLECTION></DJ_PLAYLISTS>')
+        t = time.time() - age
+        os.utime(f, (t, t))
+        S.library()
+        S.auto_sort()
+
+    def rate(self, title, stars=4, **kw):
+        self.n += 1
+        d = {"kind": "tap", "id": f"id{self.n}", "recordedAt": f"2030-01-01T12:00:{self.n:02}Z", "title": title, "artist": "Nobody", "rating": stars, "comment": "", **kw}
+        S.phone_process(None, d)
+        return d["id"]
+
+    def cards(self):
+        return {c["title"]: c["status"] for s in S.all_sessions() for c in s["cards"]}
+
+    def infile(self):
+        if not S.RB_FIXED.exists():
+            return {}
+        return {t.get("TrackID"): S.E.xml_to_stars(t.get("Rating")) for t in S.E.Library(S.RB_FIXED).tracks}
+
+    def test_only_the_certain_ones_are_ready(self):
+        self.rate("One")
+        self.assertEqual(self.cards(), {})                     # no collection yet: waits, nothing is lost
+        self.export()
+        for t, kw in (("two", {}), ("Twin", {}), ("Unknown", {}), ("Fix", {"misc": "check the ending"})):
+            self.rate(t, **kw)
+        self.assertEqual(self.cards(), {"One": "keep", "two": "keep", "Twin": "new", "Unknown": "new", "Fix": "new"})
+        self.assertTrue(all(i["used"] for i in S.inbox()))
+
+    def test_missing_track_goes_along_once_it_is_in_the_collection(self):
+        self.export(age=50)
+        self.rate("Later")
+        self.export(Later="")
+        self.assertEqual(self.cards(), {"Later": "keep"})
+
+    def test_new_ratings_join_a_file_that_is_not_imported_yet(self):
+        self.export(age=10)
+        self.rate("One", 3)
+        S.rb_burn()
+        self.rate("Two", 5)
+        self.assertTrue(S.rb_state()["can_burn"])
+        S.rb_burn()
+        self.assertEqual(self.infile(), {"One0": 3, "Two0": 5})
+        self.assertEqual(S.xp()["xp"], 2)                      # made twice, counted once
+        self.assertFalse(S.rb_state()["can_burn"])
+
+    def test_change_takes_it_out_and_it_stays_out(self):
+        self.export(age=10)
+        self.rate("One", 3)
+        self.rate("Two", 5)
+        S.rb_burn()
+        row = next(r for r in S.rb_ready()["ready"] if r["title"] == "One")
+        self.assertTrue(S.rb_take_back(row["id"])["ok"])
+        self.assertEqual(self.infile(), {})
+        self.export(age=5)
+        S.rb_burn()
+        self.assertEqual(self.infile(), {"Two0": 5})
+        self.assertEqual(self.cards()["One"], "new")
+
+    def test_fix_last_reaches_into_the_waiting_file_even_with_another_title(self):
+        self.export(age=10)
+        first = self.rate("One", 1)
+        S.rb_burn()
+        self.rate("Two", 5, fixes=first)
+        S.rb_burn()
+        self.assertEqual(self.infile(), {"Two0": 5})
+
+    def test_import_is_noticed_in_the_next_export(self):
+        self.export(age=100)
+        self.rate("One", 3)
+        S.rb_burn()
+        os.utime(S.RB_FIXED)
+        f = S.E.load_json(S.RB_FLOW, {})
+        S.E.save_json(S.RB_FLOW, dict(f, burned_at=time.time() - 50))
+        self.export(age=20)                                    # exported, but not imported: the file is made again from it
+        self.assertEqual((S.rb_state()["imported"], S.rb_state()["can_burn"]), (False, True))
+        self.export(age=10, One=3)
+        st = S.rb_state()
+        self.assertEqual((st["imported"], st["done"], st["can_burn"]), (True, True, False))
+        self.assertIn("in Rekordbox already", S.rb_take_back(S.E.load_json(S.RB_FLOW, {})["cards"][0])["error"])
+
+    def test_done_click_on_an_older_file_is_refused(self):
+        self.export(age=10)
+        self.rate("One", 3)
+        S.rb_burn()
+        ts = S.rb_state()["ts"]
+        self.rate("Two", 5)
+        S.rb_burn()
+        self.assertIn("once more", S.rb_mark({"imported": True, "ts": ts})["error"])
+        self.assertTrue(S.rb_mark({"imported": True, "ts": S.rb_state()["ts"]})["imported"])
+
+    def test_old_export_needs_your_word(self):
+        self.export(age=20 * 3600)
+        self.rate("One", 3)
+        self.assertIn("fresh", S.rb_burn()["error"])
+        self.assertTrue(S.rb_burn(anyway=True)["ok"])
+
+    def test_tidied_comments_go_along_and_can_be_dropped(self):
+        self.export(age=10)
+        S.E.save_json(S.FIXES, [{"trackid": "Fix0", "comment": "A-L"}])
+        S.rb_burn()
+        self.assertEqual(S.E.Library(S.RB_FIXED).by_id["Fix0"].get("Comments"), "A-L")
+        self.assertEqual((S.rb_ready()["fixes"], S.unburned_count()), (1, 0))
+        S.rb_mark({"reset": True})
+        self.assertEqual(len(S.E.load_json(S.FIXES, [])), 1)
+
+    def test_file_from_an_older_version_is_left_alone(self):
+        self.export(age=10)
+        S.E.save_json(S.RB_FLOW, {"burned_at": time.time() - 5, "n": 1, "ratings": {"Fix0": 2}})
+        self.rate("One", 3)
+        self.assertFalse(S.rb_state()["can_burn"])
+
+
 class TrackIdAgain(unittest.TestCase):
     def setUp(self):
         self.root = TMP / "tid"

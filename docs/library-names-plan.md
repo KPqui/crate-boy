@@ -70,5 +70,5 @@ refuses to save while Rekordbox is open. **Advice:** test the direct way on a co
 
 ## Questions
 
-1. Is `[Label 2019] Artist - Album [FLAC]` right, with folders sorting by label?
+1. Answered: `[Label 2019] Artist - Album [FLAC]`, sorted by label.
 2. Start with step 1 (new albums) and step 2 (the list)? Neither changes anything in the existing library.
