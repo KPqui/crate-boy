@@ -105,5 +105,5 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 5. Built for 2.35.0, not released yet: SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS. The page code is
    one file per screen in `desktop/app/ui/`. Kept although the table says merge: the order "most played" in NEW MUSIC.
    Not built yet: SETS starting by itself when card and stick are plugged in.
-6. Phone page to three tabs.
+6. Phone page to three tabs (RATE, TALK, SENT). First step live in 2.9: TALK, TAP with the player, LISTS with sets, SENT, SETUP.
 7. Remove what stayed hidden, and replace names and initials left in the public code with neutral words.
