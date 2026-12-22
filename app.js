@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.6";
+const APP_VERSION = "2.7";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -481,7 +481,7 @@ function fpPrev(){ if (!fpOn()) return; if (fpA.currentTime > 5) fpA.currentTime
 function fpDraw(){
   const on = fpOn(); $("#v-tap").classList.toggle("files", on); if (!on) return;
   const t = FP.tracks[LS.active.i], n = lsDone({ kind: "files", tracks: FP.tracks }); n.delete(-1);
-  $("#fp-now").innerHTML = `<small>${LS.active.i + 1}/${FP.tracks.length} · ${n.size} RATED</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
+  $("#fp-now").innerHTML = `<small>${FP.tracks.length - n.size} LEFT TO RATE${n.size ? ` · ${n.size} DONE` : ""}</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
   $("#fp-pp").textContent = fpA.paused ? "▶" : "❚❚"; $("#fp-pp").setAttribute("aria-label", fpA.paused ? "play" : "pause");
   $("#fp-mix").classList.toggle("dark", FP.shuffle); $("#fp-mix").setAttribute("aria-pressed", FP.shuffle);
   fpTime();
