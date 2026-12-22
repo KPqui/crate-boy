@@ -107,6 +107,17 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); FP.tracks[1].file = null; FP.tracks[1].ready = null; await d.removeEntry("Next Guy - Next Tune.mp3"); });
   await page.click("#fp-next"); await until("passes over a missing file", async () => /no longer there|End of the list/.test(await txt("#toast"))); await page.evaluate(() => lsStop());
 
+  // shuffle: every track without a rating once before any repeats, never a rated one, back goes to what was heard before
+  await tab("list"); await page.setInputFiles("#fp-file", files); await until("open again", () => page.evaluate(() => fpOn() && FP.tracks.length === 4));
+  const mix = await page.evaluate(async () => {
+    FP.tracks = Array.from({ length: 30 }, (_, i) => ({ ...FP.tracks[0], key: "k" + i, title: "T" + i, name: i + ".mp3", ready: Promise.resolve() })); FP.done = ["k3", "k7"]; FP.past = []; FP.heard.clear();
+    document.querySelector("#fp-mix").click(); await fpPlay(0); const seen = [0];
+    for (let n = 0; n < 27; n++){ lsStep(1); await new Promise(r => setTimeout(r)); seen.push(LS.active.i); }
+    const before = seen[seen.length - 2]; fpA.currentTime = 0; fpPrev(); await new Promise(r => setTimeout(r)); const back = LS.active.i === before;
+    document.querySelector("#fp-mix").click(); FP.past = []; await fpPlay(29); lsStep(1); await new Promise(r => setTimeout(r)); const wrap = LS.active.i;
+    FP.done = FP.tracks.map(t => t.key).filter(k => k !== "k0"); lsStep(1); const end = !fpOn(); FP.done = []; return { n: new Set(seen).size, rated: seen.includes(3) || seen.includes(7), sorted: seen.every((x, i) => !i || x > seen[i - 1]), back, wrap, end }; });
+  assert.deepEqual(mix, { n: 28, rated: false, sorted: false, back: true, wrap: 0, end: true });
+
   // a browser without folder access (Brave): the older folder picker, only the files right in the folder
   const SYNC = path.join(TMP, "phone folder"); fs.mkdirSync(path.join(SYNC, ".stversions"), { recursive: true }); fs.copyFileSync(files[0], path.join(SYNC, "one.mp3")); fs.copyFileSync(files[3], path.join(SYNC, "two.mp3")); fs.copyFileSync(files[3], path.join(SYNC, ".stversions/old.mp3"));
   await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("list");

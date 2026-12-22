@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.5";
+const APP_VERSION = "2.6";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -329,10 +329,13 @@ function lsUse(i){ const L = lsCur(); if (!L || !L.tracks[i]) return; const t = 
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
   $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; buzz(10); show("tap"); lsFrom(); tpKnow(); }
 function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return;
+  if (L.kind === "files"){
+    const n = fpNext(a.i);
+    if (n < 0){ toast("That was the last one without a rating ✓"); lsStop(); return; }
+    FP.past.push(a.i); fpPlay(n); return; }
   const done = lsDone(L); let i = a.i + d;
   while (i < L.tracks.length && done.has(i)) i++;
   if (i >= L.tracks.length){ toast("End of the list ✓"); lsStop(); return; }
-  if (L.kind === "files"){ fpPlay(i); return; }
   tpClear();                                     // half-tapped tags belong to the track you skipped
   LS.active = { name: L.name, i }; save("cb-list-active", LS.active);
   $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); tpKnow(); toast("Next: " + L.tracks[i].title); }
@@ -348,7 +351,7 @@ $("#ls-pick").addEventListener("change", () => lsRender());
 $("#ls-reload").addEventListener("click", () => plLoadSets().then(() => toast("Lists loaded")));
 /* ------------------------------------------------------------ player for MP3s on this phone: play, rate, next.
    The files are only opened here, never uploaded. They run as one more list (LS), so SEND goes to the next one. */
-const FP = { name: "ON THIS PHONE", tracks: [], done: load("cb-files-done") || [], url: null };
+const FP = { name: "ON THIS PHONE", tracks: [], done: load("cb-files-done") || [], url: null, shuffle: !!load("cb-shuffle"), past: [], heard: new Set(), next: -1 };
 const fpA = $("#fp-audio");
 const fpOn = () => !!(LS.active && LS.active.name === FP.name && FP.tracks.length);
 const fpT = s => isFinite(s) ? hms(s * 1000).replace(/^0:/, "") : "–:––";
@@ -391,6 +394,16 @@ async function fileTags(f){
   } catch(e){}
   return t.title ? { title: t.title, artist: t.artist || "" } : out;
 }
+/* what plays after track i: only tracks without a rating. In order it starts over at the end, so skipped ones come
+   back; with shuffle each one is heard once before any comes again */
+function fpNext(i){
+  const done = lsDone({ kind: "files", tracks: FP.tracks }), open = FP.tracks.map((t, k) => k).filter(k => k !== i && !done.has(k));
+  if (!open.length) return -1;
+  if (!FP.shuffle) return open.find(k => k > i) ?? open[0];
+  if (open.includes(FP.next)) return FP.next;           // chosen already, so that it could be loaded ahead
+  let fresh = open.filter(k => !FP.heard.has(k)); if (!fresh.length){ FP.heard.clear(); fresh = open; }
+  return FP.next = fresh[Math.floor(Math.random() * fresh.length)];
+}
 const isMusic = f => /^audio\//.test(f.type || "") || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name);
 /* items: files, or entries of a remembered folder (a hundred of those would be slow to open, so each is opened when its turn comes) */
 async function fpOpen(items, folder){
@@ -399,12 +412,13 @@ async function fpOpen(items, folder){
   if (!files.length){ toast("No music files in there."); return; }
   if (fpOn()) fpStop();
   const tracks = FP.tracks = files.map(f => ({ key: f.getFile ? f.name + "|folder" : f.name + "|" + f.size, file: f.getFile ? null : f, handle: f.getFile ? f : null, name: f.name, ...nameTags(f.name) }));
+  FP.past = []; FP.heard.clear(); FP.next = -1;
   LS.active = null; $("#ls-pick").innerHTML = ""; lsRender(); $("#ls-pick").value = FP.name; lsRender();
   const done = lsDone(lsCur()), left = tracks.filter((t, i) => !done.has(i)).length;
   $("#fp-hint").textContent = `${folder ? folder + ": " : ""}${tracks.length} tracks · ${left} still to rate`;
   if (!left){ toast("All of these are rated ✓"); return; }
   const last = tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last"));      // go on where you were
-  await fpPlay(last >= 0 && !done.has(last) ? last : tracks.findIndex((t, i) => !done.has(i))); show("tap");
+  await fpPlay(last >= 0 && !done.has(last) ? last : fpNext(-1)); show("tap");
   if (!folder){ for (const t of tracks) await fpReady(t); if (FP.tracks === tracks) lsRender(); }      // titles for the list
 }
 /* the file itself and the title inside it, once */
@@ -416,7 +430,7 @@ function fpReady(t){
 }
 async function fpPlay(i){
   const tracks = FP.tracks, t = tracks[i]; if (!t) return;
-  $("#pl-audio").pause();
+  $("#pl-audio").pause(); FP.heard.add(i); FP.next = -1;
   LS.active = { name: FP.name, i }; save("cb-list-active", LS.active);
   const here = () => FP.tracks === tracks && fpOn() && LS.active.i === i;
   if (t.file) fpStart(t);                        // at once: a locked phone only goes on if there is no wait in between
@@ -435,8 +449,8 @@ async function fpPlay(i){
       ["seekbackward", () => fpSeek(-10)], ["seekforward", () => fpSeek(30)], ["seekto", d => { fpA.currentTime = d.seekTime; }]])
       try { navigator.mediaSession.setActionHandler(k, fn); } catch(e){}
   }
-  const done = lsDone({ kind: "files", tracks }), next = tracks.findIndex((x, k) => k > i && !done.has(k));
-  if (next > 0) fpReady(tracks[next]).catch(() => {});
+  const next = fpNext(i);
+  if (next >= 0) fpReady(tracks[next]).catch(() => {});
 }
 function fpStart(t){
   if (FP.url) URL.revokeObjectURL(FP.url);
@@ -462,12 +476,14 @@ async function fpFolderBtn(){
 function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA._t = null; fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
 function fpSeek(d){ fpA.currentTime = Math.max(0, Math.min(fpA.duration || 0, fpA.currentTime + d)); }
-function fpPrev(){ if (!fpOn()) return; if (fpA.currentTime > 5 || !LS.active.i) fpA.currentTime = 0; else fpPlay(LS.active.i - 1); }
+function fpPrev(){ if (!fpOn()) return; if (fpA.currentTime > 5) fpA.currentTime = 0;
+  else if (FP.past.length) fpPlay(FP.past.pop()); else if (!FP.shuffle && LS.active.i) fpPlay(LS.active.i - 1); else fpA.currentTime = 0; }
 function fpDraw(){
   const on = fpOn(); $("#v-tap").classList.toggle("files", on); if (!on) return;
   const t = FP.tracks[LS.active.i], n = lsDone({ kind: "files", tracks: FP.tracks }); n.delete(-1);
   $("#fp-now").innerHTML = `<small>${LS.active.i + 1}/${FP.tracks.length} · ${n.size} RATED</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
   $("#fp-pp").textContent = fpA.paused ? "▶" : "❚❚"; $("#fp-pp").setAttribute("aria-label", fpA.paused ? "play" : "pause");
+  $("#fp-mix").classList.toggle("dark", FP.shuffle); $("#fp-mix").setAttribute("aria-pressed", FP.shuffle);
   fpTime();
 }
 function fpTime(){ const d = fpA.duration || 0; $("#fp-t").textContent = fpT(fpA.currentTime); $("#fp-d").textContent = fpT(fpA.duration);
@@ -487,6 +503,7 @@ $("#fp-pos").addEventListener("change", e => { FP.drag = false; fpA.currentTime 
 $("#fp-pp").onclick = () => fpA.paused ? fpA.play().catch(() => {}) : fpA.pause();
 $("#fp-back").onclick = () => fpSeek(-10); $("#fp-fwd").onclick = () => fpSeek(30);
 $("#fp-prev").onclick = fpPrev; $("#fp-next").onclick = () => lsStep(1); $("#fp-x").onclick = () => lsStop();
+$("#fp-mix").onclick = () => { FP.shuffle = !FP.shuffle; save("cb-shuffle", FP.shuffle); FP.next = -1; fpDraw(); buzz(10); toast(FP.shuffle ? "Shuffle on" : "Shuffle off: by priority"); const n = fpOn() ? fpNext(LS.active.i) : -1; if (n >= 0) fpReady(FP.tracks[n]).catch(() => {}); };
 function plUse(i){ const t = PL.set && PL.set.tracks[i]; if (t){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); } }
 $("#pl-file").addEventListener("change", e => {
   const f = e.target.files[0]; if (!f) return;
