@@ -270,9 +270,9 @@ label{font:7px var(--px)}
     <div class="box">
       <h2>PLAY + RATE MP3s</h2>
       <button class="btn dark" id="fp-again" style="display:none;width:100%;margin-bottom:8px"></button>
-      <button class="btn" id="fp-dir" style="display:none;width:100%;margin-bottom:8px">📁 OPEN A FOLDER</button>
+      <button class="btn" id="fp-dir" style="display:none;width:100%;margin-bottom:8px">📁 OPEN A FOLDER</button><input type="file" id="fp-dirfile" webkitdirectory hidden>
       <label class="btn" style="display:block;text-align:center">🎧 OPEN MP3s<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
-      <p class="muted" id="fp-hint" style="font-size:16px">A folder is remembered for next time. With OPEN MP3s, hold one file, then select all. Nothing leaves this phone, and it plays without internet. SEND goes to the next track.</p>
+      <p class="muted" id="fp-hint" style="font-size:16px">Pick the folder, not the files: new tracks in it are there next time. Your browser may call this "upload", but no music leaves this phone, and it plays without internet. SEND goes to the next track.</p>
     </div>
     <div class="box pl">
       <div class="prow"><select id="ls-pick"><option value="">list…</option></select><button class="btn sm" id="ls-reload" title="load lists again">↻</button></div>
@@ -327,6 +327,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
