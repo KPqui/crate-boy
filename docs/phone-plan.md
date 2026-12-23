@@ -18,24 +18,51 @@ place. Data: one thing is new, a spoken note also carries title and artist of th
 1. **RATE**: player, form, SEND. Holding the red button records right here; the music gets quiet meanwhile.
 2. **MUSIC**: what to play or rate. Three buttons on top: TRACKS (filters, shuffle), SETS (play yours, record a new
    one), NAMES (spoken lists and tracklists, without sound). The folder button is here too.
-3. **SENT**: what is waiting and what arrived; tap a rating to correct it. SETUP is folded in below.
+3. **CRATE**: your score and your library, see below. Under it, folded in: YOUR RATINGS (waiting, arrived, tap one to
+   correct it), SETUP and what the letters mean. "2 waiting" at the top of every tab opens YOUR RATINGS.
+
+## CRATE: score and facts
+
+**Score.** The same as on the PC, not a second one: digger title, level, bar to the next one, streak, today. The PC
+counts a track once it is on its way into Rekordbox; the phone shows its own newer ratings as "+12 on the way". The PC
+has to send its score along for that (small PC change). Until then the phone shows what was rated on this phone and says so.
+The seven titles are used up after 150 tracks: they need wider steps, on the PC and the phone alike.
+One XP a track, however many tags: more for speed or number of tags would reward careless ratings.
+
+**Up to three quests**, picked from what helps most: finish the half-rated ones, rate ten today, rate five from the blind spot.
+
+**Facts, only those that say something about the collection:**
+
+| Fact | Why it matters for a DJ |
+|---|---|
+| CRATE RATED, in percent | how much of the collection can be found by quality at all |
+| READY TO PLAY: 4 stars and up, with genre and energy | what can go straight into a set |
+| GAPS: these ready tracks per role and per energy | many peak tracks but hardly any for the end of the night |
+| STARS: how many of each | if nearly all are 4, the stars no longer sort anything |
+| BLIND SPOT: large genre with the smallest share rated | where unheard good ones are likely |
+| BEST DIG: genre with the largest share of 4 and up, from 20 rated on | where digging pays off |
+| ONE MORE: a fact that changes daily (artist with the best average, share of 5 stars, song with most versions) | fun |
+
+All from the track list the phone already has, so it works offline and nothing new is sent. Later, with data from the PC:
+FORGOTTEN GEMS (4 stars and up, not played for long). Left out: total hours, collection value, comparisons with others.
 
 ## Every function keeps a place
 
 | Today | Then |
 |---|---|
 | TALK: hold to talk, level, time | red button on every tab, records at the first press; level and time appear above it |
-| TALK: letters with their meaning | on the buttons in RATE; the long version folded in under SENT |
+| TALK: letters with their meaning | on the buttons in RATE; the long version folded in under CRATE |
 | RATE: player, form, stars, SEND, half-made ratings | RATE, the same |
 | RATE: LIST button (tracks, filters, sets) | MUSIC: TRACKS and SETS |
 | RATE: UPDATE + PLAY | MUSIC, and in RATE as long as nothing is open |
 | RATE: MORE (other folder, single files) | MUSIC: TRACKS |
 | RATE: SET PLAYER with a file picked by hand | MUSIC: SETS, "open one file" |
-| RATE: FIX LAST | SENT: tap any tapped rating, not only the last |
+| RATE: FIX LAST | CRATE, YOUR RATINGS: tap any tapped rating, not only the last |
 | RATE: COUCH link (home only) | MUSIC: SETS |
 | LISTS: spoken lists, tracklists | MUSIC: NAMES |
 | LISTS: record a set, recorded sets | MUSIC: SETS |
-| SENT, SETUP | SENT |
+| SENT, SETUP | CRATE, folded in |
+| PC only: title, level, streak | CRATE |
 
 ## Taps for the usual things
 
@@ -44,7 +71,7 @@ place. Data: one thing is new, a spoken note also carries title and artist of th
 | Say something about the playing track | 2 presses, and the form is out of sight | 1 press, the form stays |
 | Play only 4 stars and up | RATE, LIST, filter, play | MUSIC, filter, play |
 | Record a set | LISTS, scroll, start | MUSIC, SETS, start |
-| Correct an older rating | not possible, only the last one | SENT, tap it |
+| Correct an older rating | not possible, only the last one | CRATE, tap it |
 
 ## The PC side
 
