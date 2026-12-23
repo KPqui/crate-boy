@@ -4,7 +4,7 @@ Status: proposal, not built. Takes the place of the phone line in [overhaul-plan
 kept TALK as a tab of its own.
 
 **Goal:** hear a track, rate it by tapping or talking, without leaving the screen. Everything to choose from is in one
-place. Data: nothing new is stored or sent, the PC side stays as it is.
+place. Data: one thing is new, a spoken note also carries title and artist of the track that was playing.
 
 ## What is wrong today (2.14)
 
@@ -46,10 +46,18 @@ place. Data: nothing new is stored or sent, the PC side stays as it is.
 | Record a set | LISTS, scroll, start | MUSIC, SETS, start |
 | Correct an older rating | not possible, only the last one | SENT, tap it |
 
+## The PC side
+
+Today the PC writes a spoken note down without knowing its track. The phone sends title and artist along from the first
+version on; the PC ignores them until it gets a small change (put them in front of the text, as it does for tapped
+ratings). Until then a note works as it does now.
+
 ## What can fail
 
+- The first start without internet after the update: the page must open from the phone's own copy. Tested offline.
+
 - The microphone picks up the music, or a Bluetooth headset switches to call sound: only a real phone shows this.
-- A press by accident records a note: shorter than a moment is thrown away, as now.
+- A press by accident records a note: too short is thrown away, as now, and a clear sign shows that it records.
 - Something ends up unreachable: a test opens every function of the table above in its new place.
 - Work in progress is lost by the update: half-made ratings, filters and waiting items are read from the same storage.
 
