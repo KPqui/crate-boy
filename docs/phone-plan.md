@@ -26,7 +26,9 @@ place. Data: one thing is new, a spoken note also carries title and artist of th
 **Score.** The same as on the PC, not a second one: digger title, level, bar to the next one, streak, today. The PC
 counts a track once it is on its way into Rekordbox; the phone shows its own newer ratings as "+12 on the way". The PC
 has to send its score along for that (small PC change). Until then the phone shows what was rated on this phone and says so.
-The seven titles are used up after 150 tracks: they need wider steps, on the PC and the phone alike.
+The seven titles are used up after 150 tracks: titles already reached stay, new ones come on top with
+wider steps. The PC sends title and bar, so the phone needs no table of its own. "On the way" leaves out what the PC
+has counted already.
 One XP a track, however many tags: more for speed or number of tags would reward careless ratings.
 
 **Up to three quests**, picked from what helps most: finish the half-rated ones, rate ten today, rate five from the blind spot.
@@ -76,8 +78,9 @@ FORGOTTEN GEMS (4 stars and up, not played for long). Left out: total hours, col
 ## The PC side
 
 Today the PC writes a spoken note down without knowing its track. The phone sends title and artist along from the first
-version on; the PC ignores them until it gets a small change (put them in front of the text, as it does for tapped
-ratings). Until then a note works as it does now.
+version on, as fields of their own (`playingTitle`, `playingArtist`, taken when the press starts). The PC ignores them
+until it gets a small change, and then uses them only as a hint when the note itself names no track: "the one before was
+better" must not end up on the wrong song. Until then a note works as it does now.
 
 ## What can fail
 
