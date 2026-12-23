@@ -446,7 +446,7 @@ async function fileTags(f){
 /* what LIST shows is what the player plays */
 const SHOWS = [["open", "TO RATE"], ["all", "ALL"], ["rated", "RATED"], ["3", "3★+"], ["4", "4★+"], ["5", "5★"]];
 function fpFits(t){ return FP.show === "all" || (+FP.show ? starsOf(t) >= +FP.show : FP.done.includes(t.key) === (FP.show === "rated")); }
-function fpShow(s){ FP.show = s; save("cb-show", s); FP.next = -1; FP.heard.clear(); fpDraw(); setsRender(); buzz(10);
+function fpShow(s){ FP.picked = true; FP.show = s; save("cb-show", s); FP.next = -1; FP.heard.clear(); fpDraw(); setsRender(); buzz(10);
   const n = fpOn() ? fpNext(LS.active.i) : -1; if (n >= 0) fpReady(FP.tracks[n]).catch(() => {}); }
 /* what plays after track i: only tracks that LIST shows (at first those without a rating). In order it starts over at the end, so skipped ones come
    back; with shuffle each one is heard once before any comes again */
@@ -489,7 +489,7 @@ function fpReady(t){
 async function fpPlay(i){
   const tracks = FP.tracks, t = tracks[i]; if (!t) return;
   $("#pl-audio").pause(); FP.heard.add(i); FP.next = -1;
-  LS.active = { name: FP.name, i }; save("cb-list-active", LS.active);
+  LS.active = { name: FP.name, i }; save("cb-list-active", LS.active); FP.picked = false;
   const here = () => FP.tracks === tracks && fpOn() && LS.active.i === i;
   if (t.file) fpStart(t);                        // at once: a locked phone only goes on if there is no wait in between
   try { await fpReady(t); }
@@ -601,11 +601,13 @@ function setsRender(){
   for (const b of ["tracks", "sets"]){ $("#src-" + b).classList.toggle("dark", on === b); $("#src-" + b).setAttribute("aria-expanded", k === b); }
   $("#ls-sets").innerHTML = k === "sets" ? SETS.files.map((f, i) => { const s = setList(f), T = s ? s.tracks : [];
     return `<div class="it ${SETS.on === f.name ? "cur" : ""}" onclick="setPlay(${i})"><span class="m">▶ ${esc(f.name.replace(/\.[^.]+$/, ""))}<br><span class="muted">${s ? T.filter(t => !starsOf(t)).length + " of " + T.length + " without a rating" : "no tracklist yet: it comes with the next contact to the PC"}</span></span></div>`; }).join("") || '<p class="muted">No sets in this folder yet.</p>'
-    : k && L ? `<p class="shows"><button class="btn dark" style="flex:3" onclick="srcPlay(-1)">▶ PLAY THIS LIST</button><button class="btn sm ${FP.shuffle ? "dark" : ""}" aria-pressed="${FP.shuffle}" onclick="$('#fp-mix').click();setsRender()">SHUFFLE</button></p><p class="shows">` + SHOWS.map(([s, w]) => `<button class="btn sm ${FP.show === s ? "dark" : ""}" aria-pressed="${FP.show === s}" onclick="fpShow('${s}')">${w}</button>`).join("") + "</p>" + (L.tracks.some(fpFits) ? "" : '<p class="muted">No tracks here.</p>') + L.tracks.map((t, i) => !fpFits(t) ? "" : `<div class="it ${done.has(i) && FP.show === "all" ? "done" : ""} ${fpOn() && LS.active.i === i ? "cur" : ""}" onclick="srcPlay(${i})"><span class="n">${i + 1}</span><span class="m">${DRAFTS[t.key] ? "½ " : ""}${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span><b>${starsOf(t) ? starsOf(t) + "★" : done.has(i) ? "✓" : "–"}</b></div>`).join("")
+    : k && L ? `<p class="shows"><button class="btn dark" style="flex:3" onclick="srcPlay(-1)">▶ ${fpStays() ? "KEEP PLAYING" : "PLAY THIS LIST"}</button><button class="btn sm ${FP.shuffle ? "dark" : ""}" aria-pressed="${FP.shuffle}" onclick="$('#fp-mix').click();setsRender()">SHUFFLE</button></p><p class="shows">` + SHOWS.map(([s, w]) => `<button class="btn sm ${FP.show === s ? "dark" : ""}" aria-pressed="${FP.show === s}" onclick="fpShow('${s}')">${w}</button>`).join("") + "</p>" + (L.tracks.some(fpFits) ? "" : '<p class="muted">No tracks here.</p>') + L.tracks.map((t, i) => !fpFits(t) ? "" : `<div class="it ${done.has(i) && FP.show === "all" ? "done" : ""} ${fpOn() && LS.active.i === i ? "cur" : ""}" onclick="srcPlay(${i})"><span class="n">${i + 1}</span><span class="m">${DRAFTS[t.key] ? "½ " : ""}${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span><b>${starsOf(t) ? starsOf(t) + "★" : done.has(i) ? "✓" : "–"}</b></div>`).join("")
     : k ? '<p class="muted">No single tracks are open.</p>' : "";
 }
+/* a track that plays is never cut off by going back to the player, rated or not; only another filter starts something new */
+const fpStays = () => fpOn() && (!FP.picked || fpFits(FP.tracks[LS.active.i]));
 function srcPlay(i){
-  if (i < 0 && fpOn() && fpFits(FP.tracks[LS.active.i])){ srcPick(""); fpA.play().catch(() => {}); return; }      // it plays already: no restart
+  if (i < 0 && fpStays()){ srcPick(""); fpA.play().catch(() => {}); return; }
   if (i < 0){ const last = FP.tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last")); i = last >= 0 && fpFits(FP.tracks[last]) ? last : fpNext(-1); }
   if (i < 0){ toast("Nothing in this list. Pick another one above."); return; }
   if (SETS.on) setClose(); srcPick(""); fpPlay(i); }

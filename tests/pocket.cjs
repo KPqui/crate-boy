@@ -158,7 +158,10 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.click('#ls-sets button:text-is("▶ PLAY THIS LIST")'); await until("plays a rated one", async () => (await val("#tp-title")) === "Five"); assert.match(await txt("#fp-now"), /PLAYING 4★\+/); assert.match(await txt("#tp-line"), /had 5★/); await shot("2g-rated");
   assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight <= m.clientHeight; }), "still one screen");
   for (const t of ["Four", "Five"]){ await page.click("#fp-next"); await until(t, async () => (await val("#tp-title")) === t); }
-  await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ PLAY THIS LIST")'); assert.ok(await page.evaluate(() => fpA.currentTime >= 9), "the playing track must not restart");
+  await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); assert.ok(await page.evaluate(() => fpA.currentTime >= 9), "the playing track must not restart");
+  await page.evaluate(() => { fpShow("open"); FP.done = FP.done.filter(k => k !== "sThree"); fpPlay(4); }); await until("open one again", async () => (await val("#tp-title")) === "Open"); await page.click("#tp-stars button:nth-child(2)"); await page.click("#tp-send"); await until("sent", grey);
+  await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); await sleep(300);
+  assert.ok(await page.evaluate(() => FP.tracks[LS.active.i].title === "Open" && fpA.currentTime >= 9 && !fpA.paused) && await grey(), "a track that was just rated must not be cut off either");
   await page.evaluate(() => { fpShow("open"); lsStop(); [FP.tracks, FP.done, FP.shuffle] = _k; FP.past = []; });
 
   // a browser without folder access (Brave): the older folder picker, only the files right in the folder
