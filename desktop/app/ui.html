@@ -1079,7 +1079,7 @@ function renderCrate(){
 }
 function renderRate(){const R=S.rate,st=S.library.stats;
   $("torate").innerHTML=!st?'<span class="muted">Load your collection first.</span>':
-   `<p style="margin:0 0 8px;font-size:19px;line-height:1.1"><b>${st.stars[0].toLocaleString()}</b> tracks have no stars. Copy the newest MP3s of them into a folder (originals stay untouched), then drag that folder onto the phone by USB. On the phone: Crate Boy → TAP → MORE → SINGLE FILES.</p>
+   `<p style="margin:0 0 8px;font-size:19px;line-height:1.1"><b>${st.stars[0].toLocaleString()}</b> tracks have no stars. Copy the newest MP3s of them into a folder (originals stay untouched), then drag that folder onto the phone by USB. On the phone: Crate Boy → RATE → MORE → SINGLE FILES.</p>
    ${[25,50,100,200].map(n=>`<button class="btn sm dark" ${R.busy?"disabled":""} onclick="rateFolder(${n})">${n} TRACKS</button>`).join(" ")}
    ${R.busy?`<p style="margin:8px 0 0">Copying ${R.done}/${R.total||"…"}</p>`:R.msg?`<p style="margin:8px 0 0">${esc(R.msg)}${R.path?`<br><code style="overflow-wrap:anywhere">${esc(R.path)}</code>`:""}</p>`:""}`}
 /* the "2 rate" folder: pick playlists, see how big, let it follow Rekordbox */
