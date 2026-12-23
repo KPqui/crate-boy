@@ -86,7 +86,14 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await ctx.setOffline(true); await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);
   await until("goes on where it was", async () => (await val("#tp-title")) === "Überfluß 東京");
   await page.click("#tp-stars button:nth-child(4)"); await page.click("#tp-send");
-  await until("next after SEND", async () => (await val("#tp-title")) === "Second <b>Tune</b>"); assert.match(await txt("#fp-now"), /^3 LEFT TO RATE · 1 DONE/);
+  // the track plays on with its rating in grey; a change to it goes out as a correction; ▶| goes on
+  const grey = () => page.evaluate(() => document.querySelector("#v-tap").classList.contains("sent"));
+  await until("grey after SEND", grey); assert.equal(await val("#tp-title"), "Überfluß 東京"); assert.ok(await page.evaluate(() => fpOn() && !fpA.paused && TP.rating === 4 && !tpBusy())); await shot("2c-sent");
+  assert.match(await txt("#fp-now"), /^3 LEFT TO RATE · 1 DONE/); await page.click("#tp-send"); assert.equal(await page.evaluate(async () => (await allItems()).length), 1, "a second tap on SEND must not save twice");
+  await page.click("#tp-stars button:nth-child(5)"); assert.ok(!await grey() && await page.evaluate(() => tpBusy())); await page.click("#tp-stars button:nth-child(4)"); assert.ok(await grey(), "changed back is saved again");
+  await page.fill("#tp-misc", "late idea"); assert.ok(!await grey()); await page.click("#tp-send"); await until("grey again", grey); assert.equal(await val("#tp-title"), "Überfluß 東京");
+  assert.deepEqual(await page.evaluate(async () => { const a = await allItems(), c = a.find(x => x.tap.fixes); return [a.length, a.some(x => x.id === c.tap.fixes), c.tap.rating, c.tap.misc]; }), [2, true, 4, "late idea"]);
+  await page.click("#fp-next"); await until("next after ▶|", async () => (await val("#tp-title")) === "Second <b>Tune</b>"); assert.match(await txt("#fp-now"), /^3 LEFT TO RATE · 1 DONE/);
   await until("a finished track goes on by itself", async () => (await val("#tp-title")) === "Old Tag");
   await page.click("#fp-prev"); await page.click("#tp-stars button:nth-child(5)"); await sleep(4000);
   assert.equal(await val("#tp-title"), "Second <b>Tune</b>", "a half-made rating keeps its track"); await page.click("#tp-send");
@@ -96,14 +103,14 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await until("back to the playing track", async () => (await val("#tp-title")) === now); assert.equal(await page.evaluate(() => TP.rating || TP.fix), "");
   await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);      // opened again after a refresh: what is rated stays rated
   await until("still counted", async () => /^2 LEFT TO RATE · 2 DONE/.test(await txt("#fp-now")));
-  await tab("queue"); await until("two wait", async () => /3 on this phone, not sent yet: no internet/.test(await txt("#q-sum"))); await shot("3-waiting-offline");
+  await tab("queue"); await until("two wait", async () => /4 on this phone, not sent yet: no internet/.test(await txt("#q-sum"))); await shot("3-waiting-offline");
 
   // online again, PC still closed
-  await ctx.setOffline(false); await until("in the inbox", async () => { await page.evaluate(() => { S.pcT = 0; return sendAll(); }); return /3 safe in the inbox/.test(await txt("#q-sum")); }); await shot("4-inbox");
-  await page.click("#clear-sent"); assert.equal(await page.evaluate(async () => (await allItems()).length), 3, "nothing unconfirmed may be cleared");
+  await ctx.setOffline(false); await until("in the inbox", async () => { await page.evaluate(() => { S.pcT = 0; return sendAll(); }); return /4 safe in the inbox/.test(await txt("#q-sum")); }); await shot("4-inbox");
+  await page.click("#clear-sent"); assert.equal(await page.evaluate(async () => (await allItems()).length), 4, "nothing unconfirmed may be cleared");
   startPC(); const api = p => fetch(`http://127.0.0.1:${PC}${p}`).then(r => r.json());
-  await until("PC got both", async () => (await api("/api/link")).arrived.length === 3);
-  await until("phone hears it", async () => { await page.evaluate(() => { S.pcT = 0; return loadPc(true); }); return /3 arrived on the PC/.test(await txt("#q-sum")); }); await shot("5-arrived");
+  await until("PC got both", async () => (await api("/api/link")).arrived.length === 4);
+  await until("phone hears it", async () => { await page.evaluate(() => { S.pcT = 0; return loadPc(true); }); return /4 arrived on the PC/.test(await txt("#q-sum")); }); await shot("5-arrived");
   assert.deepEqual((await api("/api/inbox")).map(i => [i.tap.title, i.tap.artist, i.tap.rating]), [["Überfluß 東京", "Sample Artist", 4], ["Second <b>Tune</b>", "Another & Friend", 3]]);
   assert.ok(uploads.every(u => /\/contents\/inbox\/tap_.*\.json \d{2,3}$/.test(u)), "only small rating files may leave the phone: " + uploads);
 
@@ -138,13 +145,19 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   fs.mkdirSync(path.join(SYNC, "my sets")); fs.copyFileSync(files[0], path.join(SYNC, "my sets/Night One.mp3"));
   const openSets = async () => { await tab("tap"); await page.evaluate(() => { PL.sets = [{ name: "Night One", tracks: [{ t: 0, artist: "Known", title: "Rated Tune" }, { t: 10, artist: "New Guy", title: "Open Tune" }, { t: 20, artist: "New Guy", title: "Last Tune" }] }];
       libUse({ genres: [], combos: [], gs: [], tracks: [["Rated Tune", "Known", "c", 4, -1], ["Open Tune", "New Guy", "c", 0, -1]] }); });
-    const [c] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await c.setFiles(SYNC); await until("folder open", () => page.evaluate(() => SETS.files.length === 1 && fpOn())); await tab("list"); };
-  await openSets(); assert.equal(await page.evaluate(() => FP.tracks.length), 2); assert.match(await txt("#ls-sets"), /Night One.*2 of 3 without a rating/); await page.click("#ls-sets .it");
+    const [c] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await c.setFiles(SYNC); await until("folder open", () => page.evaluate(() => SETS.files.length === 1 && fpOn())); await page.click("#fp-list"); await page.click("#src-sets"); };
+  // the open tracks and sets sit side by side in RATE; LISTS only has the other lists
+  await openSets(); await shot("5c-sets"); assert.ok(!await page.isVisible("#tp-send")); await page.click("#src-tracks"); assert.match(await txt("#src-tracks"), /TRACKS · \d TO RATE/); assert.equal(await page.locator("#ls-sets .it").count(), 2); await shot("5c-tracks");
+  await page.click("#ls-sets .it:nth-of-type(2)"); await until("tapped track plays", () => page.evaluate(() => fpOn() && LS.active.i === 1 && !fpA.paused)); assert.ok(await page.isVisible("#tp-send")); await shot("5c-player");
+  const fit = await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight - m.clientHeight; }); assert.ok(fit <= 0, "player with the two buttons must fit, too tall by " + fit);
+  await tab("list"); assert.equal(await page.locator("#ls-pick optgroup").count(), 1); assert.ok(!/ON THIS PHONE/.test(await txt("#ls-pick"))); await tab("tap"); await page.click("#fp-list"); await page.click("#src-sets"); assert.equal(await page.evaluate(() => FP.tracks.length), 2); assert.match(await txt("#ls-sets"), /Night One.*2 of 3 without a rating/); await page.click("#ls-sets .it");
   await until("set plays", async () => /TRACK 1\/3 · RATED 4★/.test(await txt("#pl-now")) && await page.evaluate(() => !document.querySelector("#pl-audio").paused && fpA.paused));
   await page.click("#pl-next"); await until("second", async () => /TRACK 2\/3 · NOT RATED/.test(await txt("#pl-now")) && (await val("#tp-title")) === "Open Tune"); await shot("5c-set");
   await page.click("#pl-now"); await page.click("#tp-stars button:nth-child(3)"); await page.click("#tp-send"); await until("now rated", async () => /TRACK 2\/3 · RATED 3★/.test(await txt("#pl-now")));
+  assert.ok(await grey() && await page.evaluate(() => TP.rating === 3 && !document.querySelector("#pl-audio").paused)); await shot("5c-set-sent");
+  await page.click("#pl-next"); await until("next of the set is empty", async () => (await val("#tp-title")) === "Last Tune" && !await grey() && await page.evaluate(() => TP.rating === null)); await page.click("#pl-prev"); await until("back one", async () => (await val("#tp-title")) === "Open Tune");
   await page.click("#pl-list"); assert.match(await txt("#pl-tl"), /Open Tune3★.*Last Tune–/s); await shot("5d-set-list"); await page.click("#pl-list");
-  const at = await page.evaluate(() => document.querySelector("#pl-audio").currentTime); await page.click("#pl-x"); assert.ok(await page.isVisible("#fp-dir") && !await page.isVisible("#pl-now"));
+  const at = await page.evaluate(() => document.querySelector("#pl-audio").currentTime); await page.click("#pl-x"); assert.ok(await page.isVisible("#fp-dir") && !await page.isVisible("#pl-now")); await page.click("#src-tracks"); await page.click("#ls-sets .btn"); await until("back to the tracks", () => page.evaluate(() => fpOn() && !fpA.paused && !SETS.on));
   await page.reload(); await sleep(500); await openSets(); assert.match(await txt("#ls-sets"), /1 of 3 without a rating/); await page.click("#ls-sets .it"); await until("goes on", () => page.evaluate(t => Math.abs(document.querySelector("#pl-audio").currentTime - t) < 6 && document.querySelector("#pl-audio").currentTime > 8, at)); await page.click("#pl-x");
 
   // a wrong key is said in words, and stays on screen

@@ -70,7 +70,9 @@ label{font:7px var(--px)}
 #v-tap.setmode #fp-start,#v-tap.setmode #fp-opts>:not(#pl),#v-tap.setmode #pl summary,#v-tap.setmode #pl-src,#v-tap.setmode #pl-hint,#v-tap.setmode #pl:not(.list) #pl-tl{display:none}
 #v-tap.setmode #pl{margin:0;padding:6px}#v-tap.setmode #pl-list,#v-tap.setmode #pl-x{display:block}
 #v-tap.setmode #pl .prow{gap:4px}#v-tap.setmode #pl .btn{padding:8px 5px}
-#ls-sets h2{margin-top:4px}#ls-sets .it{cursor:pointer}#ls-sets .cur{outline:3px solid currentColor}
+#fp-src{display:flex;gap:4px;margin:0 0 4px}#fp-src[hidden],#v-tap.files:not(.pick) #fp-src,#v-tap.setmode:not(.pick) #fp-src{display:none}#fp-src .btn{flex:1;font-size:8px;padding:7px 2px 5px;box-shadow:none}
+#v-tap.pick>:not(#fp-src):not(#ls-sets){display:none!important}#ls-sets .done{opacity:.45}
+#ls-sets .it{cursor:pointer}#ls-sets .cur{outline:3px solid currentColor}
 /* player for MP3s on this phone: only there while files are open */
 #fp{display:none}
 #fp-start{display:flex;gap:6px;align-items:stretch}#fp-start .dark{flex:1;min-width:0;padding:12px 6px}
@@ -91,7 +93,7 @@ label{font:7px var(--px)}
 #fp-pos{flex:1;min-width:0;margin:0;padding:0;height:22px;border:none;background:none;accent-color:var(--g0)}
 #fp .btn{flex:1;font-size:10px;padding:8px 0}
 #fp-pp{flex:1.6!important}
-#fp #fp-mix{flex:none;font-size:7px;padding:7px 6px 5px;box-shadow:none}
+#fp #fp-mix,#fp #fp-list{flex:none;font-size:7px;padding:7px 6px 5px;box-shadow:none}
 #fp-x{flex:none!important;padding:8px 10px!important}
 .banner{background:var(--berry);color:#fff;padding:8px 10px;font-size:18px;margin-bottom:10px}
 .muted{opacity:.7}
@@ -140,6 +142,7 @@ label{font:7px var(--px)}
 .stars button{flex:1;font:11px var(--px);padding:7px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g1)}
 .stars button.on{background:var(--g0);color:var(--g3)}
 .tagline{flex:1;font:9px var(--px);padding:9px 8px;background:var(--g0);color:var(--g3);min-height:36px;word-break:break-word;line-height:1.5}
+#v-tap.sent :is(.tfind,#tp-gline,#tp-misc,#tp-gq,.grp,#tp-stars,#tp-send){opacity:.45}
 #tp-fix{align-self:stretch;padding:0 6px;line-height:1.5}
 #tp-send,#tp-clear{align-self:stretch;padding:0 12px}
 /* booth screen: dark, low light, legend always visible */
@@ -220,7 +223,7 @@ label{font:7px var(--px)}
 <div class="bezel"><div class="lcd">
 <nav id="tabs">
   <button data-v="talk" class="on">TALK</button>
-  <button data-v="tap">TAP</button>
+  <button data-v="tap">RATE</button>
   <button data-v="list">LISTS</button>
   <button data-v="queue">SENT <span id="qn"></span></button>
   <button data-v="setup">SETUP</button>
@@ -238,13 +241,15 @@ label{font:7px var(--px)}
 
   <section class="view" id="v-tap">
     <a class="btn" id="couch-go" style="display:none;text-align:center;margin:8px 0;font-size:16px" href="#">🛋 COUCH · follow the set on the PC</a>
+    <div id="fp-src" hidden><button class="btn sm" id="src-tracks"></button><button class="btn sm" id="src-sets"></button></div>
+    <div class="list" id="ls-sets" hidden></div>
     <div id="fp-start">
       <button class="btn dark" id="fp-again" style="display:none"></button><button class="btn dark" id="fp-dir" style="display:none">📁 CHOOSE YOUR MUSIC FOLDER</button>
       <button class="btn sm" id="fp-more" aria-expanded="false">MORE</button><input type="file" id="fp-dirfile" webkitdirectory hidden>
     </div>
     <div id="fp-opts" hidden>
       <div class="trow"><button class="btn sm" id="fp-other" style="display:none">OTHER FOLDER</button><label class="btn sm">SINGLE FILES<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label></div>
-      <p class="muted" id="fp-hint" style="font-size:16px">UPDATE brings new tracks in and takes rated ones out. Your browser may call this "upload", but no music leaves this phone, and it plays without internet. SEND goes to the next track.</p>
+      <p class="muted" id="fp-hint" style="font-size:16px">UPDATE brings new tracks in and takes rated ones out. Your browser may call this "upload", but no music leaves this phone, and it plays without internet. After SEND the track plays on with your rating in grey; the next one starts at its end or with ▶|. Tap the grey rating to correct it.</p>
     <details class="box pl" id="pl"><summary>🎧 SET PLAYER · listen back + rate</summary>
       <div class="prow" id="pl-src"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
         <select id="pl-set"><option value="">tracklist…</option></select><button class="btn sm" id="pl-reload" title="load tracklists again">↻</button></div>
@@ -257,7 +262,7 @@ label{font:7px var(--px)}
     </div>
     <div id="fp">
       <div class="trow" style="margin:0;align-items:flex-start"><div id="fp-now" style="flex:1;min-width:0"></div><button class="btn sm" id="fp-x" aria-label="close player">✕</button></div>
-      <div class="trow"><span id="fp-t"></span><input type="range" id="fp-pos" min="0" step="1" value="0" aria-label="position"><span id="fp-d"></span><button class="btn sm" id="fp-mix">SHUFFLE</button></div>
+      <div class="trow"><span id="fp-t"></span><input type="range" id="fp-pos" min="0" step="1" value="0" aria-label="position"><span id="fp-d"></span><button class="btn sm" id="fp-mix">SHUFFLE</button><button class="btn sm" id="fp-list" aria-label="tracks and sets">LIST</button></div>
       <div class="trow"><button class="btn" id="fp-prev" aria-label="previous track">|◀</button><button class="btn" id="fp-back">−10s</button><button class="btn dark" id="fp-pp">▶</button><button class="btn" id="fp-fwd">+30s</button><button class="btn" id="fp-next" aria-label="next track">▶|</button></div>
       <audio id="fp-audio" preload="auto"></audio>
     </div>
@@ -277,10 +282,9 @@ label{font:7px var(--px)}
   </section>
 
   <section class="view" id="v-list">
-    <div class="list" id="ls-sets"></div>
     <div class="box pl">
       <div class="prow"><select id="ls-pick"><option value="">list…</option></select><button class="btn sm" id="ls-reload" title="load lists again">↻</button></div>
-      <p class="muted" id="ls-hint" style="font-size:16px">Your spoken track names, your own sets and the music that is open, in order. Tap a track: TAP opens with it. After SEND the next one fills in.</p>
+      <p class="muted" id="ls-hint" style="font-size:16px">Your spoken track names, and the tracklists of all your sets, without sound. Tap a track: RATE opens with it. After SEND the next one fills in.</p>
     </div>
     <div class="list lsl" id="ls-items"></div>
     <div class="box">
@@ -290,7 +294,7 @@ label{font:7px var(--px)}
       <input id="set-name" placeholder="e.g. home session">
       <button class="btn dark" id="set-start" style="width:100%">● START SET</button>
     </div>
-    <div class="box"><h2>SETS</h2><div class="list" id="sets"></div></div>
+    <div class="box"><h2>RECORDED ON THIS PHONE</h2><div class="list" id="sets"></div></div>
   </section>
 
   <section class="view lg" id="v-legend" style="display:none"><div class="box" id="legend"></div></section>
@@ -340,6 +344,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
