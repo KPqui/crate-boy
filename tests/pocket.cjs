@@ -148,6 +148,19 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
     const out = [share(9), share(10)]; FP.done = FP.tracks.map(t => t.key).filter(k => k !== "h5" && k !== "h0"); DRAFTS.h5.n = 0; FP.next = -1; out.push(fpNext(0)); delete DRAFTS.h5; [FP.tracks, FP.done, FP.shuffle] = keep; FP.heard.clear(); FP.next = -1; return out; });
   assert.ok(soft[0] === 0 && soft[1] > .07 && soft[1] < .13 && soft[2] === 5, "soft push: " + soft);
 
+  // LIST picks what is shown, with the stars, and the player plays just that
+  await page.evaluate(() => { window._k = [FP.tracks, FP.done, FP.shuffle]; FP.shuffle = false; FP.tracks = [["Five", 5], ["Four", 4], ["Three", 3], ["Only tags", 0], ["Open", 0]].map(([title, r]) => { if (r) RATED[lnorm(title) + "|" + lnorm("Rater")] = r; return { ..._k[0][0], key: "s" + title, title, artist: "Rater", ready: Promise.resolve() }; });
+    FP.done = ["sFive", "sFour", "sThree", "sOnly tags"]; fpPlay(4); }); await until("open one plays", async () => (await val("#tp-title")) === "Open"); await page.click("#fp-list");
+  const listed = () => page.evaluate(() => [...document.querySelectorAll("#ls-sets .it .m")].map(e => e.textContent.split(" · ")[0])), pick = t => page.click(`#ls-sets .shows button:text-is("${t}")`);
+  assert.deepEqual(await listed(), ["Open"]); await pick("ALL"); assert.equal((await listed()).length, 5); assert.match(await txt("#ls-sets"), /Five.*5★.*Four.*4★/s); await shot("2f-list");
+  assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollWidth <= m.clientWidth; }), "filter buttons must fit");
+  await pick("RATED"); assert.deepEqual(await listed(), ["Five", "Four", "Three", "Only tags"]); await pick("3★+"); assert.deepEqual(await listed(), ["Five", "Four", "Three"]); await pick("5★"); assert.deepEqual(await listed(), ["Five"]); await pick("4★+"); assert.deepEqual(await listed(), ["Five", "Four"]);
+  await page.click('#ls-sets button:text-is("▶ PLAY THIS LIST")'); await until("plays a rated one", async () => (await val("#tp-title")) === "Five"); assert.match(await txt("#fp-now"), /PLAYING 4★\+/); assert.match(await txt("#tp-line"), /had 5★/); await shot("2g-rated");
+  assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight <= m.clientHeight; }), "still one screen");
+  for (const t of ["Four", "Five"]){ await page.click("#fp-next"); await until(t, async () => (await val("#tp-title")) === t); }
+  await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ PLAY THIS LIST")'); assert.ok(await page.evaluate(() => fpA.currentTime >= 9), "the playing track must not restart");
+  await page.evaluate(() => { fpShow("open"); lsStop(); [FP.tracks, FP.done, FP.shuffle] = _k; FP.past = []; });
+
   // a browser without folder access (Brave): the older folder picker, only the files right in the folder
   const SYNC = path.join(TMP, "phone folder"); fs.mkdirSync(path.join(SYNC, ".stversions"), { recursive: true }); fs.copyFileSync(files[0], path.join(SYNC, "one.mp3")); fs.copyFileSync(files[3], path.join(SYNC, "two.mp3")); fs.copyFileSync(files[3], path.join(SYNC, ".stversions/old.mp3"));
   await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("tap");

@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.13";
+const APP_VERSION = "2.14";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -235,7 +235,7 @@ function tpFill(t){
   const d = JSON.parse(JSON.stringify(DRAFTS[t.key] || {}));
   $("#tp-title").value = d.title || t.title; $("#tp-artist").value = d.title ? d.artist : t.artist || ""; tpKnow();
   if (d.tp){ Object.assign(TP, d.tp); $("#tp-misc").value = d.misc; if (d.genre){ GP.items = d.genre; GP.touched = true; } }
-  TP.key = t.key || ""; gpLine(); renderTap();
+  TP.key = t.key || ""; TP.had = TP.had || (t.key && starsOf(t)) || 0; gpLine(); renderTap();
 }
 /* RATE fits the screen without scrolling: a little smaller if needed. Not while typing, the keyboard takes half the screen */
 function tpFit(){
@@ -380,7 +380,7 @@ function lsUse(i){ const L = lsCur(); if (!L || !L.tracks[i]) return; const t = 
 function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return;
   if (L.kind === "files"){
     const n = fpNext(a.i);
-    if (n < 0){ toast("That was the last one without a rating ✓"); lsStop(); return; }
+    if (n < 0){ toast(FP.show === "open" ? "That was the last one without a rating ✓" : "Nothing else to play. LIST shows more."); lsStop(); return; }
     FP.past.push(a.i); fpPlay(n); return; }
   const done = lsDone(L); let i = a.i + d;
   while (i < L.tracks.length && done.has(i)) i++;
@@ -400,7 +400,7 @@ $("#ls-pick").addEventListener("change", () => lsRender());
 $("#ls-reload").addEventListener("click", () => plLoadSets().then(() => toast("Lists loaded")));
 /* ------------------------------------------------------------ player for MP3s on this phone: play, rate, next.
    The files are only opened here, never uploaded. They run as one more list (LS), and the next one starts when a track is over. */
-const FP = { name: "ON THIS PHONE", tracks: [], done: load("cb-files-done") || [], url: null, shuffle: !!load("cb-shuffle"), past: [], heard: new Set(), next: -1 };
+const FP = { name: "ON THIS PHONE", tracks: [], done: load("cb-files-done") || [], url: null, shuffle: !!load("cb-shuffle"), show: load("cb-show") || "open", past: [], heard: new Set(), next: -1 };
 const fpA = $("#fp-audio");
 const fpOn = () => !!(LS.active && LS.active.name === FP.name && FP.tracks.length);
 const fpT = s => isFinite(s) ? hms(s * 1000).replace(/^0:/, "") : "–:––";
@@ -443,10 +443,15 @@ async function fileTags(f){
   } catch(e){}
   return t.title ? { title: t.title, artist: t.artist || "" } : out;
 }
-/* what plays after track i: only tracks without a rating. In order it starts over at the end, so skipped ones come
+/* what LIST shows is what the player plays */
+const SHOWS = [["open", "TO RATE"], ["all", "ALL"], ["rated", "RATED"], ["3", "3★+"], ["4", "4★+"], ["5", "5★"]];
+function fpFits(t){ return FP.show === "all" || (+FP.show ? starsOf(t) >= +FP.show : FP.done.includes(t.key) === (FP.show === "rated")); }
+function fpShow(s){ FP.show = s; save("cb-show", s); FP.next = -1; FP.heard.clear(); fpDraw(); setsRender(); buzz(10);
+  const n = fpOn() ? fpNext(LS.active.i) : -1; if (n >= 0) fpReady(FP.tracks[n]).catch(() => {}); }
+/* what plays after track i: only tracks that LIST shows (at first those without a rating). In order it starts over at the end, so skipped ones come
    back; with shuffle each one is heard once before any comes again */
 function fpNext(i){
-  const done = lsDone({ kind: "files", tracks: FP.tracks }), open = FP.tracks.map((t, k) => k).filter(k => k !== i && !done.has(k));
+  const open = FP.tracks.map((t, k) => k).filter(k => k !== i && fpFits(FP.tracks[k]));
   if (!open.length) return -1;
   if (!FP.shuffle) return open.find(k => k > i) ?? open[0];
   if (open.includes(FP.next)) return FP.next;           // chosen already, so that it could be loaded ahead
@@ -469,9 +474,9 @@ async function fpOpen(items, folder){
   LS.active = null; srcPick(""); lsRender();
   const done = lsDone(lsAll()[0]), left = tracks.filter((t, i) => !done.has(i)).length;
   $("#fp-hint").textContent = `${folder ? folder + ": " : ""}${tracks.length} tracks · ${left} still to rate${folder && SETS.files.length ? ` · ${SETS.files.length} of your sets` : ""}`;
-  if (!left){ toast("All of these are rated ✓"); return; }
+  if (!tracks.some(fpFits)){ toast(left ? "Nothing to play here. TRACKS shows more." : "All of these are rated ✓"); return; }
   const last = tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last"));      // go on where you were
-  await fpPlay(last >= 0 && !done.has(last) ? last : fpNext(-1)); show("tap");
+  await fpPlay(last >= 0 && fpFits(tracks[last]) ? last : fpNext(-1)); show("tap");
   if (!folder){ for (const t of tracks) await fpReady(t); if (FP.tracks === tracks) lsRender(); }      // titles for the list
 }
 /* the file itself and the title inside it, once */
@@ -544,7 +549,7 @@ function fpDraw(){
   const on = fpOn(); $("#v-tap").classList.toggle("files", on); if (!on) return;
   const t = FP.tracks[LS.active.i], n = lsDone({ kind: "files", tracks: FP.tracks }); n.delete(-1);
   const half = FP.tracks.filter(x => DRAFTS[x.key]).length;
-  $("#fp-now").innerHTML = `<small>${FP.tracks.length - n.size} LEFT TO RATE${n.size ? ` · ${n.size} DONE` : ""}${half ? ` · ${half} HALF` : ""}</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
+  $("#fp-now").innerHTML = `<small>${FP.show === "open" ? "" : "PLAYING " + SHOWS.find(x => x[0] === FP.show)[1] + " · "}${FP.tracks.length - n.size} LEFT TO RATE${n.size ? ` · ${n.size} DONE` : ""}${half ? ` · ${half} HALF` : ""}</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
   $("#fp-now").classList.toggle("long", (t.title + (t.artist || "")).length > 24);
   $("#fp-pp").textContent = fpA.paused ? "▶" : "❚❚"; $("#fp-pp").setAttribute("aria-label", fpA.paused ? "play" : "pause");
   $("#fp-mix").classList.toggle("dark", FP.shuffle); $("#fp-mix").setAttribute("aria-pressed", FP.shuffle);
@@ -596,12 +601,13 @@ function setsRender(){
   for (const b of ["tracks", "sets"]){ $("#src-" + b).classList.toggle("dark", on === b); $("#src-" + b).setAttribute("aria-expanded", k === b); }
   $("#ls-sets").innerHTML = k === "sets" ? SETS.files.map((f, i) => { const s = setList(f), T = s ? s.tracks : [];
     return `<div class="it ${SETS.on === f.name ? "cur" : ""}" onclick="setPlay(${i})"><span class="m">▶ ${esc(f.name.replace(/\.[^.]+$/, ""))}<br><span class="muted">${s ? T.filter(t => !starsOf(t)).length + " of " + T.length + " without a rating" : "no tracklist yet: it comes with the next contact to the PC"}</span></span></div>`; }).join("") || '<p class="muted">No sets in this folder yet.</p>'
-    : k && L ? '<button class="btn dark" onclick="srcPlay(-1)">▶ GO ON WHERE YOU WERE</button>' + L.tracks.map((t, i) => `<div class="it ${done.has(i) ? "done" : ""} ${fpOn() && LS.active.i === i ? "cur" : ""}" onclick="srcPlay(${i})"><span class="n">${i + 1}</span><span class="m">${DRAFTS[t.key] ? "½ " : ""}${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span></div>`).join("")
+    : k && L ? `<p class="shows"><button class="btn dark" style="flex:3" onclick="srcPlay(-1)">▶ PLAY THIS LIST</button><button class="btn sm ${FP.shuffle ? "dark" : ""}" aria-pressed="${FP.shuffle}" onclick="$('#fp-mix').click();setsRender()">SHUFFLE</button></p><p class="shows">` + SHOWS.map(([s, w]) => `<button class="btn sm ${FP.show === s ? "dark" : ""}" aria-pressed="${FP.show === s}" onclick="fpShow('${s}')">${w}</button>`).join("") + "</p>" + (L.tracks.some(fpFits) ? "" : '<p class="muted">No tracks here.</p>') + L.tracks.map((t, i) => !fpFits(t) ? "" : `<div class="it ${done.has(i) && FP.show === "all" ? "done" : ""} ${fpOn() && LS.active.i === i ? "cur" : ""}" onclick="srcPlay(${i})"><span class="n">${i + 1}</span><span class="m">${DRAFTS[t.key] ? "½ " : ""}${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span><b>${starsOf(t) ? starsOf(t) + "★" : done.has(i) ? "✓" : "–"}</b></div>`).join("")
     : k ? '<p class="muted">No single tracks are open.</p>' : "";
 }
 function srcPlay(i){
-  if (i < 0){ const done = lsDone(lsAll()[0]), last = FP.tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last")); i = last >= 0 && !done.has(last) ? last : fpNext(-1); }
-  if (i < 0){ toast("All of these are rated ✓"); return; }
+  if (i < 0 && fpOn() && fpFits(FP.tracks[LS.active.i])){ srcPick(""); fpA.play().catch(() => {}); return; }      // it plays already: no restart
+  if (i < 0){ const last = FP.tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last")); i = last >= 0 && fpFits(FP.tracks[last]) ? last : fpNext(-1); }
+  if (i < 0){ toast("Nothing in this list. Pick another one above."); return; }
   if (SETS.on) setClose(); srcPick(""); fpPlay(i); }
 $("#src-tracks").onclick = $("#fp-list").onclick = () => srcPick("tracks"); $("#src-sets").onclick = () => srcPick("sets");
 async function setPlay(i){
