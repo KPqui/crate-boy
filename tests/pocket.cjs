@@ -67,6 +67,12 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.click("#tp-gline"); await page.click("#gp-done"); await page.click("#tp-clear"); assert.equal(await val("#tp-title"), "Third Tune");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page is wider than the phone");
 
+  // other versions of the song are pointed out, with how you named them
+  assert.equal(await page.locator("#tp-gq .v").count(), 0);
+  await page.evaluate(() => { libUse({ genres: [], combos: [], gs: ["Dub/warm, House"], tracks: [["Third Tune (Someone Remix)", "File Name Guy", "c", 4, 0, "A-L / D"], ["Third Tune - Instrumental", "File Name Guy, Friend", "c", 0, -1], ["Third Tune", "Another Guy", "c", 5, 0], ["Third Tune (VIP)", "File Name Guy", "w", 0, -1], ["Third Tune", "File Name Guy", "c", 0, -1]] }); });
+  await page.click('#tp-gq button:text-is("2 OTHER VERSIONS")'); assert.match(await txt("#ver-l"), /Someone Remix.*4★ Dub\/warm, House · A-L \/ D.*Instrumental.*no stars · no genre/s); await shot("2a-versions");
+  await page.click("#ver-l button"); assert.equal(await page.evaluate(() => gpSpec()), "Dub/warm, House"); assert.ok(!await page.isVisible("#ver")); await page.click("#tp-clear");
+
   // pause, seek, skip, back
   await page.click("#fp-pp"); assert.ok(await page.evaluate(() => fpA.paused)); await page.click("#fp-fwd");
   assert.ok(await page.evaluate(() => fpA.currentTime) > 20); await page.click("#fp-back"); await page.click("#fp-pp");
@@ -127,6 +133,19 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("tap");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await chooser.setFiles(SYNC);
   await until("folder of Brave plays", async () => (await page.evaluate(() => FP.tracks.length)) === 2 && /phone folder: 2 tracks/.test(await txt("#fp-hint"))); assert.match(await txt("#fp-dir"), /UPDATE \+ PLAY “phone folder”/); await page.evaluate(() => lsStop());
+
+  // a whole set of your own from the folder: what plays now, rated or not, tap and rate; goes on where it was
+  fs.mkdirSync(path.join(SYNC, "my sets")); fs.copyFileSync(files[0], path.join(SYNC, "my sets/Night One.mp3"));
+  const openSets = async () => { await tab("tap"); await page.evaluate(() => { PL.sets = [{ name: "Night One", tracks: [{ t: 0, artist: "Known", title: "Rated Tune" }, { t: 10, artist: "New Guy", title: "Open Tune" }, { t: 20, artist: "New Guy", title: "Last Tune" }] }];
+      libUse({ genres: [], combos: [], gs: [], tracks: [["Rated Tune", "Known", "c", 4, -1], ["Open Tune", "New Guy", "c", 0, -1]] }); });
+    const [c] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await c.setFiles(SYNC); await until("folder open", () => page.evaluate(() => SETS.files.length === 1 && fpOn())); await tab("list"); };
+  await openSets(); assert.equal(await page.evaluate(() => FP.tracks.length), 2); assert.match(await txt("#ls-sets"), /Night One.*2 of 3 without a rating/); await page.click("#ls-sets .it");
+  await until("set plays", async () => /TRACK 1\/3 · RATED 4★/.test(await txt("#pl-now")) && await page.evaluate(() => !document.querySelector("#pl-audio").paused && fpA.paused));
+  await page.click("#pl-next"); await until("second", async () => /TRACK 2\/3 · NOT RATED/.test(await txt("#pl-now")) && (await val("#tp-title")) === "Open Tune"); await shot("5c-set");
+  await page.click("#pl-now"); await page.click("#tp-stars button:nth-child(3)"); await page.click("#tp-send"); await until("now rated", async () => /TRACK 2\/3 · RATED 3★/.test(await txt("#pl-now")));
+  await page.click("#pl-list"); assert.match(await txt("#pl-tl"), /Open Tune3★.*Last Tune–/s); await shot("5d-set-list"); await page.click("#pl-list");
+  const at = await page.evaluate(() => document.querySelector("#pl-audio").currentTime); await page.click("#pl-x"); assert.ok(await page.isVisible("#fp-dir") && !await page.isVisible("#pl-now"));
+  await page.reload(); await sleep(500); await openSets(); assert.match(await txt("#ls-sets"), /1 of 3 without a rating/); await page.click("#ls-sets .it"); await until("goes on", () => page.evaluate(t => Math.abs(document.querySelector("#pl-audio").currentTime - t) < 6 && document.querySelector("#pl-audio").currentTime > 8, at)); await page.click("#pl-x");
 
   // a wrong key is said in words, and stays on screen
   await page.evaluate(async () => { window._gh = gh; gh = async () => new Response("", { status: 401 }); S.inboxOk = false; await putItem({ id: "20300101120000zzzz", kind: "tap", recordedAt: "2030-01-01T12:00:00Z", status: "new", tap: { title: "X" } }); await sendAll(); });

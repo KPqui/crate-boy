@@ -100,9 +100,9 @@ All files in OUT stay as they are. Before the first start of the new version Cra
    SAVE is gone. Its parts: import file, waiting ratings, tidied comments, older export, backup reminder and import
    folder are all on HOME.
 3. Done in 2.32.0: read Rekordbox directly, only reading. If it fails, the last export is used.
-4. Built for 2.35.0, not released yet: RATE from DESK + SORT + CHECK. All open cards are one pile; single days and
+4. Built for the version after 2.35.0, not released yet: RATE from DESK + SORT + CHECK. All open cards are one pile; single days and
    recordings, copy and paste for Claude and deleting are in its picker and under MORE.
-5. Built for 2.35.0, not released yet: SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS. The page code is
+5. Built for the version after 2.35.0, not released yet: SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS. The page code is
    one file per screen in `desktop/app/ui/`. Kept although the table says merge: the order "most played" in NEW MUSIC.
    Not built yet: SETS starting by itself when card and stick are plugged in.
 6. Phone page to three tabs (RATE, TALK, SENT). First step live in 2.9: TALK, TAP with the player, LISTS with sets, SENT, SETUP.

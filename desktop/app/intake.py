@@ -160,6 +160,25 @@ def same_track(a, b):
     return bool(a[1] & b[1]) or (not (a[1] and b[1]) and bool(a[2] and b[2]) and abs(a[2] - b[2]) <= 2)
 
 
+TAIL = re.compile(r"\s+(instrumental|acapella|a cappella|extended( mix| version)?|original( mix| version)?|radio edit|club mix|remaster(ed)?)$")
+NO_NAME = {"untitled", "intro", "outro", "interlude", "skit"}         # says nothing about which song it is
+
+
+def song(artist, title):
+    """(song name, artists, everything) without what makes it a version: "Night Bus (Other Remix)" -> "night bus".
+    The phone page has the same rule (songOf in app.js)."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", title or "") if not unicodedata.combining(c)).lower()
+    base = _norm(TAIL.sub("", _norm(re.sub(r"[(\[].*?[)\]]|\s-\s.*$", " ", plain)))) or _norm(plain)
+    arts = track_key(artist, "")[1]
+    return "" if base in NO_NAME else base, arts, _norm(plain) + " " + " ".join(sorted(arts))
+
+
+def same_song(a, b):
+    """Two versions of one song: same name, and an artist of one is named somewhere in the other (as artist or remixer)."""
+    named = lambda x, y: any(len(n) > 2 and f" {n} " in f" {y[2]} " for n in x[1])
+    return bool(a[0]) and a[0] == b[0] and (named(a, b) or named(b, a))
+
+
 def index_tracks(rows):
     """rows: [(key, folder)] -> {title: [(key, folder)]}"""
     idx = collections.defaultdict(list)

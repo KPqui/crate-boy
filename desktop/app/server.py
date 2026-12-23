@@ -860,7 +860,7 @@ def send_wishes(link):
     E.save_json(WISHES, w)
 
 
-def my_set_tracklists():
+def my_set_tracklists(most=30):
     """The owner's own sets (Track-ID 'my sets'): [{name, tracks: [{t, artist, title}]}], newest first. For the phone player."""
     out = trackid_out()
     if not out or not (out / "my sets").is_dir():
@@ -892,7 +892,10 @@ def my_set_tracklists():
     for x in sets:
         if x["name"] in heard:
             x["tracks"] = heard[x["name"]]
-    return [{"name": x["name"], "tracks": x["tracks"]} for x in sets[:30]]
+    if most:                                    # the ones on the phone need their list there, however old they are
+        there = {v["tid"][4:] for v in E.load_json(POOL_FILE, {}).values() if v["tid"].startswith("set:")}
+        sets = sets[:most] + [x for x in sets[most:] if x["name"] in there]
+    return [{"name": x["name"], "tracks": x["tracks"]} for x in sets]
 
 
 def note_lists():
@@ -1019,11 +1022,11 @@ def remember_sticks():
 
 def pocket_lib():
     """Compact lookup for the phone: genre vocabulary + every track you might name, with where it is from
-    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars and genre only."""
+    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars, genre and your letters only."""
     lib = library()
     rows, at = [], {}
 
-    def add(title, artist, flag, stars=0, genre=""):
+    def add(title, artist, flag, stars=0, genre="", letters=""):
         title, artist = (title or "").strip(), (artist or "").strip()
         if not title:
             return
@@ -1034,9 +1037,10 @@ def pocket_lib():
                 r[2] += flag
             r[3] = r[3] or stars
             r[4] = r[4] or genre
+            r[5] = r[5] or letters
             return
         at[k] = len(rows)
-        rows.append([title, artist, flag, stars or 0, genre or ""])
+        rows.append([title, artist, flag, stars or 0, genre or "", letters])
 
     for st in sorted(remember_sticks().values(), key=lambda x: x.get("seen", ""), reverse=True):
         for t, a, stars, g in st.get("tracks", []):
@@ -1052,12 +1056,15 @@ def pocket_lib():
         for t in lib.tracks:
             g = t.get("Genre", "")
             fields.append(g)
-            add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g)
+            c = (t.get("Comments") or "").strip()
+            add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g, c if E.is_tag_like(c) else "")
     gs, pool = {}, E.load_json(POOL_FILE, {})
     for r in rows:
         r[4] = gs.setdefault(r[4], len(gs)) if r[4] else -1
+        if not r[5]:
+            r.pop()
     return {"v": 1, "made": dt.datetime.now().isoformat(timespec="minutes"), **genre_vocab(fields),
-            "gs": list(gs), "tracks": rows, "pool": sorted(pool, key=lambda n: pool[n].get("rank", 0))}
+            "gs": list(gs), "tracks": rows, "pool": sorted((n for n in pool if "/" not in n), key=lambda n: pool[n].get("rank", 0))}
 
 
 def send_pocket_lib(link, force=False):
@@ -1562,14 +1569,20 @@ def track_file(t):
     return Path(p[1:] if re.match(r"/[A-Za-z]:", p) else p)
 
 
-def to_rate(lib, only=None):
-    """Collection tracks without stars, newest first, minus those already rated in Crate Boy but not burned yet."""
+def rated_here():
+    """Rated in Crate Boy but not in Rekordbox yet: (track numbers, {(title, artist)})."""
     ids, names = set(), set()
     cards = E.load_json(DATA / "pending.json", []) + [c for s in all_sessions() for c in s["cards"]]
     for c in cards + [i["tap"] for i in inbox() if i.get("tap")]:
         if c.get("rating") and c.get("status") != "skip":
             ids.add((c.get("match") or {}).get("trackid"))
             names.add((E.norm(c.get("title")), E.norm(c.get("artist"))))
+    return ids, names
+
+
+def to_rate(lib, only=None):
+    """Collection tracks without stars, newest first, minus those already rated in Crate Boy but not burned yet."""
+    ids, names = rated_here()
     out = [t for t in (lib.tracks if only is None else only) if not E.xml_to_stars(t.get("Rating")) and t.get("TrackID") not in ids
            and (E.norm(t.get("Name")), E.norm(t.get("Artist"))) not in names and track_file(t).suffix.lower() == ".mp3"]
     return sorted(out, key=lambda t: t.get("DateAdded") or "", reverse=True)
@@ -1622,7 +1635,7 @@ POOL = {"busy": False, "msg": "", "at": "", "now": False}
 
 
 def pool_cfg():
-    return {"lists": [], "gb": 20, "max": 0, "on": False, **settings().get("pool", {})}
+    return {"lists": [], "gb": 20, "max": 0, "sets": 5, "on": False, **settings().get("pool", {})}
 
 
 def prio(kinds, pocket, new):
@@ -1646,10 +1659,37 @@ def pool_tracks(lib, lists):
     return [(x[0], x[3]) for x in sorted(out, key=lambda x: x[:3])]
 
 
+VERSIONS = 3                                # remixes, instrumentals … of one song in the folder at the same time
+
+
+def pool_sets(most):
+    """Your own sets with the highest share of tracks without stars, to listen to and rate along. One that is in the
+    folder stays while at least a quarter is open, so it does not vanish halfway through."""
+    if not most:
+        return []
+    have = {v["tid"][4:] for v in E.load_json(POOL_FILE, {}).values() if v["tid"].startswith("set:")}
+    if not myset_dir().is_dir():                        # drive away: what is in the folder stays
+        return [{"name": n, "audio": str(myset_dir() / f"{n}.mp3"), "open": 0, "of": 0, "gb": 0} for n in have]
+    idx, mine, out = _rated_index(), rated_here()[1], []
+    for s in my_set_tracklists(None):
+        f = myset_dir() / f"{s['name']}.mp3"
+        stars = [5 if (E.norm(t["title"]), E.norm(t["artist"])) in mine else _stars_of(idx, t["artist"], t["title"]) for t in s["tracks"] if t["title"]]
+        known = [x for x in stars if x is not None]     # a track that is not in the collection cannot be rated there
+        todo = sum(not x for x in known)
+        if len(known) >= 5 and todo and f.is_file():
+            out.append({"name": s["name"], "audio": str(f), "open": todo, "of": len(known), "gb": round(f.stat().st_size / 1e9, 2)})
+    out.sort(key=lambda x: (not (x["name"] in have and x["open"] / x["of"] >= 0.25), -x["open"] / x["of"], -x["open"]))
+    return out[:most]
+
+
 def pool_fit(tracks, gb, most=0):
-    """As many as fit: up to gb gigabytes and most tracks (0 = no limit)."""
-    out, left = [], gb * 1e9 if gb else float("inf")
+    """As many as fit: up to gb gigabytes and most tracks (0 = no limit), and at most 3 versions of one song."""
+    out, left, songs = [], gb * 1e9 if gb else float("inf"), collections.defaultdict(list)
     for p, t in tracks:
+        s = I.song(t.get("Artist"), t.get("Name"))
+        if s[0] and sum(I.same_song(s, x) for x in songs[s[0]]) >= VERSIONS:
+            continue                                    # its turn comes when one of the three is rated
+        songs[s[0]].append(s)
         left -= int(t.get("Size") or 0)
         if left < 0 or most and len(out) >= most:
             break
@@ -1670,6 +1710,7 @@ def pool_info():
                                      **total([t for t in ts if id(t) in ready])})
         want = pool_tracks(lib, cfg["lists"])
         fit = pool_fit(want, cfg["gb"], cfg["max"])
+        out["mysets"] = [{k: x[k] for k in ("name", "open", "of", "gb")} for x in pool_sets(cfg["sets"])]
         out.update(total=total([t for _, t in want]), fits=total([t for _, t in fit]), prio=[sum(p == k for p, _ in fit) for k in range(4)])
     return out
 
@@ -1684,7 +1725,8 @@ def pool_sync():
     if broken or gone:
         POOL["msg"] = "⚠ paused: " + (f"the rules of {', '.join(broken)} can't be read" if broken else "a chosen playlist is no longer in Rekordbox. Choose again")
         return
-    want = {t.get("TrackID"): t for _, t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"], cfg["max"])}
+    want = {t.get("TrackID"): (track_file(t), track_file(t).name) for _, t in pool_fit(pool_tracks(lib, cfg["lists"]), cfg["gb"], cfg["max"])}
+    want.update({"set:" + x["name"]: (Path(x["audio"]), f"my sets/{x['name']}.mp3") for x in pool_sets(cfg["sets"])})
     have, added, removed, missing = E.load_json(POOL_FILE, {}), 0, 0, 0
     POOL_DIR.mkdir(exist_ok=True)
     now = {lib.alias.get(v["tid"], v["tid"]): k for k, v in have.items()}
@@ -1698,13 +1740,12 @@ def pool_sync():
             E.save_json(POOL_FILE, have)
         else:
             have[name]["tid"] = tid
-    todo = [t for tid, t in want.items() if tid not in now or now[tid] not in have]
+    todo = [(tid, *w) for tid, w in want.items() if tid not in now or now[tid] not in have]
     try:
         POOL["busy"] = bool(todo)
-        for k, t in enumerate(todo):
+        for k, (tid, src, name) in enumerate(todo):
             if not pool_cfg()["on"]:
                 break
-            src = track_file(t)
             if not src.is_file():
                 missing += 1
                 continue
@@ -1712,13 +1753,13 @@ def pool_sync():
             if size > shutil.disk_usage(OUT).free - 2e9:
                 POOL["msg"] = "⚠ stopped: less than 2 GB would be left on this PC. Choose a smaller limit"
                 return
-            name = src.name
             if (POOL_DIR / name).exists():
-                name = f"{src.stem} ({t.get('TrackID')}){src.suffix}"
+                name = f"{src.stem} ({tid}){src.suffix}" if not tid.startswith("set:") else name
+            (POOL_DIR / name).parent.mkdir(exist_ok=True)
             tmp = DATA / "pool.part"                    # only whole files appear in the folder
             shutil.copyfile(src, tmp)
             os.replace(tmp, POOL_DIR / name)
-            have[name] = {"tid": t.get("TrackID"), "size": size}
+            have[name] = {"tid": tid, "size": size}
             E.save_json(POOL_FILE, have)
             added += 1
             POOL["msg"] = f"copying {k + 1} of {len(todo)}"
@@ -1727,7 +1768,8 @@ def pool_sync():
             v["rank"] = rank.get(v["tid"], len(rank))       # the phone plays them in this order
         if have != E.load_json(POOL_FILE, {}):
             E.save_json(POOL_FILE, have)
-        POOL["msg"] = f"{len(have)} tracks in the folder" + (f" · {missing} not found where Rekordbox says they are" if missing else "")
+        n = sum(v["tid"].startswith("set:") for v in have.values())
+        POOL["msg"] = f"{len(have) - n} tracks in the folder" + (f" + {n} of your sets" if n else "") + (f" · {missing} not found where Rekordbox says they are" if missing else "")
         POOL["at"] = dt.datetime.now().isoformat(timespec="seconds")
         if added or removed:
             log("2 rate folder:", added, "added", removed, "removed")
@@ -4565,7 +4607,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(rb_take_back(d.get("id")))
             if u.path == "/api/pool":
                 st, c = settings(), pool_cfg()
-                c.update(lists=[str(x) for x in d.get("lists", c["lists"])], gb=max(0, min(2000, float(d.get("gb", c["gb"])))), max=max(0, int(d.get("max", c["max"]))), on=bool(d.get("on", c["on"])))
+                c.update(lists=[str(x) for x in d.get("lists", c["lists"])], gb=max(0, min(2000, float(d.get("gb", c["gb"])))), max=max(0, int(d.get("max", c["max"]))), sets=max(0, min(20, int(d.get("sets", c["sets"])))), on=bool(d.get("on", c["on"])))
                 st["pool"] = c
                 E.save_json(DATA / "settings.json", st)
                 POOL.update(now=True, msg="" if not c["on"] else POOL["msg"])

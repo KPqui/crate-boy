@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.9";
+const APP_VERSION = "2.10";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -245,6 +245,7 @@ async function tpSend(){
   const id = uid(), fix = TP.fix;
   await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
     tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc, ...(fix ? { fixes: fix } : {}) } });
+  if (TP.rating){ RATED[lnorm(title) + "|" + lnorm(artist)] = TP.rating; save("cb-rated", RATED); }
   S.sentNames = [lnorm(title + " " + artist), ...(S.sentNames || [])].slice(0, 400); save("cb-sent-names", { day: new Date().toDateString(), n: S.sentNames });
   buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); if (fix) tpBack(); else lsSent(title, artist); if (PL.set && !LS.active) plTick(true);
 }
@@ -287,9 +288,15 @@ function plPick(name, quiet){
   localStorage.setItem("cb-pl-set", name || ""); $("#pl-set").value = name || "";
   plRenderTl(); plTick(true); if (!quiet && PL.set) toast(PL.set.tracks.length + " tracks");
 }
+const RATED = load("cb-rated") || {};           // what was rated on this phone: the PC's list only knows it after the import
+function starsOf(t){
+  const k = lnorm(t.title), a = lnorm(t.artist), mine = RATED[k + "|" + a]; if (mine) return mine;
+  const l = LIB.by.get(k + "|" + a) || ((LIB.titles && LIB.titles.get(k)) || []).find(x => !a || x.n.includes(a) || (lnorm(x.artist) && a.includes(lnorm(x.artist))));
+  return l ? l.stars : 0;
+}
 function plRenderTl(){
   const T = PL.set ? PL.set.tracks : [];
-  $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur ? "on" : i < PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span></div>`).join("");
+  $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur ? "on" : i < PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><i>${starsOf(t) ? starsOf(t) + "★" : "–"}</i></div>`).join("");
 }
 function plSeek(i){ const A = $("#pl-audio"), t = PL.set && PL.set.tracks[i]; if (!t) return; A.currentTime = t.t + 1; if (A.paused) A.play().catch(() => {}); plTick(true); }
 function tpBusy(){ return !!(TP.rating || TP.energy.length || [TP.vibe, TP.elem, TP.role].some(x => Object.keys(x).length) || GP.touched || $("#tp-misc").value); }
@@ -301,7 +308,9 @@ function plTick(force){
   const changed = i !== PL.cur; PL.cur = i; plRenderTl();
   const t = T[i];
   $("#pl-now").style.display = t ? "block" : "none";
-  if (t) $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length}</small>${esc(t.artist)} – ${esc(t.title)}`;
+  if (t){ const s = starsOf(t); $("#pl-now").classList.toggle("open", !s);
+    $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length} · ${s ? "RATED " + s + "★" : "NOT RATED: TAP TO RATE"}</small>${esc(t.artist)} – ${esc(t.title)}`;
+    if (changed && SETS.on) setMedia(t); }
   // fill the rating form with the playing track, unless the owner is in the middle of rating another one
   const busy = tpBusy();
   if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); }
@@ -313,6 +322,7 @@ function lsAll(){ return (FP.tracks.length ? [{ name: FP.name, kind: "files", tr
 function lsDone(L){ return !L ? new Set() : L.kind === "files" ? new Set(L.tracks.map((t, i) => FP.done.includes(t.key) ? i : -1)) : new Set(LS.done[L.name] || []); }
 function lsCur(){ const n = $("#ls-pick").value || (LS.active && LS.active.name) || ""; return lsAll().find(l => l.name === n) || null; }
 function lsRender(){
+  setsRender();
   const all = lsAll(), want = $("#ls-pick").value || (LS.active && LS.active.name) || (all[0] && all[0].name) || "";
   $("#ls-pick").innerHTML = '<option value="">list…</option>' + all.map(l => `<option value="${esc(l.name)}" ${l.name === want ? "selected" : ""}>${esc(l.name)} (${l.tracks.length})</option>`).join("");
   const L = lsCur(), done = lsDone(L);
@@ -409,13 +419,14 @@ const isMusic = f => /^audio\//.test(f.type || "") || /\.(mp3|m4a|aac|flac|wav|o
 async function fpOpen(items, folder){
   const rank = new Map(LIB.pool.map((n, i) => [n, i])), at = f => rank.has(f.name) ? rank.get(f.name) : 1e9;      // the PC's priority first, then by name
   const files = [...items].filter(isMusic).sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
-  if (!files.length){ toast("No music files in there."); return; }
+  if (!files.length){ toast(folder && SETS.files.length ? "Only sets in there: see LISTS." : "No music files in there."); return; }
+  if (SETS.on) setClose();
   if (fpOn()) fpStop();
   const tracks = FP.tracks = files.map(f => ({ key: f.getFile ? f.name + "|folder" : f.name + "|" + f.size, file: f.getFile ? null : f, handle: f.getFile ? f : null, name: f.name, ...nameTags(f.name) }));
   FP.past = []; FP.heard.clear(); FP.next = -1;
   LS.active = null; $("#ls-pick").innerHTML = ""; lsRender(); $("#ls-pick").value = FP.name; lsRender();
   const done = lsDone(lsCur()), left = tracks.filter((t, i) => !done.has(i)).length;
-  $("#fp-hint").textContent = `${folder ? folder + ": " : ""}${tracks.length} tracks · ${left} still to rate`;
+  $("#fp-hint").textContent = `${folder ? folder + ": " : ""}${tracks.length} tracks · ${left} still to rate${folder && SETS.files.length ? ` · ${SETS.files.length} of your sets: see LISTS` : ""}`;
   if (!left){ toast("All of these are rated ✓"); return; }
   const last = tracks.findIndex(t => t.key === localStorage.getItem("cb-files-last"));      // go on where you were
   await fpPlay(last >= 0 && !done.has(last) ? last : fpNext(-1)); show("tap");
@@ -463,7 +474,8 @@ async function fpFolder(again){
     let d = again ? (await chunksOf("folder:"))[0] : null;
     if (d && await d.requestPermission({ mode: "read" }) !== "granted") return;
     if (!d) d = await showDirectoryPicker({ id: "music", mode: "read" });
-    const items = []; for await (const f of d.values()) if (f.kind === "file") items.push(f);
+    const items = [], own = []; for await (const f of d.values()){ if (f.kind === "file") items.push(f); else if (f.name === "my sets") for await (const g of f.values()) if (g.kind === "file" && isMusic(g)) own.push(g); }
+    setsOpen(own);
     if (!again) await putChunk("folder:0", d);
     fpFolderBtn(); await fpOpen(items, d.name);
   } catch(e){ if (e.name !== "AbortError") toast("The folder could not be opened. Use SINGLE FILES instead.", 4000); }
@@ -499,7 +511,8 @@ fpA.addEventListener("ended", () => { if (!fpOn()) return; if (tpBusy()) toast("
 $("#pl-audio").addEventListener("play", () => fpA.pause());
 $("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) fpOpen(fs); });
 $("#fp-dirfile").addEventListener("change", e => {      // only the folder itself, not what a sync tool keeps below it
-  const fs = [...e.target.files].filter(f => f.webkitRelativePath.split("/").length <= 2); e.target.value = "";
+  const all = [...e.target.files], part = f => f.webkitRelativePath.split("/"), fs = all.filter(f => part(f).length <= 2); e.target.value = "";
+  setsOpen(all.filter(f => part(f).length === 3 && part(f)[1] === "my sets" && isMusic(f)));
   const n = (fs[0] && fs[0].webkitRelativePath.split("/")[0]) || "Folder"; localStorage.setItem("cb-folder", n); fpFolderBtn(); fpOpen(fs, n); });
 $("#fp-dir").onclick = $("#fp-other").onclick = () => fpFolder(false);
 $("#fp-more").onclick = () => { const o = $("#fp-opts"); o.hidden = !o.hidden; $("#fp-more").setAttribute("aria-expanded", !o.hidden); };
@@ -519,7 +532,34 @@ $("#pl-file").addEventListener("change", e => {
   $("#pl-hint").textContent = "▶ " + f.name + (g ? "" : " · pick its tracklist");
 });
 $("#pl-set").addEventListener("change", e => plPick(e.target.value));
-$("#pl-now").addEventListener("click", () => { plUse(PL.cur); buzz(10); toast("Rating: " + $("#tp-title").value); });
+$("#pl-now").addEventListener("click", () => { tpClear(); plUse(PL.cur); buzz(10); $("#pl").classList.remove("list"); $("#tp-title").parentNode.scrollIntoView({ block: "start" }); });
+/* ------------------------------------------------------------ your own sets in the music folder: listen, see what plays, rate it */
+const SETS = { files: [], on: "", saved: 0 };
+function setsOpen(files){ SETS.files = files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); setsRender(); }
+const setList = f => PL.sets.find(s => s.name === f.name.replace(/\.[^.]+$/, "")) || plGuess(f.name);
+function setsRender(){
+  $("#ls-sets").innerHTML = SETS.files.length ? "<h2>YOUR SETS IN THE MUSIC FOLDER</h2>" + SETS.files.map((f, i) => { const s = setList(f), T = s ? s.tracks : [];
+    return `<div class="it ${SETS.on === f.name ? "cur" : ""}" onclick="setPlay(${i})"><span class="m">▶ ${esc(f.name.replace(/\.[^.]+$/, ""))}<br><span class="muted">${s ? T.filter(t => !starsOf(t)).length + " of " + T.length + " without a rating" : "no tracklist yet: it comes with the next contact to the PC"}</span></span></div>`; }).join("") : "";
+}
+async function setPlay(i){
+  const f = SETS.files[i], A = $("#pl-audio"); if (!f) return;
+  let file; try { file = f.getFile ? await f.getFile() : f; } catch(e){ toast("This set is no longer in the folder."); return; }
+  if (fpOn()) lsStop(); else tpClear();
+  if (PL.url) URL.revokeObjectURL(PL.url);
+  SETS.on = f.name; PL.url = URL.createObjectURL(file); PL.file = f.name; A.src = PL.url;
+  const at = (load("cb-set-pos") || {})[f.name]; if (at) A.currentTime = at;             // goes on where you were
+  $("#v-tap").classList.add("setmode"); $("#fp-opts").hidden = false; $("#pl").open = true; $("#pl").classList.remove("list");
+  const s = setList(f); plPick(s ? s.name : "", true); A.play().catch(() => {}); show("tap"); setsRender();
+}
+function setClose(){ setPos(); $("#pl-audio").pause(); SETS.on = ""; $("#v-tap").classList.remove("setmode"); $("#fp-opts").hidden = true; tpClear(); setsRender(); }
+function setPos(){ if (!SETS.on) return; const p = load("cb-set-pos") || {}; p[SETS.on] = $("#pl-audio").currentTime; save("cb-set-pos", p); SETS.saved = Date.now(); }
+function setMedia(t){ if (!("mediaSession" in navigator)) return; const A = $("#pl-audio");
+  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: PL.set.name, artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+  for (const [k, fn] of [["play", () => A.play()], ["pause", () => A.pause()], ["nexttrack", () => $("#pl-next").click()], ["previoustrack", () => $("#pl-prev").click()], ["seekbackward", () => $("#pl-back").click()], ["seekforward", () => $("#pl-fwd").click()], ["seekto", d => { A.currentTime = d.seekTime; }]])
+    try { navigator.mediaSession.setActionHandler(k, fn); } catch(e){} }
+$("#pl-audio").addEventListener("timeupdate", () => { if (Date.now() - SETS.saved > 5000) setPos(); });
+$("#pl-audio").addEventListener("pause", setPos);
+$("#pl-list").onclick = () => $("#pl").classList.toggle("list"); $("#pl-x").onclick = () => setClose();
 $("#pl-reload").addEventListener("click", () => plLoadSets().then(() => libLoad(true)).then(() => toast("Tracklists loaded")));
 $("#pl-audio").addEventListener("timeupdate", () => plTick(false));
 $("#pl-audio").addEventListener("seeked", () => plTick(false));
@@ -541,14 +581,39 @@ async function gunzipJSON(blob){
 }
 function libUse(J){
   LIB.genres = J.genres || []; LIB.combos = J.combos || []; LIB.gs = J.gs || []; LIB.made = J.made || ""; LIB.pool = J.pool || [];
-  LIB.by = new Map();
-  LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi]) => {
-    const t = { title, artist, src, stars, genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };
-    t.w = t.n.split(" "); LIB.by.set(lnorm(title) + "|" + lnorm(artist), t);
+  LIB.by = new Map(); LIB.titles = new Map();
+  LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi, letters]) => {
+    const t = { title, artist, src, stars, letters: letters || "", genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };
+    t.w = t.n.split(" "); LIB.by.set(lnorm(title) + "|" + lnorm(artist), t); const k = lnorm(title); LIB.titles.has(k) ? LIB.titles.get(k).push(t) : LIB.titles.set(k, [t]);
     return t;
   });
   SUGP = null; gpLine();
 }
+/* other versions of the same song in your collection (remix, instrumental …), the same rule as song() on the PC */
+function songOf(title, artist){
+  const t = unacc(title).toLowerCase(), base = lnorm(lnorm(t.replace(/[(\[].*?[)\]]|\s-\s.*$/g, " ")).replace(/\s+(instrumental|acapella|a cappella|extended( mix| version)?|original( mix| version)?|radio edit|club mix|remaster(ed)?)$/, "")) || lnorm(t);
+  const arts = unacc(artist).toLowerCase().split(/\s*(?:[,&;\/]| x | vs\.? | feat\.? | ft\.? | featuring | and )\s*/).map(lnorm).filter(a => a.length > 2 && !/^(various( artists)?|va)$/.test(a));
+  return { base: /^(untitled|intro|outro|interlude|skit)$/.test(base) ? "" : base, arts, all: " " + lnorm(t) + " " + arts.join(" ") + " " };
+}
+function versions(){
+  const title = $("#tp-title").value, artist = $("#tp-artist").value, me = songOf(title, artist), key = lnorm(title) + "|" + lnorm(artist);
+  if (!me.base) return [];
+  const named = (a, b) => a.arts.some(n => b.all.includes(" " + n + " "));
+  return LIB.tracks.filter(t => {
+    if (!/[cs]/.test(t.src) || !t.n.startsWith(me.base) || lnorm(t.title) + "|" + lnorm(t.artist) === key) return false;
+    const o = songOf(t.title, t.artist); return o.base === me.base && (named(me, o) || named(o, me));
+  }).sort((a, b) => (!!b.genre - !!a.genre) || b.stars - a.stars);
+}
+function verOpen(){
+  const V = versions();
+  $("#ver-l").innerHTML = V.slice(0, 12).map((t, i) => `<div class="it"><span class="m">${esc(t.title)}<br><span class="muted">${esc(t.artist)}</span><br>${t.stars ? t.stars + "★ " : "no stars · "}${esc([t.genre || "no genre", t.letters].filter(Boolean).join(" · "))}</span>${t.genre ? `<button class="btn sm dark" data-i="${i}">TAKE GENRE</button>` : ""}</div>`).join("") + (V.length > 12 ? `<p class="muted">and ${V.length - 12} more</p>` : "");
+  $("#ver-l")._v = V; $("#ver").classList.add("on");
+}
+$("#ver").addEventListener("click", e => {
+  const b = e.target.closest("[data-i]");
+  if (b){ GP.undo = { items: JSON.parse(JSON.stringify(GP.items)), touched: GP.touched }; GP.items = gpParse($("#ver-l")._v[+b.dataset.i].genre); GP.touched = true; buzz(12); gpLine(); }
+  if (b || e.target.id === "ver" || e.target.id === "ver-x") $("#ver").classList.remove("on");
+});
 async function libLoad(fresh){
   if (!LIB.tracks.length){ try { const b = await chunksOf("pocketlib:"); if (b.length) libUse(await gunzipJSON(b[0])); } catch(e){} }
   if (!S.cfg || !window.DecompressionStream) return;
@@ -646,6 +711,8 @@ function gpLine(){
 function gqRender(){
   const V = gpVocab(), find = g => V.find(x => x.g.toLowerCase() === g.toLowerCase()), it = GP.items, last = it[it.length - 1], out = [];
   const add = (kind, w, label, cls = "") => out.push(`<button class="${cls}" data-k="${kind}" data-w="${esc(w)}">${esc(label)}</button>`);
+  const vs = $("#tp-title").value.trim() ? versions().length : 0;
+  if (vs) out.push(`<button class="v" data-k="v">${vs} OTHER VERSION${vs === 1 ? "" : "S"}</button>`);
   if (GP.undo) out.push('<button class="u" data-k="u" aria-label="undo genre">↶</button>');
   if (!last) V.slice().sort((a, b) => (b.f - a.f) || (b.n - a.n)).slice(0, 10).forEach(x => add("g", x.g, x.g));
   else {
@@ -658,6 +725,7 @@ function gqRender(){
 }
 $("#tp-gq").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.k === "v"){ verOpen(); return; }
   if (b.dataset.k === "u"){ Object.assign(GP, GP.undo, { undo: null }); }
   else {
     GP.undo = { items: JSON.parse(JSON.stringify(GP.items)), touched: GP.touched }; GP.touched = true;
@@ -971,7 +1039,7 @@ $("#b-pause").onclick = setPause; $("#b-stop").onclick = setStop;
 $("#send-now").onclick = () => { S.pcT = 0; sendAll(); toast(navigator.onLine ? "Sending…" : "No internet. It goes out by itself later."); };
 $("#clear-sent").onclick = clearSent;
 $("#s-save").onclick = saveSetup;
-$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(); tpClear(); if (back) tpBack(); }; $("#tp-fix").onclick = tpFixLast;
+$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(); tpClear(); if (back) tpBack(); if (SETS.on) plTick(true); }; $("#tp-fix").onclick = tpFixLast;
 $("#tp-arc").onclick = () => { TP.join = "-"; renderTap(); }; $("#tp-both").onclick = () => { TP.join = "&"; renderTap(); };
 { const sn = load("cb-sent-names"); S.sentNames = sn && sn.day === new Date().toDateString() ? sn.n : []; }
 /* The grow app (tank-log) runs on the same site, so its saved key can be reused without copying it. */
@@ -987,6 +1055,7 @@ setInterval(sendAll, 20000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 renderLegend();
 checkInterrupted().then(render).then(sendAll);
+allItems().then(L => { for (const i of L) if (i.kind === "tap" && i.tap.rating) RATED[lnorm(i.tap.title) + "|" + lnorm(i.tap.artist)] = i.tap.rating; });
 if (S.cfg) loadLegend().catch(() => {});
 if (S.cfg) plLoadSets(); else plRenderSets();
 libLoad();

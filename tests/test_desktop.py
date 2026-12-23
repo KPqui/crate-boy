@@ -493,6 +493,36 @@ class ReadRekordbox(TwoWay):
         self.assertTrue((S.POOL_DIR / "mine.mp3").exists())
         self.assertEqual(len(list(m.rglob("*.mp3"))), 4)           # the originals are all there
 
+    def test_own_sets_with_the_most_unrated_tracks_come_along(self):
+        mine, res = TMP / "ownin", TMP / "ownout"
+        for p in (mine, res, S.POOL_DIR):
+            shutil.rmtree(p, ignore_errors=True)
+        S.POOL_FILE.unlink(missing_ok=True)
+        mine.mkdir()
+        rows = [[str(i), f"S{i}", "Nobody", None, None, "", 4 if i < 6 else 0, 0, None, f"/m/S{i}.mp3", "2020-01-01", 300, 1] for i in range(12)]
+        S.STATE["live"] = S.LiveLibrary(rows, None, [])
+        for name, tracks in (("Mostly rated", [0, 1, 2, 3, 4, 6]), ("Half", [0, 1, 2, 6, 7, 8]), ("All open", [6, 7, 8, 9, 10]), ("Done", [0, 1, 2, 3, 4]), ("Too short", [6, 7])):
+            (mine / f"{name}.mp3").write_bytes(name.encode())
+            d = res / "my sets" / f"{name}_trackid"
+            d.mkdir(parents=True)
+            (d / "tracklist.csv").write_text("start,artist,title\n" + "".join(f"0:{k:02}:00,Nobody,S{i}\n" for k, i in enumerate(tracks)) + "0:59:00,Someone,Not in the collection\n")
+        S.E.save_json(S.DATA / "settings.json", {"pool": {"lists": [], "gb": 0, "on": True, "sets": 2}})
+        self.addCleanup(lambda: S.E.save_json(S.DATA / "settings.json", {}))
+        there = lambda: sorted(p.name for p in (S.POOL_DIR / "my sets").glob("*"))
+        with unittest.mock.patch.object(S, "trackid_out", lambda: res), unittest.mock.patch.object(S, "myset_dir", lambda: mine):
+            self.assertEqual([(x["name"], x["open"], x["of"]) for x in S.pool_sets(5)], [("All open", 5, 5), ("Half", 3, 6), ("Mostly rated", 1, 6)])
+            S.pool_sync()
+            self.assertEqual(there(), ["All open.mp3", "Half.mp3"])
+            for i in (6, 7, 8):
+                self.rate(f"S{i}", 5)
+            self.assertEqual([x["name"] for x in S.pool_sets(5)], ["All open"])      # rated on the phone counts at once
+            S.pool_sync()
+            self.assertEqual(there(), ["All open.mp3"])
+            self.assertIn("All open", [x["name"] for x in S.my_set_tracklists(1)])     # its list goes to the phone, however old
+        S.pool_sync()                                              # Track-ID's folder is away: nothing vanishes
+        self.assertEqual(there(), ["All open.mp3"])
+        self.assertEqual(len(list(mine.iterdir())), 5)
+
     def test_order_of_finds_most_djs_then_old_but_still_played_then_newest(self):
         rows = [[str(i), n, "Nobody", None, None, "", 0, 0, None, f"/m/{n}.mp3", f"2020-01-{i + 1:02}", 300, 1, y]
                 for i, (n, y) in enumerate([("Classic", 2001), ("Many", 2024), ("Fresh", 2024), ("Once", 2001), ("Newer", 2024), ("Plain old", 1999), ("Plain", 2024)])]
@@ -613,6 +643,18 @@ class Doubles(unittest.TestCase):
         for b in (k("Sample Artist", "Night Bus (Other Remix)", 360), k("Someone Else", "Night Bus", 360), k("Sample Artist", "Night Bus", 200),
                   k("", "Night Bus", 0), k("Sample Artist", "", 360)):
             self.assertFalse(same(a, b), b)
+
+    def test_versions_of_one_song(self):
+        a = S.I.song("Sample Artist", "Harbour (Original Mix)")
+        for t in (("Sample Artist", "Harbour (Someone Remix)"), ("Sample Artist, Friend", "Harbour - Other Remix"), ("Sample Artist", "Harbour Instrumental"),
+                  ("Someone", "Harbour (Sample Artist Remix)"), ("Sample Artist", "Hárbour [2015 Remaster]")):
+            self.assertTrue(S.I.same_song(a, S.I.song(*t)), t)
+        for t in (("Someone Else", "Harbour"), ("Sample Artist", "Harbour Lights"), ("Sample Artist", "Other (Harbour Remix)")):
+            self.assertFalse(S.I.same_song(a, S.I.song(*t)), t)
+        self.assertFalse(S.I.same_song(S.I.song("Sample Artist", "Untitled"), S.I.song("Sample Artist", "Untitled (Remix)")))
+        el = lambda n, who="Sample Artist": S.ET.Element("TRACK", Name=n, Artist=who, Size="1")
+        many = [(0, el(f"Harbour (Remix {i})")) for i in range(10)] + [(1, el("Harbour", "Someone Else")), (1, el("Night Bus"))]
+        self.assertEqual([t.get("Name") for _, t in S.pool_fit(many, 0, 5)], ["Harbour (Remix 0)", "Harbour (Remix 1)", "Harbour (Remix 2)", "Harbour", "Night Bus"])
 
     def test_library_filed_but_not_exported_and_second_download(self):
         root = TMP / "dup"

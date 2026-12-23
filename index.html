@@ -63,6 +63,14 @@ label{font:7px var(--px)}
 .pl .pltl div b{font:7px var(--px);min-width:44px;padding-top:4px}
 .pl .pltl div.on{background:var(--g0);color:var(--g3)}
 .pl .pltl div.done{opacity:.55}
+/* a whole set of yours from the music folder: what plays now on top, the list on demand */
+.pl .now{cursor:pointer}.pl .now.open{background:var(--berry);color:#fff}
+.pl .pltl div i{margin-left:auto;font-style:normal;white-space:nowrap}
+#pl-list,#pl-x{display:none}
+#v-tap.setmode #fp-start,#v-tap.setmode #fp-opts>:not(#pl),#v-tap.setmode #pl summary,#v-tap.setmode #pl-src,#v-tap.setmode #pl-hint,#v-tap.setmode #pl:not(.list) #pl-tl{display:none}
+#v-tap.setmode #pl{margin:0;padding:6px}#v-tap.setmode #pl-list,#v-tap.setmode #pl-x{display:block}
+#v-tap.setmode #pl .prow{gap:4px}#v-tap.setmode #pl .btn{padding:8px 5px}
+#ls-sets h2{margin-top:4px}#ls-sets .it{cursor:pointer}#ls-sets .cur{outline:3px solid currentColor}
 /* player for MP3s on this phone: only there while files are open */
 #fp{display:none}
 #fp-start{display:flex;gap:6px;align-items:stretch}#fp-start .dark{flex:1;min-width:0;padding:12px 6px}
@@ -175,7 +183,10 @@ label{font:7px var(--px)}
 .gq::-webkit-scrollbar{display:none}
 .gq button{flex:none;font:18px/1 var(--vt);padding:5px 7px 3px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);white-space:nowrap}
 .gq button.add{border-style:dashed}
+.gq button.v{background:var(--berry);border-color:var(--berry);color:#fff}
 .gq button.u{background:var(--g1);color:var(--g3)}
+#ver{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}#ver.on{display:flex}
+#ver .gp-in{height:auto;max-height:84dvh}#ver-l{overflow:auto}
 #gp{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}
 #gp.on{display:flex}
 .gp-in{width:100%;height:84dvh;background:var(--g3);border-top:4px solid var(--g0);display:flex;flex-direction:column;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:6px}
@@ -235,12 +246,12 @@ label{font:7px var(--px)}
       <div class="trow"><button class="btn sm" id="fp-other" style="display:none">OTHER FOLDER</button><label class="btn sm">SINGLE FILES<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label></div>
       <p class="muted" id="fp-hint" style="font-size:16px">UPDATE brings new tracks in and takes rated ones out. Your browser may call this "upload", but no music leaves this phone, and it plays without internet. SEND goes to the next track.</p>
     <details class="box pl" id="pl"><summary>🎧 SET PLAYER · listen back + rate</summary>
-      <div class="prow"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
+      <div class="prow" id="pl-src"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
         <select id="pl-set"><option value="">tracklist…</option></select><button class="btn sm" id="pl-reload" title="load tracklists again">↻</button></div>
       <div class="muted" id="pl-hint" style="font-size:16px">Pick the set's audio file on this phone (it stays on the phone) and its tracklist. The playing track fills in TITLE / ARTIST below.</div>
-      <audio id="pl-audio" controls preload="metadata"></audio>
-      <div class="prow"><button class="btn sm" id="pl-back">−10s</button><button class="btn sm" id="pl-prev">◀ TRACK</button><button class="btn sm" id="pl-next">TRACK ▶</button><button class="btn sm" id="pl-fwd">+30s</button></div>
       <div class="now" id="pl-now" style="display:none"></div>
+      <audio id="pl-audio" controls preload="metadata"></audio>
+      <div class="prow"><button class="btn sm" id="pl-back">−10s</button><button class="btn sm" id="pl-prev">◀ TRACK</button><button class="btn sm" id="pl-next">TRACK ▶</button><button class="btn sm" id="pl-fwd">+30s</button><button class="btn sm" id="pl-list">ALL</button><button class="btn sm" id="pl-x" aria-label="close set">✕</button></div>
       <div class="pltl" id="pl-tl"></div>
     </details>
     </div>
@@ -266,6 +277,7 @@ label{font:7px var(--px)}
   </section>
 
   <section class="view" id="v-list">
+    <div class="list" id="ls-sets"></div>
     <div class="box pl">
       <div class="prow"><select id="ls-pick"><option value="">list…</option></select><button class="btn sm" id="ls-reload" title="load lists again">↻</button></div>
       <p class="muted" id="ls-hint" style="font-size:16px">Your spoken track names, your own sets and the music that is open, in order. Tap a track: TAP opens with it. After SEND the next one fills in.</p>
@@ -319,6 +331,7 @@ label{font:7px var(--px)}
   <div class="bl" id="b-legend"></div>
   <div class="bb"><button id="b-pause">PAUSE</button><button class="stop" id="b-stop">■ STOP SET</button></div>
 </div>
+<div id="ver"><div class="gp-in"><h2>YOU HAVE THIS SONG ALREADY AS</h2><div class="list" id="ver-l"></div><button class="btn" id="ver-x">CLOSE</button></div></div>
 <div id="gp"><div class="gp-in">
   <div class="gp-built" id="gp-built"></div>
   <div class="gp-head"><span id="gp-step">GENRE</span><input id="gp-q" autocomplete="off" autocapitalize="off" placeholder="type letters…"><button class="btn sm" id="gp-qx">✕</button></div>
@@ -327,6 +340,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>
