@@ -69,9 +69,9 @@ label{font:7px var(--px)}
 #pl-list,#pl-x{display:none}
 #v-tap.setmode #fp-start,#v-tap.setmode #fp-opts>:not(#pl),#v-tap.setmode #pl summary,#v-tap.setmode #pl-src,#v-tap.setmode #pl-hint,#v-tap.setmode #pl:not(.list) #pl-tl{display:none}
 #v-tap.setmode #pl{margin:0;padding:6px}#v-tap.setmode #pl-list,#v-tap.setmode #pl-x{display:block}
-#v-tap.setmode #pl .prow{gap:4px}#v-tap.setmode #pl .btn{padding:8px 5px}
+#v-tap.setmode #pl{padding:3px 6px;box-shadow:none}#v-tap.setmode #pl .now{margin:2px 0;padding:3px 8px}#v-tap.setmode #pl audio{display:block;height:32px}#v-tap.setmode #pl .prow{gap:4px;margin:3px 0}#v-tap.setmode #pl .btn{padding:8px 5px}
 #fp-src{display:flex;gap:4px;margin:0 0 4px}#fp-src[hidden],#v-tap.files:not(.pick) #fp-src,#v-tap.setmode:not(.pick) #fp-src{display:none}#fp-src .btn{flex:1;font-size:8px;padding:7px 2px 5px;box-shadow:none}
-#v-tap.pick>:not(#fp-src):not(#ls-sets){display:none!important}#ls-sets .done{opacity:.45}
+#v-tap.pick>:not(#fp-src):not(#ls-sets){display:none!important}#ls-sets .done{opacity:.6}#ls-sets .it b{font:9px var(--px);white-space:nowrap}.shows{display:flex;gap:4px;margin:8px 0}.shows .btn{flex:auto;padding:9px 2px 7px;box-shadow:none}
 #ls-sets .it{cursor:pointer}#ls-sets .cur{outline:3px solid currentColor}
 /* player for MP3s on this phone: only there while files are open */
 #fp{display:none}
@@ -80,12 +80,12 @@ label{font:7px var(--px)}
 #v-tap.files #fp{display:block;border:3px solid var(--g0);padding:3px 6px 5px}
 #tp-bar{position:sticky;bottom:-8px;background:var(--g3);padding:4px 0;display:flex;flex-direction:column;gap:6px}   /* stars and SEND are always in reach */
 /* tighter while the player is there, so everything still fits on one screen */
-#v-tap.files{gap:3px}
-#v-tap.files .grp{padding:1px 4px 3px;gap:3px}
-#v-tap.files .chip{padding:3px 1px 1px}
-#v-tap.files .gq{min-height:31px}#v-tap.files .gq button{padding:4px 7px 2px}
-#v-tap.files .stars button{padding:5px 0}
-#v-tap.files #tp-bar{gap:4px;padding:2px 0 0}
+#v-tap:is(.files,.setmode){gap:3px}
+#v-tap:is(.files,.setmode) .grp{padding:1px 4px 3px;gap:3px}
+#v-tap:is(.files,.setmode) .chip{padding:3px 1px 1px}
+#v-tap:is(.files,.setmode) .gq{min-height:31px}#v-tap:is(.files,.setmode) .gq button{padding:4px 7px 2px}
+#v-tap:is(.files,.setmode) .stars button{padding:5px 0}
+#v-tap:is(.files,.setmode) #tp-bar{gap:4px;padding:2px 0 0}
 #v-tap.files #fp-start,#v-tap.files #fp-opts,#v-tap.files #couch-go{display:none!important}
 #fp-now{font-size:21px;line-height:1;max-height:3em;overflow:hidden}
 #fp-now small{display:block;font:7px var(--px);margin-bottom:3px}
@@ -143,6 +143,7 @@ label{font:7px var(--px)}
 .stars button.on{background:var(--g0);color:var(--g3)}
 .tagline{flex:1;font:9px var(--px);padding:9px 8px;background:var(--g0);color:var(--g3);min-height:36px;word-break:break-word;line-height:1.5}
 #v-tap.sent :is(.tfind,#tp-gline,#tp-misc,#tp-gq,.grp,#tp-stars,#tp-send){opacity:.45}
+#fp-now.long{font-size:16px;line-height:14px;max-height:38px;overflow:hidden}#tp-eseq{min-height:28px}
 #tp-fix{align-self:stretch;padding:0 6px;line-height:1.5}
 #tp-send,#tp-clear{align-self:stretch;padding:0 12px}
 /* booth screen: dark, low light, legend always visible */
@@ -344,6 +345,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=23"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
