@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.12";
+const APP_VERSION = "2.13";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -12,7 +12,8 @@ function load(k){ try { return JSON.parse(localStorage.getItem(k) || "null"); } 
 function save(k, v){ try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch(e){} }
 function toast(t, ms = 2600){ const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = "none", ms); }
 function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
-function uid(){ return new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14) + Math.random().toString(36).slice(2, 6); }
+function uid(){          // second, millisecond (2 letters), chance (2): a correction sorts after its first try, also within one second
+  const d = new Date(); return d.toISOString().replace(/[-:T.Z]/g, "").slice(0, 14) + d.getMilliseconds().toString(36).padStart(2, "0") + Math.random().toString(36).slice(2, 4).padEnd(2, "0"); }
 function hms(ms){ const s = Math.floor(ms / 1000); return Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
 function buzz(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
 
@@ -187,7 +188,7 @@ async function checkInterrupted(){
 }
 
 /* ------------------------------------------------------------ TAP: tag by tapping, no voice */
-const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0, fix: "", sent: "", snap: "" };
+const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0, fix: "", sent: "", snap: "", key: "" };
 function tpFormat(){
   const L = S.legend; if (!L) return "";
   const parts = [];
@@ -213,13 +214,36 @@ function renderTap(){
   for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]])
     $("#tp-" + g).innerHTML = [...o].map(c => tpChip(c, !(c in TP[g]) ? "" : TP[g][c] === "!" ? "strong" : "on", `tpCyc('${g}','${c}')`)).join("");
   tpMark();
-  $("#tp-line").textContent = (TP.fix || (TP.sent && !tpSame()) ? "FIXING · " : "") + (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
+  $("#tp-line").textContent = (tpLate() ? "EARLIER TRACK · " : "") + (TP.fix || (TP.sent && !tpSame()) ? "FIXING · " : "") + (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
 }
 /* the playing track is rated and plays on: its rating stays in the form, greyed. TP.sent is that rating's id;
-   as soon as the form differs from what was sent (TP.snap), SEND goes out as a correction of it */
+   as soon as the form differs from what was sent (TP.snap), SEND goes out as a correction of it.
+   TP.key: the file the form is about. That can be an earlier one: the music goes on without waiting for SEND */
 const tpState = () => JSON.stringify([$("#tp-title").value, $("#tp-artist").value, $("#tp-misc").value, TP.rating, TP.energy, TP.join, TP.vibe, TP.elem, TP.role, gpSpec()]);
 const tpSame = () => !!TP.sent && TP.snap === tpState();
-function tpMark(){ const s = tpSame(); $("#v-tap").classList.toggle("sent", s); $("#tp-send").textContent = s ? "SAVED" : "SEND"; }
+function tpMark(){ const s = tpSame(); $("#v-tap").classList.toggle("sent", s); $("#tp-send").textContent = s ? "SAVED" : "SEND"; tpFit();
+  if (!TP.key || TP.sent || TP.fix) return;
+  if (tpBusy()) DRAFTS[TP.key] = { n: 0, ...DRAFTS[TP.key], title: $("#tp-title").value, artist: $("#tp-artist").value, misc: $("#tp-misc").value, genre: GP.touched ? GP.items : null,
+    tp: { rating: TP.rating, energy: TP.energy, join: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role } };
+  else delete DRAFTS[TP.key];
+  save("cb-drafts", DRAFTS); }
+/* half-made ratings, per file: they come back with their track. n: tracks played since then */
+const DRAFTS = load("cb-drafts") || {};
+function tpDrop(k){ delete DRAFTS[k]; save("cb-drafts", DRAFTS); }
+const tpLate = () => fpOn() && TP.key && TP.key !== FP.tracks[LS.active.i].key ? FP.tracks.find(t => t.key === TP.key) : null;
+function tpFill(t){
+  const d = JSON.parse(JSON.stringify(DRAFTS[t.key] || {}));
+  $("#tp-title").value = d.title || t.title; $("#tp-artist").value = d.title ? d.artist : t.artist || ""; tpKnow();
+  if (d.tp){ Object.assign(TP, d.tp); $("#tp-misc").value = d.misc; if (d.genre){ GP.items = d.genre; GP.touched = true; } }
+  TP.key = t.key || ""; gpLine(); renderTap();
+}
+/* RATE fits the screen without scrolling: a little smaller if needed. Not while typing, the keyboard takes half the screen */
+function tpFit(){
+  const m = $("main"), v = $("#v-tap"); if (!v.classList.contains("on") || /^(INPUT|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.type !== "range") return;
+  for (let z = 100; z >= 76; z -= 2){ v.style.zoom = z / 100; if (m.scrollHeight <= m.clientHeight) return; }
+  v.style.zoom = 1;                              // a list or the options are open: those scroll
+}
+new ResizeObserver(tpFit).observe($("main"));
 function tpStar(n){ TP.rating = TP.rating === n ? null : n; buzz(10); renderTap(); }
 function tpE(c){ const i = TP.energy.findIndex(e => e[0] === c); if (i < 0) TP.energy.push([c, ""]); else TP.energy.splice(i, 1); buzz(10); renderTap(); }
 function tpEcyc(i){ const e = TP.energy[i]; const n = { "": "+", "+": "?", "?": null }[e[1]]; if (n === null) TP.energy.splice(i, 1); else e[1] = n; buzz(10); renderTap(); }
@@ -240,9 +264,9 @@ async function tpFixLast(){
 function tpBack(){
   const a = LS.active, L = a && lsAll().find(l => l.name === a.name), t = L && L.tracks[a.i]; if (!t) return;
   if (fpOn() && fpA.ended){ lsStep(1); return; }
-  $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; tpKnow();
+  tpFill(t);
 }
-function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, fix: "", sent: "" });
+function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, fix: "", sent: "", key: "" });
   ["#tp-title", "#tp-artist", "#tp-misc"].forEach(k => $(k).value = ""); TP.had = 0; gpReset(); renderTap(); }
 async function tpSend(){
   if (tpSame()){ toast("Already saved. To correct it, tap what you want to change."); return; }
@@ -257,7 +281,8 @@ async function tpSend(){
   S.sentNames = [lnorm(title + " " + artist), ...(S.sentNames || [])].slice(0, 400); save("cb-sent-names", { day: new Date().toDateString(), n: S.sentNames });
   buzz(60); toast("Saved · " + title); render(); sendAll();
   const p = SETS.on && PL.set && PL.set.tracks[PL.cur];
-  const cur = fpOn() ? !!TP.sent || (!fix && lsSent(title, artist)) : !!p && plNorm(p.title) === plNorm(title);
+  const late = !!tpLate(); if (TP.key) tpDrop(TP.key);
+  const cur = fpOn() ? (!!TP.sent || (!fix && lsSent(title, artist))) && !late : !!p && plNorm(p.title) === plNorm(title);
   if (cur && !(fpOn() && fpA.ended)){ TP.fix = ""; TP.sent = id; TP.snap = tpState(); renderTap(); }      // it plays to its end
   else { tpClear(); if (fix || fpOn()) tpBack(); else lsSent(title, artist); }
   if (PL.set && !LS.active) plTick(true);
@@ -365,7 +390,7 @@ function lsStep(d){ const a = LS.active, L = a && lsAll().find(l => l.name === a
   $("#tp-title").value = L.tracks[i].title; $("#tp-artist").value = L.tracks[i].artist || ""; lsFrom(); tpKnow(); toast("Next: " + L.tracks[i].title); }
 function lsStop(){ if (fpOn()) fpStop(); LS.active = null; save("cb-list-active", null); lsFrom(); setsRender(); }
 function lsSent(title, artist){ const a = LS.active, L = a && lsAll().find(l => l.name === a.name); if (!L) return false;
-  const t = L.tracks[a.i], same = plNorm(t.title) === plNorm(title);
+  const t = tpLate() || L.tracks[a.i], same = plNorm(t.title) === plNorm(title);
   if (L.kind === "files"){                       // a corrected title still counts if the artist is the same
     if (!same && !(t.artist && plNorm(t.artist) === plNorm(artist))) return false;
     FP.done = [...new Set([...FP.done, t.key])].slice(-3000); save("cb-files-done", FP.done); fpDraw(); setsRender(); return true; }
@@ -425,7 +450,10 @@ function fpNext(i){
   if (!open.length) return -1;
   if (!FP.shuffle) return open.find(k => k > i) ?? open[0];
   if (open.includes(FP.next)) return FP.next;           // chosen already, so that it could be loaded ahead
-  let fresh = open.filter(k => !FP.heard.has(k)); if (!fresh.length){ FP.heard.clear(); fresh = open; }
+  // half-rated ones come back early, but softly: after 10 other tracks, and then about one track in ten
+  const half = open.filter(k => DRAFTS[FP.tracks[k].key]), back = half.filter(k => DRAFTS[FP.tracks[k].key].n >= 10), rest = open.filter(k => !half.includes(k));
+  let fresh = rest.filter(k => !FP.heard.has(k)); if (!fresh.length){ FP.heard.clear(); fresh = rest.length ? rest : open; }
+  if (back.length && Math.random() < Math.max(.1, 1.5 * back.length / (1.5 * back.length + fresh.length))) fresh = back;
   return FP.next = fresh[Math.floor(Math.random() * fresh.length)];
 }
 const isMusic = f => /^audio\//.test(f.type || "") || /\.(mp3|m4a|aac|flac|wav|ogg|opus)$/i.test(f.name);
@@ -467,7 +495,11 @@ async function fpPlay(i){
   if (!here()) return;
   if (fpA._t !== t) fpStart(t);
   localStorage.setItem("cb-files-last", t.key);
-  tpClear(); $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); lsFrom(); setsRender();
+  for (const k in DRAFTS) DRAFTS[k].n = k === t.key ? 0 : DRAFTS[k].n + 1;
+  save("cb-drafts", DRAFTS);
+  if (FP.over && tpBusy()) renderTap(); else { tpClear(); tpFill(t); }      // over by itself: you may still be tapping
+  FP.over = false;
+  lsFrom(); setsRender();
   if ("mediaSession" in navigator){          // lock screen and headphone buttons
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: `Crate Boy ${i + 1}/${tracks.length}`, artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
     for (const [k, fn] of [["play", () => fpA.play()], ["pause", () => fpA.pause()], ["nexttrack", () => lsStep(1)], ["previoustrack", fpPrev],
@@ -511,17 +543,21 @@ function fpPrev(){ if (!fpOn()) return; if (fpA.currentTime > 5) fpA.currentTime
 function fpDraw(){
   const on = fpOn(); $("#v-tap").classList.toggle("files", on); if (!on) return;
   const t = FP.tracks[LS.active.i], n = lsDone({ kind: "files", tracks: FP.tracks }); n.delete(-1);
-  $("#fp-now").innerHTML = `<small>${FP.tracks.length - n.size} LEFT TO RATE${n.size ? ` · ${n.size} DONE` : ""}</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
+  const half = FP.tracks.filter(x => DRAFTS[x.key]).length;
+  $("#fp-now").innerHTML = `<small>${FP.tracks.length - n.size} LEFT TO RATE${n.size ? ` · ${n.size} DONE` : ""}${half ? ` · ${half} HALF` : ""}</small>${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}`;
+  $("#fp-now").classList.toggle("long", (t.title + (t.artist || "")).length > 24);
   $("#fp-pp").textContent = fpA.paused ? "▶" : "❚❚"; $("#fp-pp").setAttribute("aria-label", fpA.paused ? "play" : "pause");
   $("#fp-mix").classList.toggle("dark", FP.shuffle); $("#fp-mix").setAttribute("aria-pressed", FP.shuffle);
-  fpTime();
+  fpTime(); tpFit();
 }
 function fpTime(){ const d = fpA.duration || 0; $("#fp-t").textContent = fpT(fpA.currentTime); $("#fp-d").textContent = fpT(fpA.duration);
   $("#fp-pos").max = d || 1; if (!FP.drag) $("#fp-pos").value = fpA.currentTime; }
 for (const k of ["play", "pause", "loadedmetadata"]) fpA.addEventListener(k, fpDraw);
 fpA.addEventListener("timeupdate", fpTime);
 fpA.addEventListener("error", () => { if (fpOn() && fpA.getAttribute("src")) toast("This file can't be played: " + FP.tracks[LS.active.i].name + ". Tap ▶| for the next one.", 5000); });
-fpA.addEventListener("ended", () => { if (!fpOn()) return; if (tpBusy()) toast("Track over. SEND your rating, then the next one starts.", 5000); else lsStep(1); });
+fpA.addEventListener("ended", () => { if (!fpOn()) return; /* the music never waits: a rating without SEND stays in the form */
+  if (tpBusy()){ if (fpNext(LS.active.i) < 0){ toast("That was the last track. SEND your rating.", 5000); return; } }
+  FP.over = true; lsStep(1); });
 $("#pl-audio").addEventListener("play", () => fpA.pause());
 $("#fp-file").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) fpOpen(fs); });
 $("#fp-dirfile").addEventListener("change", e => {      // only the folder itself, not what a sync tool keeps below it
@@ -560,7 +596,7 @@ function setsRender(){
   for (const b of ["tracks", "sets"]){ $("#src-" + b).classList.toggle("dark", on === b); $("#src-" + b).setAttribute("aria-expanded", k === b); }
   $("#ls-sets").innerHTML = k === "sets" ? SETS.files.map((f, i) => { const s = setList(f), T = s ? s.tracks : [];
     return `<div class="it ${SETS.on === f.name ? "cur" : ""}" onclick="setPlay(${i})"><span class="m">▶ ${esc(f.name.replace(/\.[^.]+$/, ""))}<br><span class="muted">${s ? T.filter(t => !starsOf(t)).length + " of " + T.length + " without a rating" : "no tracklist yet: it comes with the next contact to the PC"}</span></span></div>`; }).join("") || '<p class="muted">No sets in this folder yet.</p>'
-    : k && L ? '<button class="btn dark" onclick="srcPlay(-1)">▶ GO ON WHERE YOU WERE</button>' + L.tracks.map((t, i) => `<div class="it ${done.has(i) ? "done" : ""} ${fpOn() && LS.active.i === i ? "cur" : ""}" onclick="srcPlay(${i})"><span class="n">${i + 1}</span><span class="m">${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span></div>`).join("")
+    : k && L ? '<button class="btn dark" onclick="srcPlay(-1)">▶ GO ON WHERE YOU WERE</button>' + L.tracks.map((t, i) => `<div class="it ${done.has(i) ? "done" : ""} ${fpOn() && LS.active.i === i ? "cur" : ""}" onclick="srcPlay(${i})"><span class="n">${i + 1}</span><span class="m">${DRAFTS[t.key] ? "½ " : ""}${esc(t.title)}${t.artist ? " · " + esc(t.artist) : ""}</span></div>`).join("")
     : k ? '<p class="muted">No single tracks are open.</p>' : "";
 }
 function srcPlay(i){
@@ -1067,7 +1103,7 @@ $("#b-pause").onclick = setPause; $("#b-stop").onclick = setStop;
 $("#send-now").onclick = () => { S.pcT = 0; sendAll(); toast(navigator.onLine ? "Sending…" : "No internet. It goes out by itself later."); };
 $("#clear-sent").onclick = clearSent;
 $("#s-save").onclick = saveSetup;
-$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(), sent = TP.sent; tpClear(); TP.sent = sent; if (back) tpBack(); if (SETS.on) plTick(true); }; $("#tp-fix").onclick = tpFixLast;
+$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(), late = tpLate(), sent = late ? "" : TP.sent; if (TP.key && !late) tpDrop(TP.key); tpClear(); TP.sent = sent; if (back) tpBack(); if (SETS.on) plTick(true); }; $("#tp-fix").onclick = tpFixLast;
 $("#tp-arc").onclick = () => { TP.join = "-"; renderTap(); }; $("#tp-both").onclick = () => { TP.join = "&"; renderTap(); };
 { const sn = load("cb-sent-names"); S.sentNames = sn && sn.day === new Date().toDateString() ? sn.n : []; }
 /* The grow app (tank-log) runs on the same site, so its saved key can be reused without copying it. */
