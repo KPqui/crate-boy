@@ -950,11 +950,11 @@ def remember_sticks():
 
 def pocket_lib():
     """Compact lookup for the phone: genre vocabulary + every track you might name, with where it is from
-    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars and genre only."""
+    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars, genre and your letters only."""
     lib = library()
     rows, at = [], {}
 
-    def add(title, artist, flag, stars=0, genre=""):
+    def add(title, artist, flag, stars=0, genre="", letters=""):
         title, artist = (title or "").strip(), (artist or "").strip()
         if not title:
             return
@@ -965,9 +965,10 @@ def pocket_lib():
                 r[2] += flag
             r[3] = r[3] or stars
             r[4] = r[4] or genre
+            r[5] = r[5] or letters
             return
         at[k] = len(rows)
-        rows.append([title, artist, flag, stars or 0, genre or ""])
+        rows.append([title, artist, flag, stars or 0, genre or "", letters])
 
     for st in sorted(remember_sticks().values(), key=lambda x: x.get("seen", ""), reverse=True):
         for t, a, stars, g in st.get("tracks", []):
@@ -983,10 +984,13 @@ def pocket_lib():
         for t in lib.tracks:
             g = t.get("Genre", "")
             fields.append(g)
-            add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g)
+            c = (t.get("Comments") or "").strip()
+            add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g, c if E.is_tag_like(c) else "")
     gs, pool = {}, E.load_json(POOL_FILE, {})
     for r in rows:
         r[4] = gs.setdefault(r[4], len(gs)) if r[4] else -1
+        if not r[5]:
+            r.pop()
     return {"v": 1, "made": dt.datetime.now().isoformat(timespec="minutes"), **genre_vocab(fields),
             "gs": list(gs), "tracks": rows, "pool": sorted(pool, key=lambda n: pool[n].get("rank", 0))}
 
@@ -1577,10 +1581,17 @@ def pool_tracks(lib, lists):
     return [(x[0], x[3]) for x in sorted(out, key=lambda x: x[:3])]
 
 
+VERSIONS = 3                                # remixes, instrumentals … of one song in the folder at the same time
+
+
 def pool_fit(tracks, gb, most=0):
-    """As many as fit: up to gb gigabytes and most tracks (0 = no limit)."""
-    out, left = [], gb * 1e9 if gb else float("inf")
+    """As many as fit: up to gb gigabytes and most tracks (0 = no limit), and at most 3 versions of one song."""
+    out, left, songs = [], gb * 1e9 if gb else float("inf"), collections.defaultdict(list)
     for p, t in tracks:
+        s = I.song(t.get("Artist"), t.get("Name"))
+        if s[0] and sum(I.same_song(s, x) for x in songs[s[0]]) >= VERSIONS:
+            continue                                    # its turn comes when one of the three is rated
+        songs[s[0]].append(s)
         left -= int(t.get("Size") or 0)
         if left < 0 or most and len(out) >= most:
             break
