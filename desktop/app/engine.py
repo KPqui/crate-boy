@@ -177,6 +177,8 @@ BY_TITLE = re.compile(r"^\W*([^.;!?]{2,70}?),?\s+by\s+[^.,;!?]{2,50}")
 AFTERTHOUGHT = re.compile(
     r"(?i)^\W*(?:oh,? and|and also|also\b|forgot|i forgot|actually|correction|wait\b|"
     r"(?:the|that) (?:last|previous|one before|track before)|one more thing|plus\b|add\b|and\b)")
+LOOK_BACK = re.compile(r"(?i)\b(?:correction|(?:last|previous|earlier) (?:one|track|song|tune)|(?:one|track|song|tune) before)\b")
+THIS_ONE = re.compile(r"(?i)^\W*(?:this|(?:the )?current) (?:track|one|tune|song)\b(?!.*\sby\s)")
 TEST_NOTE = re.compile(r"(?i)^\W*(?:test(?:ing)?|one,? two|check(?:ing)?|hello|hallo|mic check)\b")
 MID_START = re.compile(r"(?i)(?<=[.!?,])\s+(?=(?:next\b|now (?:i'?m )?(?:listening to|playing)\b))")
 
@@ -205,11 +207,13 @@ def starts_track(t):
     return bool(TRACK_START.match(t or "")) or bool(BY_TITLE.match(t or ""))
 
 
-def segment_notes(notes):
+def segment_notes(notes, playing=None):
     """[[t, text], ...] -> [{"t", "said": [[t, piece], ...], "orphan": bool}, ...]
     A note only opens a new track when it sounds like one ("next ...", "now listening to ...",
     "it's X by Y", "X by Y"). Everything else (afterthoughts, corrections, rambling) is added to the
-    track before it. Tests and made-up phrases are dropped."""
+    track before it. Tests and made-up phrases are dropped.
+    `playing` {(t, text): (title, artist)}: what the phone played meanwhile. It counts only for a note that names no
+    track itself and does not talk about an earlier one."""
     tracks = []
     seen = set()
     for t, txt in notes:
@@ -217,10 +221,17 @@ def segment_notes(notes):
             continue
         seen.add((t, txt))
         pieces = [p.strip() for p in MID_START.split(txt) if p.strip()]
+        play = None if LOOK_BACK.search(txt) else (playing or {}).get((t, txt))
         for piece in pieces:
             if is_wish(piece):              # meant for Claude, collected separately (server.record_wishes)
                 continue
             for sub in split_notes(piece) or [piece]:
+                if play and (THIS_ONE.match(sub) or not starts_track(sub)):
+                    if not tracks or tracks[-1].get("play") != play:
+                        tracks.append({"t": t, "said": [], "orphan": False, "play": play})
+                    tracks[-1]["said"].append([t, sub])
+                    continue
+                play = None                     # names its own track: the rest of the note belongs to that one
                 if starts_track(sub) or not tracks:
                     tracks.append({"t": t, "said": [[t, sub]], "orphan": not starts_track(sub)})
                 else:
@@ -260,7 +271,12 @@ def draft_from_note(text):
         i = title.lower().rfind(" by ")
         title, artist = title[:i].strip(), title[i + 4:].strip()
 
-    # rating
+    # rating; "correction, two stars" takes the place of the stars said before it
+    first, fix, last = t.rpartition("orrection")
+    if fix and any(p.search(last) for p in STAR_PATTERNS):
+        for p in STAR_PATTERNS:
+            first = p.sub(" ", first)
+        t = first + fix + last
     for p in STAR_PATTERNS:
         mm = p.search(t)
         if mm:

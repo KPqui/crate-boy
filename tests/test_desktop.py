@@ -270,6 +270,38 @@ class TwoWay(unittest.TestCase):
         self.assertEqual((len(one["said"]), one["exported"]), (2, False))        # back out of the waiting file, with both notes
         self.assertTrue(all(i["used"] for i in S.inbox()))
 
+    def test_a_note_without_a_name_goes_to_the_playing_track(self):
+        self.export()
+        n = [["1", "Four stars, warm."], ["2", "Also a vocal."], ["3", "Next: One by Nobody. Two stars."], ["4", "Correction, three stars."],
+             ["5", "This track is lovely, five stars."], ["6", "The one before was better."]]
+        play = {(t, x): (("Two" if t != "5" else "Fix"), "Nobody") for t, x in n}
+        got = [(c["title"], c["rating"], c["status"], len(c["said"])) for c in S.cards_from_notes(n, play)]
+        self.assertEqual(got, [("Two", 4, "keep", 2), ("One", 3, "keep", 2), ("Fix", 5, "keep", 2)])
+        self.assertEqual(S.cards_from_notes([["1", "Four stars."]], {("1", "Four stars."): ("Twin", "Nobody")})[0]["status"], "new")   # two of them: you choose
+
+    def test_the_phone_gets_the_playing_track_the_score_and_the_labels(self):
+        f = S.IN / "c.xml"
+        self.export(One=4)
+        f.write_text(f.read_text().replace('Genre="Dub"', 'Genre="Dub" Label="Made Up"'))
+        S.library()
+        self.assertEqual(S.pocket_lib()["labels"], [["Made Up", 5, 1, 4]])
+        sent = {}
+        link = type("L", (), {"put_file": lambda self, name, text, msg: sent.update(json.loads(text))})()
+        S.PC_STATUS.update(h="", t=0)
+        S.send_status(link)
+        self.assertEqual(sent["xp"], S.xp())
+        os.environ["CRATEBOY_FAKE_DESK"] = "Four stars, warm."
+        try:
+            S.phone_process(Path("n.webm"), {"kind": "note", "recordedAt": "2030-01-02T12:00:00Z", "playingTitle": "Two", "playingArtist": "Nobody"})
+        finally:
+            del os.environ["CRATEBOY_FAKE_DESK"]
+        self.assertEqual(self.cards(), {"Two": "keep"})
+
+    def test_titles_never_go_down(self):
+        for n, title in ((0, "CRATE ROOKIE"), (150, "CRATE WIZARD"), (249, "CRATE WIZARD"), (250, "VINYL PROPHET"), (5000, "WAX LEGEND")):
+            (S.DATA / "history.csv").write_text("2030-01-01,x\n" * n, encoding="utf-8")
+            self.assertEqual(S.xp()["title"], title)
+
     def test_later_notes_leave_your_own_card_alone(self):
         self.export()
         self.say("Next: Unknown by Nobody. Three stars.")

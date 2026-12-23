@@ -61,6 +61,7 @@ VERSION = (Path(__file__).resolve().parent / "VERSION").read_text().strip() if (
 AUDIO = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".flac", ".3gp", ".amr", ".opus", ".wma", ".mp4"}
 MODELS = {"accurate": "large-v3", "fast": "small", "turbo": "large-v3-turbo"}
 LEVELS = ["CRATE ROOKIE", "DIGGER", "SELECTOR", "CRATE KEEPER", "SELECTA", "RECORD SAGE", "CRATE WIZARD"]
+HIGHER = [(250, "VINYL PROPHET"), (500, "GROOVE ORACLE"), (1000, "WAX LEGEND")]      # tracks needed, on top of LEVELS
 
 LOCK = threading.RLock()
 STATE = {"lib": None, "lib_error": "", "live": None, "job": {"state": "idle"}, "ping": time.time()}
@@ -336,13 +337,22 @@ def rematch(c, force=False):
     c["match"] = sure
 
 
-def cards_from_notes(notes):
+def cards_from_notes(notes, playing=None):
     """Notes -> one draft card per track. Afterthoughts/rambling join the track before; tests are dropped."""
     cards = []
-    for tr in E.segment_notes(notes):
+    for tr in E.segment_notes(notes, playing):
         text = " ".join(x for _, x in tr["said"])
         c = new_card(text, tr["t"])
         c["said"] = tr["said"]
+        if tr.get("play"):                      # no track named: the one that was playing on the phone
+            heard = c["match"]
+            c.update(title=tr["play"][0], artist=tr["play"][1], match=None)
+            c["match"] = exact_track(c)
+            if not c["match"]:
+                rematch(c)
+                c["note"] = "The track that was playing is not in your collection just once: please check"
+            if heard and (c["match"] or {}).get("trackid") != heard["trackid"]:
+                c["note"] = f"You may mean {heard['name']}, but this one was playing"
         if re.search(r"(?i)\bgrid\b", text):
             c["flags"] = ["grid"]
         if c.get("match"):
@@ -430,7 +440,8 @@ def note_cards(day, items):
     names = {E.norm(c.get("title") or "") for c in mine} - {""}
     old = {json.dumps(c.get("said")): c for c in s["cards"] if c not in mine}
     cards = []
-    for c in cards_from_notes(s["notes"]):
+    playing = {(f"{day[8:10]}.{day[5:7]} {i['t']}", i["text"]): tuple(i["playing"]) for i in items if i.get("playing")}
+    for c in cards_from_notes(s["notes"], playing):
         more = [x for x in c["said"] if tuple(x) not in heard]
         if not more:
             continue
@@ -679,7 +690,7 @@ def xp():
         else:
             break
     level = n // 25
-    return {"xp": n, "level": level + 1, "title": LEVELS[min(level, len(LEVELS) - 1)],
+    return {"xp": n, "level": level + 1, "title": next((t for at, t in HIGHER[::-1] if n >= at), LEVELS[min(level, len(LEVELS) - 1)]),
             "into": n % 25, "need": 25, "streak": streak,
             "today": sum(1 for r in rows if r and r[0] == E.today())}
 
@@ -1022,9 +1033,10 @@ def remember_sticks():
 
 def pocket_lib():
     """Compact lookup for the phone: genre vocabulary + every track you might name, with where it is from
-    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars, genre and your letters only."""
+    (s = on a stick, unrated / i = intake / w = wants / c = collection). Titles, artists, stars, genre and your letters only,
+    plus your ten biggest labels as [name, tracks, rated, sum of stars]."""
     lib = library()
-    rows, at = [], {}
+    rows, at, labels = [], {}, {}
 
     def add(title, artist, flag, stars=0, genre="", letters=""):
         title, artist = (title or "").strip(), (artist or "").strip()
@@ -1056,6 +1068,9 @@ def pocket_lib():
         for t in lib.tracks:
             g = t.get("Genre", "")
             fields.append(g)
+            if (t.get("Label") or "").strip():
+                stars, row = E.xml_to_stars(t.get("Rating")) or 0, labels.setdefault(E.norm(t.get("Label")), [t.get("Label").strip(), 0, 0, 0])
+                row[1:] = [row[1] + 1, row[2] + bool(stars), row[3] + stars]
             c = (t.get("Comments") or "").strip()
             add(t.get("Name"), t.get("Artist"), "c", E.xml_to_stars(t.get("Rating")), g, c if E.is_tag_like(c) else "")
     gs, pool = {}, E.load_json(POOL_FILE, {})
@@ -1064,7 +1079,7 @@ def pocket_lib():
         if not r[5]:
             r.pop()
     return {"v": 1, "made": dt.datetime.now().isoformat(timespec="minutes"), **genre_vocab(fields),
-            "gs": list(gs), "tracks": rows, "pool": sorted((n for n in pool if "/" not in n), key=lambda n: pool[n].get("rank", 0))}
+            "gs": list(gs), "tracks": rows, "labels": sorted(labels.values(), key=lambda x: -x[1])[:10], "pool": sorted((n for n in pool if "/" not in n), key=lambda n: pool[n].get("rank", 0))}
 
 
 def send_pocket_lib(link, force=False):
@@ -1301,7 +1316,7 @@ def send_status(link):
     Written when something changed, and once an hour so the phone knows the PC is looking."""
     got = sorted((Path(n).stem for n in E.load_json(SEEN_FILE, [])), key=lambda n: n.split("_", 1)[-1])[-1000:]
     failed = [{"name": Path(x["name"]).stem, "why": x["why"]} for x in E.load_json(PHONE_LOG, []) if x["state"] == "error"]
-    body = {"version": VERSION, "got": got, "failed": failed + LINK["problems"]}
+    body = {"version": VERSION, "got": got, "failed": failed + LINK["problems"], "xp": xp()}
     h = json.dumps(body)
     if h == PC_STATUS["h"] and time.time() - PC_STATUS["t"] < 3600:
         return
@@ -1385,7 +1400,8 @@ def phone_process(audio_path, meta):
     else:
         text = " ".join(t for _, _, t in segs).strip() or "(heard nothing)"
         add_inbox({"id": uuid.uuid4().hex[:8], "day": when.strftime("%Y-%m-%d"), "t": when.strftime("%H:%M:%S"),
-                   "text": text, "wav": audio_path.name, "src": "phone", "used": False})
+                   "text": text, "wav": audio_path.name, "src": "phone", "used": False,
+                   **({"playing": [meta["playingTitle"], meta.get("playingArtist") or ""]} if meta.get("playingTitle") else {})})
 
 
 def link_round():
