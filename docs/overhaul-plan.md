@@ -60,7 +60,7 @@ in SORT. Tapped ratings, which are the most certain of all, do not.
 | **PLAY** set player, lights, couch page | keep | Same screen as GO: bring in, then listen. |
 | Live rating on DESK / SORT | merge | Appears in RATE while a set plays. |
 | Pad, A/B buttons, sizes, sound | keep | The look stays. |
-| Phone TALK, TAP, SET, LIST, SENT, SETUP | merge | RATE (tap, player, lists), TALK (notes, whole sets), SENT (with setup inside). |
+| Phone TALK, TAP, SET, LIST, SENT, SETUP | merge | Done in 3.0: RATE (with MUSIC), CRATE, SENT, SETUP. |
 
 ## The four screens
 
@@ -105,5 +105,5 @@ All files in OUT stay as they are. Before the first start of the new version Cra
 5. Built for the version after 2.35.0, not released yet: SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS. The page code is
    one file per screen in `desktop/app/ui/`. Kept although the table says merge: the order "most played" in NEW MUSIC.
    Not built yet: SETS starting by itself when card and stick are plugged in.
-6. Phone page to three tabs (RATE, TALK, SENT). Live in 2.12: TALK, RATE with tracks and sets of the music folder, LISTS, SENT, SETUP.
+6. Phone page: live as 3.0, see [phone-plan.md](phone-plan.md). Its PC side is on this branch.
 7. Remove what stayed hidden, and replace names and initials left in the public code with neutral words.
