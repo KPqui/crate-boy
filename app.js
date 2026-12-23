@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.9";
+const APP_VERSION = "2.10";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -542,13 +542,38 @@ async function gunzipJSON(blob){
 function libUse(J){
   LIB.genres = J.genres || []; LIB.combos = J.combos || []; LIB.gs = J.gs || []; LIB.made = J.made || ""; LIB.pool = J.pool || [];
   LIB.by = new Map();
-  LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi]) => {
-    const t = { title, artist, src, stars, genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };
+  LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi, letters]) => {
+    const t = { title, artist, src, stars, letters: letters || "", genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };
     t.w = t.n.split(" "); LIB.by.set(lnorm(title) + "|" + lnorm(artist), t);
     return t;
   });
   SUGP = null; gpLine();
 }
+/* other versions of the same song in your collection (remix, instrumental …), the same rule as song() on the PC */
+function songOf(title, artist){
+  const t = unacc(title).toLowerCase(), base = lnorm(lnorm(t.replace(/[(\[].*?[)\]]|\s-\s.*$/g, " ")).replace(/\s+(instrumental|acapella|a cappella|extended( mix| version)?|original( mix| version)?|radio edit|club mix|remaster(ed)?)$/, "")) || lnorm(t);
+  const arts = unacc(artist).toLowerCase().split(/\s*(?:[,&;\/]| x | vs\.? | feat\.? | ft\.? | featuring | and )\s*/).map(lnorm).filter(a => a.length > 2 && !/^(various( artists)?|va)$/.test(a));
+  return { base: /^(untitled|intro|outro|interlude|skit)$/.test(base) ? "" : base, arts, all: " " + lnorm(t) + " " + arts.join(" ") + " " };
+}
+function versions(){
+  const title = $("#tp-title").value, artist = $("#tp-artist").value, me = songOf(title, artist), key = lnorm(title) + "|" + lnorm(artist);
+  if (!me.base) return [];
+  const named = (a, b) => a.arts.some(n => b.all.includes(" " + n + " "));
+  return LIB.tracks.filter(t => {
+    if (!/[cs]/.test(t.src) || !t.n.startsWith(me.base) || lnorm(t.title) + "|" + lnorm(t.artist) === key) return false;
+    const o = songOf(t.title, t.artist); return o.base === me.base && (named(me, o) || named(o, me));
+  }).sort((a, b) => (!!b.genre - !!a.genre) || b.stars - a.stars);
+}
+function verOpen(){
+  const V = versions();
+  $("#ver-l").innerHTML = V.slice(0, 12).map((t, i) => `<div class="it"><span class="m">${esc(t.title)}<br><span class="muted">${esc(t.artist)}</span><br>${t.stars ? t.stars + "★ " : "no stars · "}${esc([t.genre || "no genre", t.letters].filter(Boolean).join(" · "))}</span>${t.genre ? `<button class="btn sm dark" data-i="${i}">TAKE GENRE</button>` : ""}</div>`).join("") + (V.length > 12 ? `<p class="muted">and ${V.length - 12} more</p>` : "");
+  $("#ver-l")._v = V; $("#ver").classList.add("on");
+}
+$("#ver").addEventListener("click", e => {
+  const b = e.target.closest("[data-i]");
+  if (b){ GP.undo = { items: JSON.parse(JSON.stringify(GP.items)), touched: GP.touched }; GP.items = gpParse($("#ver-l")._v[+b.dataset.i].genre); GP.touched = true; buzz(12); gpLine(); }
+  if (b || e.target.id === "ver" || e.target.id === "ver-x") $("#ver").classList.remove("on");
+});
 async function libLoad(fresh){
   if (!LIB.tracks.length){ try { const b = await chunksOf("pocketlib:"); if (b.length) libUse(await gunzipJSON(b[0])); } catch(e){} }
   if (!S.cfg || !window.DecompressionStream) return;
@@ -646,6 +671,8 @@ function gpLine(){
 function gqRender(){
   const V = gpVocab(), find = g => V.find(x => x.g.toLowerCase() === g.toLowerCase()), it = GP.items, last = it[it.length - 1], out = [];
   const add = (kind, w, label, cls = "") => out.push(`<button class="${cls}" data-k="${kind}" data-w="${esc(w)}">${esc(label)}</button>`);
+  const vs = $("#tp-title").value.trim() ? versions().length : 0;
+  if (vs) out.push(`<button class="v" data-k="v">${vs} OTHER VERSION${vs === 1 ? "" : "S"}</button>`);
   if (GP.undo) out.push('<button class="u" data-k="u" aria-label="undo genre">↶</button>');
   if (!last) V.slice().sort((a, b) => (b.f - a.f) || (b.n - a.n)).slice(0, 10).forEach(x => add("g", x.g, x.g));
   else {
@@ -658,6 +685,7 @@ function gqRender(){
 }
 $("#tp-gq").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.k === "v"){ verOpen(); return; }
   if (b.dataset.k === "u"){ Object.assign(GP, GP.undo, { undo: null }); }
   else {
     GP.undo = { items: JSON.parse(JSON.stringify(GP.items)), touched: GP.touched }; GP.touched = true;

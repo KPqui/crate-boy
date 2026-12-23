@@ -566,6 +566,18 @@ class Doubles(unittest.TestCase):
                   k("", "Night Bus", 0), k("Sample Artist", "", 360)):
             self.assertFalse(same(a, b), b)
 
+    def test_versions_of_one_song(self):
+        a = S.I.song("Sample Artist", "Harbour (Original Mix)")
+        for t in (("Sample Artist", "Harbour (Someone Remix)"), ("Sample Artist, Friend", "Harbour - Other Remix"), ("Sample Artist", "Harbour Instrumental"),
+                  ("Someone", "Harbour (Sample Artist Remix)"), ("Sample Artist", "Hárbour [2015 Remaster]")):
+            self.assertTrue(S.I.same_song(a, S.I.song(*t)), t)
+        for t in (("Someone Else", "Harbour"), ("Sample Artist", "Harbour Lights"), ("Sample Artist", "Other (Harbour Remix)")):
+            self.assertFalse(S.I.same_song(a, S.I.song(*t)), t)
+        self.assertFalse(S.I.same_song(S.I.song("Sample Artist", "Untitled"), S.I.song("Sample Artist", "Untitled (Remix)")))
+        el = lambda n, who="Sample Artist": S.ET.Element("TRACK", Name=n, Artist=who, Size="1")
+        many = [(0, el(f"Harbour (Remix {i})")) for i in range(10)] + [(1, el("Harbour", "Someone Else")), (1, el("Night Bus"))]
+        self.assertEqual([t.get("Name") for _, t in S.pool_fit(many, 0, 5)], ["Harbour (Remix 0)", "Harbour (Remix 1)", "Harbour (Remix 2)", "Harbour", "Night Bus"])
+
     def test_library_filed_but_not_exported_and_second_download(self):
         root = TMP / "dup"
         shutil.rmtree(root, ignore_errors=True)

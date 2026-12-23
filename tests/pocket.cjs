@@ -67,6 +67,12 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.click("#tp-gline"); await page.click("#gp-done"); await page.click("#tp-clear"); assert.equal(await val("#tp-title"), "Third Tune");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page is wider than the phone");
 
+  // other versions of the song are pointed out, with how you named them
+  assert.equal(await page.locator("#tp-gq .v").count(), 0);
+  await page.evaluate(() => { libUse({ genres: [], combos: [], gs: ["Dub/warm, House"], tracks: [["Third Tune (Someone Remix)", "File Name Guy", "c", 4, 0, "A-L / D"], ["Third Tune - Instrumental", "File Name Guy, Friend", "c", 0, -1], ["Third Tune", "Another Guy", "c", 5, 0], ["Third Tune (VIP)", "File Name Guy", "w", 0, -1], ["Third Tune", "File Name Guy", "c", 0, -1]] }); });
+  await page.click('#tp-gq button:text-is("2 OTHER VERSIONS")'); assert.match(await txt("#ver-l"), /Someone Remix.*4★ Dub\/warm, House · A-L \/ D.*Instrumental.*no stars · no genre/s); await shot("2a-versions");
+  await page.click("#ver-l button"); assert.equal(await page.evaluate(() => gpSpec()), "Dub/warm, House"); assert.ok(!await page.isVisible("#ver")); await page.click("#tp-clear");
+
   // pause, seek, skip, back
   await page.click("#fp-pp"); assert.ok(await page.evaluate(() => fpA.paused)); await page.click("#fp-fwd");
   assert.ok(await page.evaluate(() => fpA.currentTime) > 20); await page.click("#fp-back"); await page.click("#fp-pp");
