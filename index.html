@@ -142,6 +142,7 @@ label{font:7px var(--px)}
 .stars button{flex:1;font:11px var(--px);padding:7px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g1)}
 .stars button.on{background:var(--g0);color:var(--g3)}
 .tagline{flex:1;font:9px var(--px);padding:9px 8px;background:var(--g0);color:var(--g3);min-height:36px;word-break:break-word;line-height:1.5}
+#v-tap.sent :is(.tfind,#tp-gline,#tp-misc,#tp-gq,.grp,#tp-stars,#tp-send){opacity:.45}
 #tp-fix{align-self:stretch;padding:0 6px;line-height:1.5}
 #tp-send,#tp-clear{align-self:stretch;padding:0 12px}
 /* booth screen: dark, low light, legend always visible */
@@ -248,7 +249,7 @@ label{font:7px var(--px)}
     </div>
     <div id="fp-opts" hidden>
       <div class="trow"><button class="btn sm" id="fp-other" style="display:none">OTHER FOLDER</button><label class="btn sm">SINGLE FILES<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label></div>
-      <p class="muted" id="fp-hint" style="font-size:16px">UPDATE brings new tracks in and takes rated ones out. Your browser may call this "upload", but no music leaves this phone, and it plays without internet. SEND goes to the next track.</p>
+      <p class="muted" id="fp-hint" style="font-size:16px">UPDATE brings new tracks in and takes rated ones out. Your browser may call this "upload", but no music leaves this phone, and it plays without internet. After SEND the track plays on with your rating in grey; the next one starts at its end or with ▶|. Tap the grey rating to correct it.</p>
     <details class="box pl" id="pl"><summary>🎧 SET PLAYER · listen back + rate</summary>
       <div class="prow" id="pl-src"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
         <select id="pl-set"><option value="">tracklist…</option></select><button class="btn sm" id="pl-reload" title="load tracklists again">↻</button></div>
@@ -343,6 +344,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

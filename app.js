@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "2.11";
+const APP_VERSION = "2.12";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -187,7 +187,7 @@ async function checkInterrupted(){
 }
 
 /* ------------------------------------------------------------ TAP: tag by tapping, no voice */
-const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0, fix: "" };
+const TP = { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, had: 0, fix: "", sent: "", snap: "" };
 function tpFormat(){
   const L = S.legend; if (!L) return "";
   const parts = [];
@@ -212,14 +212,21 @@ function renderTap(){
   $("#tp-arc").classList.toggle("on", TP.join === "-"); $("#tp-both").classList.toggle("on", TP.join === "&");
   for (const [g, o] of [["vibe", L.order.vibe], ["elem", L.order.elem], ["role", L.order.role]])
     $("#tp-" + g).innerHTML = [...o].map(c => tpChip(c, !(c in TP[g]) ? "" : TP[g][c] === "!" ? "strong" : "on", `tpCyc('${g}','${c}')`)).join("");
-  $("#tp-line").textContent = (TP.fix ? "FIXING · " : "") + (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
+  tpMark();
+  $("#tp-line").textContent = (TP.fix || (TP.sent && !tpSame()) ? "FIXING · " : "") + (TP.rating ? TP.rating + "★ " : TP.had ? "(had " + TP.had + "★) " : "") + (tpFormat() || "tap your tags");
 }
+/* the playing track is rated and plays on: its rating stays in the form, greyed. TP.sent is that rating's id;
+   as soon as the form differs from what was sent (TP.snap), SEND goes out as a correction of it */
+const tpState = () => JSON.stringify([$("#tp-title").value, $("#tp-artist").value, $("#tp-misc").value, TP.rating, TP.energy, TP.join, TP.vibe, TP.elem, TP.role, gpSpec()]);
+const tpSame = () => !!TP.sent && TP.snap === tpState();
+function tpMark(){ const s = tpSame(); $("#v-tap").classList.toggle("sent", s); $("#tp-send").textContent = s ? "SAVED" : "SEND"; }
 function tpStar(n){ TP.rating = TP.rating === n ? null : n; buzz(10); renderTap(); }
 function tpE(c){ const i = TP.energy.findIndex(e => e[0] === c); if (i < 0) TP.energy.push([c, ""]); else TP.energy.splice(i, 1); buzz(10); renderTap(); }
 function tpEcyc(i){ const e = TP.energy[i]; const n = { "": "+", "+": "?", "?": null }[e[1]]; if (n === null) TP.energy.splice(i, 1); else e[1] = n; buzz(10); renderTap(); }
 function tpCyc(g, c){ const d = TP[g]; if (!(c in d)) d[c] = ""; else if (d[c] === "") d[c] = "!"; else delete d[c]; buzz(10); renderTap(); }
 /* FIX LAST: the last rating comes back into the form; SEND then replaces it on the PC */
 async function tpFixLast(){
+  if (TP.sent){ toast("Tap what you want to change, then SEND."); return; }
   if (tpBusy()){ toast("Finish this rating first: SEND it or clear it with ✕."); return; }
   const it = (await allItems()).filter(i => i.kind === "tap").sort((a, b) => b.id.localeCompare(a.id))[0];
   if (!it){ toast("No rating on this phone to fix."); return; }
@@ -235,19 +242,25 @@ function tpBack(){
   if (fpOn() && fpA.ended){ lsStep(1); return; }
   $("#tp-title").value = t.title; $("#tp-artist").value = t.artist || ""; tpKnow();
 }
-function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, fix: "" });
+function tpClear(){ Object.assign(TP, { rating: null, energy: [], join: "-", vibe: {}, elem: {}, role: {}, fix: "", sent: "" });
   ["#tp-title", "#tp-artist", "#tp-misc"].forEach(k => $(k).value = ""); TP.had = 0; gpReset(); renderTap(); }
 async function tpSend(){
+  if (tpSame()){ toast("Already saved. To correct it, tap what you want to change."); return; }
   const title = $("#tp-title").value.trim(), artist = $("#tp-artist").value.trim();
   if (!title){ toast("Add at least the title."); buzz([20, 40, 20]); return; }
   const comment = tpFormat(), misc = $("#tp-misc").value.trim(), genre = gpSpec();
   if (!comment && !TP.rating && !misc && !genre){ toast("Nothing tapped yet."); return; }
-  const id = uid(), fix = TP.fix;
+  const id = uid(), fix = TP.fix || TP.sent;
   await putItem({ id, kind: "tap", recordedAt: new Date().toISOString(), status: "new",
     tap: { title, artist, rating: TP.rating, comment, tags: JSON.parse(JSON.stringify({ energy: TP.energy, ejoin: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role })), genre_spec: genre, misc, ...(fix ? { fixes: fix } : {}) } });
   if (TP.rating){ RATED[lnorm(title) + "|" + lnorm(artist)] = TP.rating; save("cb-rated", RATED); }
   S.sentNames = [lnorm(title + " " + artist), ...(S.sentNames || [])].slice(0, 400); save("cb-sent-names", { day: new Date().toDateString(), n: S.sentNames });
-  buzz(60); toast("Saved · " + title); tpClear(); render(); sendAll(); if (fix) tpBack(); else lsSent(title, artist); if (PL.set && !LS.active) plTick(true);
+  buzz(60); toast("Saved · " + title); render(); sendAll();
+  const p = SETS.on && PL.set && PL.set.tracks[PL.cur];
+  const cur = fpOn() ? !!TP.sent || (!fix && lsSent(title, artist)) : !!p && plNorm(p.title) === plNorm(title);
+  if (cur && !(fpOn() && fpA.ended)){ TP.fix = ""; TP.sent = id; TP.snap = tpState(); renderTap(); }      // it plays to its end
+  else { tpClear(); if (fix || fpOn()) tpBack(); else lsSent(title, artist); }
+  if (PL.set && !LS.active) plTick(true);
 }
 
 /* ------------------------------------------------------------ COUCH: Crate Boy on the PC plays, this opens its follow page (home Wi-Fi) */
@@ -299,7 +312,7 @@ function plRenderTl(){
   $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur ? "on" : i < PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><i>${starsOf(t) ? starsOf(t) + "★" : "–"}</i></div>`).join("");
 }
 function plSeek(i){ const A = $("#pl-audio"), t = PL.set && PL.set.tracks[i]; if (!t) return; A.currentTime = t.t + 1; if (A.paused) A.play().catch(() => {}); plTick(true); }
-function tpBusy(){ return !!(TP.rating || TP.energy.length || [TP.vibe, TP.elem, TP.role].some(x => Object.keys(x).length) || GP.touched || $("#tp-misc").value); }
+function tpBusy(){ return !tpSame() && !!(TP.rating || TP.energy.length || [TP.vibe, TP.elem, TP.role].some(x => Object.keys(x).length) || GP.touched || $("#tp-misc").value); }
 function plTick(force){
   const A = $("#pl-audio"), T = PL.set ? PL.set.tracks : [];
   if (!T.length){ $("#pl-now").style.display = "none"; return; }
@@ -312,6 +325,7 @@ function plTick(force){
     $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length} · ${s ? "RATED " + s + "★" : "NOT RATED: TAP TO RATE"}</small>${esc(t.artist)} – ${esc(t.title)}`;
     if (changed && SETS.on) setMedia(t); }
   // fill the rating form with the playing track, unless KP is in the middle of rating another one
+  if (changed && TP.sent && !tpBusy()) tpClear();
   const busy = tpBusy();
   if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); }
   const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });
@@ -354,13 +368,13 @@ function lsSent(title, artist){ const a = LS.active, L = a && lsAll().find(l => 
   const t = L.tracks[a.i], same = plNorm(t.title) === plNorm(title);
   if (L.kind === "files"){                       // a corrected title still counts if the artist is the same
     if (!same && !(t.artist && plNorm(t.artist) === plNorm(artist))) return false;
-    FP.done = [...new Set([...FP.done, t.key])].slice(-3000); save("cb-files-done", FP.done); lsStep(1); return true; }
+    FP.done = [...new Set([...FP.done, t.key])].slice(-3000); save("cb-files-done", FP.done); fpDraw(); setsRender(); return true; }
   if (!same) return false;
   LS.done[L.name] = [...new Set([...(LS.done[L.name] || []), a.i])]; save("cb-list-done", LS.done); lsStep(1); return true; }
 $("#ls-pick").addEventListener("change", () => lsRender());
 $("#ls-reload").addEventListener("click", () => plLoadSets().then(() => toast("Lists loaded")));
 /* ------------------------------------------------------------ player for MP3s on this phone: play, rate, next.
-   The files are only opened here, never uploaded. They run as one more list (LS), so SEND goes to the next one. */
+   The files are only opened here, never uploaded. They run as one more list (LS), and the next one starts when a track is over. */
 const FP = { name: "ON THIS PHONE", tracks: [], done: load("cb-files-done") || [], url: null, shuffle: !!load("cb-shuffle"), past: [], heard: new Set(), next: -1 };
 const fpA = $("#fp-audio");
 const fpOn = () => !!(LS.active && LS.active.name === FP.name && FP.tracks.length);
@@ -717,7 +731,7 @@ function gpLine(){
   const e = $("#tp-gline"); if (!e) return;
   const s = gpStr(GP.items);
   e.textContent = s || "GENRE ▸ tap to search";
-  e.classList.toggle("empty", !s); e.classList.toggle("kept", !!s && !gpSpec());
+  e.classList.toggle("empty", !s); e.classList.toggle("kept", !!s && !gpSpec()); tpMark();
   gqRender();
 }
 /* quick genre row on the page: your top genres, then what usually goes with the last one (/detail, + genre) */
@@ -823,12 +837,13 @@ $("#gp-q").addEventListener("input", () => { GP.az = ""; gpRender(); });
 $("#gp-q").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); const f = $("#gp-body .gc:not(.combo)"); if (f) f.click(); } });
 $("#gp-qx").onclick = () => { $("#gp-q").value = ""; gpRender(); };
 for (const k of ["#tp-title", "#tp-artist"]){
-  $(k).addEventListener("input", () => { TP.had = 0; if (!GP.touched){ GP.items = []; GP.orig = ""; gpLine(); } sugShow(); });
+  $(k).addEventListener("input", () => { TP.had = 0; if (!GP.touched){ GP.items = []; GP.orig = ""; gpLine(); } tpMark(); sugShow(); });
   $(k).addEventListener("focus", () => { SUGP = null; sugShow(); });
   $(k).addEventListener("blur", () => setTimeout(() => { $("#tp-sug").classList.remove("on"); tpKnow(); }, 200));
 }
 $("#tp-sug").addEventListener("pointerdown", e => e.preventDefault());   // keeps the keyboard field focused until the tap lands
 $("#tp-sug").addEventListener("click", e => { const r = e.target.closest(".sg"); if (r) sugPick($("#tp-sug")._r[+r.dataset.i]); });
+$("#tp-misc").addEventListener("input", tpMark);
 $("#tp-tx").onclick = () => { $("#tp-title").value = ""; $("#tp-artist").value = ""; TP.had = 0; if (!GP.touched) gpReset(); $("#tp-title").focus(); };
 
 /* ------------------------------------------------------------ GitHub (private repo) */
@@ -1052,7 +1067,7 @@ $("#b-pause").onclick = setPause; $("#b-stop").onclick = setStop;
 $("#send-now").onclick = () => { S.pcT = 0; sendAll(); toast(navigator.onLine ? "Sending…" : "No internet. It goes out by itself later."); };
 $("#clear-sent").onclick = clearSent;
 $("#s-save").onclick = saveSetup;
-$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(); tpClear(); if (back) tpBack(); if (SETS.on) plTick(true); }; $("#tp-fix").onclick = tpFixLast;
+$("#tp-send").onclick = tpSend; $("#tp-clear").onclick = () => { const back = TP.fix || fpOn(), sent = TP.sent; tpClear(); TP.sent = sent; if (back) tpBack(); if (SETS.on) plTick(true); }; $("#tp-fix").onclick = tpFixLast;
 $("#tp-arc").onclick = () => { TP.join = "-"; renderTap(); }; $("#tp-both").onclick = () => { TP.join = "&"; renderTap(); };
 { const sn = load("cb-sent-names"); S.sentNames = sn && sn.day === new Date().toDateString() ? sn.n : []; }
 /* The grow app (tank-log) runs on the same site, so its saved key can be reused without copying it. */
