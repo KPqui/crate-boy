@@ -34,7 +34,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   const E = { vibe: "WDIFUSCGQ@TY", elem: "$XV§", role: "OBRE", energy: "ALMHP" };
   await gh("/contents/legend.json", { method: "PUT", body: JSON.stringify({ content: Buffer.from(JSON.stringify({ order: E, legend: {}, short: Object.fromEntries([...Object.values(E).join("")].map(c => [c, "Sample"])) })).toString("base64") }) });
 
-  const br = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  const br = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   const ctx = await br.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true });
   const uploads = [], errors = [];
   await ctx.route("https://api.github.com/**", async rt => { const q = rt.request(); if (q.method() !== "GET") uploads.push(q.url() + " " + (q.postData() || "").length);
@@ -43,14 +43,18 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   const page = await ctx.newPage(); page.on("pageerror", e => errors.push(e.message)); page.on("dialog", d => d.accept());
   const outside = []; page.on("request", q => { if (!/^(http:\/\/localhost|https:\/\/api\.github\.com|blob:|data:)/.test(q.url())) outside.push(q.url()); });
   const shot = async (n, p = page) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png") });
-  const val = s => page.inputValue(s), txt = s => page.textContent(s), tab = v => page.click(`#tabs [data-v=${v}]`);
+  const val = s => page.inputValue(s), txt = s => page.textContent(s), tab = async v => { await page.click(`#tabs [data-v=${v === "list" ? "tap" : v}]`); if (v === "list") await page.click(".mu-go:visible"); };
   await page.addInitScript(() => { if (!localStorage.getItem("cb-cfg")) localStorage.setItem("cb-cfg", JSON.stringify({ owner: "a", repo: "b", token: "t" })); });
   await page.goto(`http://localhost:${WEB}/`); await page.evaluate(() => navigator.serviceWorker.ready); await sleep(800); await page.reload(); await sleep(800);
 
   // open many files, titles come out of the files
   await tab("tap"); await shot("0-tap"); assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight <= m.clientHeight; }), "rating fits one screen");
-  await page.click("#fp-more"); assert.ok(await page.isVisible("#pl summary") && await page.isVisible("#fp-hint")); await shot("0b-more"); await page.click("#fp-more");
-  await tab("list"); assert.ok(await page.isVisible("#set-start") && await page.isVisible("#ls-pick") && await page.isVisible("#sets")); await shot("1-list"); await tab("tap"); await page.setInputFiles("#fp-file", files);
+  // every function has its place: four tabs, and MUSIC inside RATE with tracks, sets and names
+  const mu = async k => { await tab("list"); await page.click(`#mu-src [data-k=${k}]`); }, seen = (...ids) => Promise.all(ids.map(async id => assert.ok(await page.isVisible(id), id + " must be there")));
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("#tabs button")].map(b => b.textContent.trim())), ["RATE", "CRATE", "SENT", "SETUP"]);
+  await seen("#fp-go", "#tp-send"); await mu("tracks"); await seen("#fp-dir", "#fp-hint"); await page.click("#fp-more"); await seen("#fp-opts label"); await shot("0b-more"); await page.click("#fp-more");
+  await mu("sets"); await seen("#ls-own", "#pl-src label", "#pl-set", "#set-name", "#set-start", "#sets"); await shot("1-sets"); await mu("names"); await seen("#ls-pick", "#ls-reload", "#ls-items"); await shot("1b-names");
+  await tab("setup"); await seen("#s-save", "#s-token", "#s-ver", "#legend .l"); await shot("1c-setup"); await tab("queue"); await seen("#send-now", "#clear-sent"); await tab("crate"); await until("CRATE is drawn", () => page.isVisible(".disc")); await shot("1d-crate-empty"); await mu("tracks"); await tab("tap"); await page.setInputFiles("#fp-file", files);
   await until("first track plays", async () => (await val("#tp-title")) === "Third Tune" && await page.evaluate(() => !document.querySelector("#fp-audio").paused));
   assert.equal(await val("#tp-artist"), "File Name Guy");
   await until("all titles read", () => page.evaluate(() => FP.tracks[3].title === "Old Tag"));
@@ -105,7 +109,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   assert.equal(await val("#tp-title"), "Second <b>Tune</b>"); assert.equal(await page.evaluate(() => TP.rating), 5); assert.match(await txt("#tp-line"), /^EARLIER TRACK/); await shot("2d-late");
   await page.click("#tp-send"); await until("form is with the music again", async () => (await val("#tp-title")) === "Old Tag" && await page.evaluate(() => !tpLate() && !TP.rating && !fpA.paused && FP.tracks[LS.active.i].title === "Old Tag"));
   // FIX LAST: the rating comes back, goes out as a correction, and the playing track returns
-  const now = "Old Tag"; await until("next one plays", async () => (await val("#tp-title")) === now); await page.click("#tp-fix"); await until("last rating is back", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
+  const now = "Old Tag"; await until("next one plays", async () => (await val("#tp-title")) === now); await tab("queue"); await shot("2h-sent"); await page.click("#queue .it:has-text('Second <b>') button:text-is('FIX')"); await until("last rating is back", async () => (await val("#tp-title")) === "Second <b>Tune</b>");
   assert.equal(await page.evaluate(() => TP.rating), 5); await page.click("#tp-stars button:nth-child(3)"); await shot("2b-fix"); await page.click("#tp-send");
   await until("back to the playing track", async () => (await val("#tp-title")) === now); assert.equal(await page.evaluate(() => TP.rating || TP.fix), "");
   await page.reload(); await sleep(500); await tab("tap"); await page.setInputFiles("#fp-file", files);      // opened again after a refresh: what is rated stays rated
@@ -124,10 +128,10 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   // a folder that is remembered: after a restart one tap goes on, a file that was taken out meanwhile is passed over
   await page.addInitScript(() => { window.showDirectoryPicker = async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate", { create: true });
     for (const n of ["a - gone.mp3", "Folder Guy - Folder Tune.mp3", "Next Guy - Next Tune.mp3"]){ const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(await (await fetch("/tests-sound")).blob()); await w.close(); } return d; }; });
-  await page.reload(); await sleep(500); await tab("tap"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-dir");
-  await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("tap"); await shot("5b-folder"); assert.match(await txt("#fp-again"), /UPDATE \+ PLAY “2 rate”/);
+  await page.reload(); await sleep(500); await tab("tap"); await page.evaluate(() => { LIB.pool = ["z.mp3", "a - gone.mp3"]; }); await page.click("#fp-go");
+  await until("folder plays", async () => (await val("#tp-title")) === "gone"); await page.reload(); await sleep(500); await tab("tap"); await shot("5b-folder"); assert.match(await txt("#fp-go"), /UPDATE \+ PLAY “2 rate”/);
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); await d.removeEntry("a - gone.mp3"); FileSystemHandle.prototype.requestPermission = async () => "granted"; });
-  await page.click("#fp-again"); await until("goes on", async () => (await val("#tp-title")) === "Folder Tune");
+  await page.click("#fp-go"); await until("goes on", async () => (await val("#tp-title")) === "Folder Tune");
   await page.evaluate(async () => { const d = await (await navigator.storage.getDirectory()).getDirectoryHandle("2 rate"); FP.tracks[1].file = null; FP.tracks[1].ready = null; await d.removeEntry("Next Guy - Next Tune.mp3"); });
   await page.click("#fp-next"); await until("passes over a missing file", async () => /no longer there|End of the list/.test(await txt("#toast"))); await page.evaluate(() => lsStop());
 
@@ -150,48 +154,75 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
 
   // LIST picks what is shown, with the stars, and the player plays just that
   await page.evaluate(() => { window._k = [FP.tracks, FP.done, FP.shuffle]; FP.shuffle = false; FP.tracks = [["Five", 5], ["Four", 4], ["Three", 3], ["Only tags", 0], ["Open", 0]].map(([title, r]) => { if (r) RATED[lnorm(title) + "|" + lnorm("Rater")] = r; return { ..._k[0][0], key: "s" + title, title, artist: "Rater", ready: Promise.resolve() }; });
-    FP.done = ["sFive", "sFour", "sThree", "sOnly tags"]; fpPlay(4); }); await until("open one plays", async () => (await val("#tp-title")) === "Open"); await page.click("#fp-list");
-  const listed = () => page.evaluate(() => [...document.querySelectorAll("#ls-sets .it .m")].map(e => e.textContent.split(" · ")[0])), pick = t => page.click(`#ls-sets .shows button:text-is("${t}")`);
-  assert.deepEqual(await listed(), ["Open"]); await pick("ALL"); assert.equal((await listed()).length, 5); assert.match(await txt("#ls-sets"), /Five.*5★.*Four.*4★/s); await shot("2f-list");
+    FP.done = ["sFive", "sFour", "sThree", "sOnly tags"]; fpPlay(4); }); await until("open one plays", async () => (await val("#tp-title")) === "Open"); await tab("list");
+  const listed = () => page.evaluate(() => [...document.querySelectorAll("#ls-tracks .it .m")].map(e => e.textContent.split(" · ")[0])), pick = t => page.click(`#ls-tracks .shows button:text-is("${t}")`);
+  assert.deepEqual(await listed(), ["Open"]); await pick("ALL"); assert.equal((await listed()).length, 5); assert.match(await txt("#ls-tracks"), /Five.*5★.*Four.*4★/s); await shot("2f-list");
   assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollWidth <= m.clientWidth; }), "filter buttons must fit");
   await pick("RATED"); assert.deepEqual(await listed(), ["Five", "Four", "Three", "Only tags"]); await pick("3★+"); assert.deepEqual(await listed(), ["Five", "Four", "Three"]); await pick("5★"); assert.deepEqual(await listed(), ["Five"]); await pick("4★+"); assert.deepEqual(await listed(), ["Five", "Four"]);
-  await page.click('#ls-sets button:text-is("▶ PLAY THIS LIST")'); await until("plays a rated one", async () => (await val("#tp-title")) === "Five"); assert.match(await txt("#fp-now"), /PLAYING 4★\+/); assert.match(await txt("#tp-line"), /had 5★/); await shot("2g-rated");
+  await page.click('#ls-tracks button:text-is("▶ PLAY THIS LIST")'); await until("plays a rated one", async () => (await val("#tp-title")) === "Five"); assert.match(await txt("#fp-now"), /PLAYING 4★\+/); assert.match(await txt("#tp-line"), /had 5★/); await shot("2g-rated");
   assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight <= m.clientHeight; }), "still one screen");
   for (const t of ["Four", "Five"]){ await page.click("#fp-next"); await until(t, async () => (await val("#tp-title")) === t); }
-  await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); assert.ok(await page.evaluate(() => fpA.currentTime >= 9), "the playing track must not restart");
+  await page.evaluate(() => { fpA.currentTime = 9; }); await tab("list"); await page.click('#ls-tracks button:text-is("▶ KEEP PLAYING")'); assert.ok(await page.evaluate(() => fpA.currentTime >= 9), "the playing track must not restart");
   await page.evaluate(() => { fpShow("open"); FP.done = FP.done.filter(k => k !== "sThree"); fpPlay(4); }); await until("open one again", async () => (await val("#tp-title")) === "Open"); await page.click("#tp-stars button:nth-child(2)"); await page.click("#tp-send"); await until("sent", grey);
-  await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); await sleep(300);
+  await page.evaluate(() => { fpA.currentTime = 9; }); await tab("list"); await page.click('#ls-tracks button:text-is("▶ KEEP PLAYING")'); await sleep(300);
   assert.ok(await page.evaluate(() => FP.tracks[LS.active.i].title === "Open" && fpA.currentTime >= 9 && !fpA.paused) && await grey(), "a track that was just rated must not be cut off either");
   // more tags after SEND: LIST and back keeps them, skipping and coming back too, and SEND still corrects the first try
   const more = () => page.evaluate(() => [FP.tracks[LS.active.i].title, TP.rating, Object.keys(TP.vibe).length, !!TP.sent && !tpSame()]);
-  await page.click("#tp-vibe .chip"); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); assert.deepEqual(await more(), ["Open", 2, 1, true]);
+  await page.click("#tp-vibe .chip"); await tab("list"); await page.click('#ls-tracks button:text-is("▶ KEEP PLAYING")'); assert.deepEqual(await more(), ["Open", 2, 1, true]);
   await page.evaluate(() => fpPlay(2)); await until("another", async () => (await val("#tp-title")) === "Three"); await page.evaluate(() => fpPlay(4)); await until("back", async () => (await val("#tp-title")) === "Open"); assert.deepEqual(await more(), ["Open", 2, 1, true]); await page.click("#tp-clear"); assert.deepEqual(await page.evaluate(() => Object.keys(DRAFTS).filter(k => k[0] === "s")), [], "✕ throws the open changes away"); assert.deepEqual(await page.evaluate(() => Object.values(DRAFTS).map(d => [d.title, d.misc])), [["Überfluß 東京", "late idea"]], "only the correction skipped further up still waits");
   await page.evaluate(() => { fpShow("open"); lsStop(); [FP.tracks, FP.done, FP.shuffle] = _k; FP.past = []; });
 
   // a browser without folder access (Brave): the older folder picker, only the files right in the folder
   const SYNC = path.join(TMP, "phone folder"); fs.mkdirSync(path.join(SYNC, ".stversions"), { recursive: true }); fs.copyFileSync(files[0], path.join(SYNC, "one.mp3")); fs.copyFileSync(files[3], path.join(SYNC, "two.mp3")); fs.copyFileSync(files[3], path.join(SYNC, ".stversions/old.mp3"));
   await page.addInitScript(() => { delete window.showDirectoryPicker; delete Window.prototype.showDirectoryPicker; }); await page.reload(); await sleep(500); await tab("tap");
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await chooser.setFiles(SYNC);
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-go")]); await chooser.setFiles(SYNC);
   await until("folder of Brave plays", async () => (await page.evaluate(() => FP.tracks.length)) === 2 && /phone folder: 2 tracks/.test(await txt("#fp-hint"))); assert.match(await txt("#fp-dir"), /UPDATE \+ PLAY “phone folder”/); await page.evaluate(() => lsStop());
 
   // a whole set of your own from the folder: what plays now, rated or not, tap and rate; goes on where it was
   fs.mkdirSync(path.join(SYNC, "my sets")); fs.copyFileSync(files[0], path.join(SYNC, "my sets/Night One.mp3"));
-  const openSets = async () => { await tab("tap"); await page.evaluate(() => { PL.sets = [{ name: "Night One", tracks: [{ t: 0, artist: "Known", title: "Rated Tune" }, { t: 10, artist: "New Guy", title: "Open Tune" }, { t: 20, artist: "New Guy", title: "Last Tune" }] }];
+  const openSets = async () => { await page.evaluate(() => { PL.sets = [{ name: "Night One", tracks: [{ t: 0, artist: "Known", title: "Rated Tune" }, { t: 10, artist: "New Guy", title: "Open Tune" }, { t: 20, artist: "New Guy", title: "Last Tune" }] }];
       libUse({ genres: [], combos: [], gs: [], tracks: [["Rated Tune", "Known", "c", 4, -1], ["Open Tune", "New Guy", "c", 0, -1]] }); });
-    const [c] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await c.setFiles(SYNC); await until("folder open", () => page.evaluate(() => SETS.files.length === 1 && fpOn())); await page.click("#fp-list"); await page.click("#src-sets"); };
-  // the open tracks and sets sit side by side in RATE; LISTS only has the other lists
-  await openSets(); await shot("5c-sets"); assert.ok(!await page.isVisible("#tp-send")); await page.click("#src-tracks"); assert.match(await txt("#src-tracks"), /TRACKS · \d TO RATE/); assert.equal(await page.locator("#ls-sets .it").count(), 2); await shot("5c-tracks");
-  await page.click("#ls-sets .it:nth-of-type(2)"); await until("tapped track plays", () => page.evaluate(() => fpOn() && LS.active.i === 1 && !fpA.paused)); assert.ok(await page.isVisible("#tp-send")); await shot("5c-player");
-  const fit = await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight - m.clientHeight; }); assert.ok(fit <= 0, "player with the two buttons must fit, too tall by " + fit);
-  await tab("list"); assert.equal(await page.locator("#ls-pick optgroup").count(), 1); assert.ok(!/ON THIS PHONE/.test(await txt("#ls-pick"))); await tab("tap"); await page.click("#fp-list"); await page.click("#src-sets"); assert.equal(await page.evaluate(() => FP.tracks.length), 2); assert.match(await txt("#ls-sets"), /Night One.*2 of 3 without a rating/); await page.click("#ls-sets .it");
+    await mu("tracks"); const [c] = await Promise.all([page.waitForEvent("filechooser"), page.click("#fp-dir")]); await c.setFiles(SYNC); await until("folder open", () => page.evaluate(() => SETS.files.length === 1 && fpOn())); await mu("sets"); };
+  await openSets(); await shot("5c-sets"); await mu("tracks"); assert.equal(await page.locator("#ls-tracks .it").count(), 2); await shot("5c-tracks");
+  await page.click("#ls-tracks .it:nth-of-type(2)"); await until("tapped track plays", () => page.evaluate(() => fpOn() && LS.active.i === 1 && !fpA.paused)); assert.ok(await page.isVisible("#tp-send")); await shot("5c-player");
+  const fit = await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollHeight - m.clientHeight; }); assert.ok(fit <= 0, "player must fit, too tall by " + fit);
+  await page.evaluate(() => { fpA.currentTime = 9; }); await tab("list"); await page.click("#ls-tracks .cur"); assert.ok(await page.evaluate(() => fpA.currentTime >= 9 && S.view === "tap"), "a tap on the playing track goes back to it");
+  await mu("names"); assert.equal(await page.locator("#ls-pick optgroup").count(), 1); assert.ok(!/ON THIS PHONE/.test(await txt("#ls-pick"))); assert.equal(await page.evaluate(() => FP.tracks.length), 2); await mu("sets"); assert.match(await txt("#ls-own"), /Night One.*2 of 3 without a rating/); await page.click("#ls-own .it");
   await until("set plays", async () => /TRACK 1\/3 · RATED 4★/.test(await txt("#pl-now")) && await page.evaluate(() => !document.querySelector("#pl-audio").paused && fpA.paused));
   await page.click("#pl-next"); await until("second", async () => /TRACK 2\/3 · NOT RATED/.test(await txt("#pl-now")) && (await val("#tp-title")) === "Open Tune"); await shot("5c-set"); await small("set");
   await page.click("#pl-now"); await page.click("#tp-stars button:nth-child(3)"); await page.click("#tp-send"); await until("now rated", async () => /TRACK 2\/3 · RATED 3★/.test(await txt("#pl-now")));
   assert.ok(await grey() && await page.evaluate(() => TP.rating === 3 && !document.querySelector("#pl-audio").paused)); await shot("5c-set-sent");
   await page.click("#pl-next"); await until("next of the set is empty", async () => (await val("#tp-title")) === "Last Tune" && !await grey() && await page.evaluate(() => TP.rating === null)); await page.click("#pl-prev"); await until("back one", async () => (await val("#tp-title")) === "Open Tune");
   await page.click("#pl-list"); assert.match(await txt("#pl-tl"), /Open Tune3★.*Last Tune–/s); await shot("5d-set-list"); await page.click("#pl-list");
-  const at = await page.evaluate(() => document.querySelector("#pl-audio").currentTime); await page.click("#pl-x"); assert.ok(await page.isVisible("#fp-dir") && !await page.isVisible("#pl-now")); await page.click("#src-tracks"); await page.click("#ls-sets .btn"); await until("back to the tracks", () => page.evaluate(() => fpOn() && !fpA.paused && !SETS.on));
-  await page.reload(); await sleep(500); await openSets(); assert.match(await txt("#ls-sets"), /1 of 3 without a rating/); await page.click("#ls-sets .it"); await until("goes on", () => page.evaluate(t => Math.abs(document.querySelector("#pl-audio").currentTime - t) < 6 && document.querySelector("#pl-audio").currentTime > 8, at)); await page.click("#pl-x");
+  const at = await page.evaluate(() => document.querySelector("#pl-audio").currentTime); await page.click("#pl-x"); assert.ok(await page.isVisible("#fp-go") && !await page.isVisible("#pl-now")); await mu("tracks"); await page.click("#ls-tracks .btn"); await until("back to the tracks", () => page.evaluate(() => fpOn() && !fpA.paused && !SETS.on));
+  await page.reload(); await sleep(500); assert.equal(await val("#tp-title"), "", "an old set must not fill the form at the start"); await openSets(); assert.match(await txt("#ls-own"), /1 of 3 without a rating/); await page.click("#ls-own .it"); await until("goes on", () => page.evaluate(t => Math.abs(document.querySelector("#pl-audio").currentTime - t) < 6 && document.querySelector("#pl-audio").currentTime > 8, at)); await page.click("#pl-x");
+  await tab("list"); assert.ok(await page.evaluate(() => document.querySelector("#tabs .on").textContent === "RATE")); await page.click("#mu-back"); await seen("#tp-send"); await tab("list"); await tab("tap");
+  // one set file picked by hand is played the same way
+  await mu("sets"); await page.setInputFiles("#pl-file", path.join(SYNC, "my sets/Night One.mp3")); await until("set by hand", () => page.evaluate(() => SETS.on === "Night One.mp3" && S.view === "tap" && !document.querySelector("#pl-audio").paused)); await page.click("#pl-x");
+  // a name without sound: the form opens with it, SEND goes to the next one
+  await mu("names"); await page.selectOption("#ls-pick", { index: 1 }); await page.click("#ls-items .it:nth-child(2)"); assert.equal(await val("#tp-title"), "Open Tune"); await seen("#tp-from"); await page.click("#tp-stars button:nth-child(4)"); await page.click("#tp-send"); await until("next name", async () => (await val("#tp-title")) === "Last Tune"); await page.evaluate(() => { lsStop(); tpClear(); });
+
+  // the red button records on every tab, the music gets quiet, the note knows its track; a short press saves nothing
+  await mu("tracks"); await page.click("#ls-tracks .btn"); await until("plays", () => page.evaluate(() => fpOn() && !fpA.paused)); const track = await val("#tp-title");
+  const press = async ms => { const b = await page.locator("#hold").boundingBox(); await page.mouse.move(b.x + 30, b.y + 30); await page.mouse.down(); await sleep(ms); }, notes = () => page.evaluate(async () => (await allItems()).filter(i => i.kind === "note").map(i => i.playingTitle));
+  await press(150); await page.mouse.up(); await sleep(400); assert.deepEqual(await notes(), []); assert.ok(await page.evaluate(() => fpA.volume === 1 && !S.stream));
+  await press(1800); assert.equal(await page.evaluate(() => S.view), "tap"); assert.match(await txt("#hold-t"), /RECORDING \d/); assert.ok(await page.evaluate(() => fpA.volume < .2 && !fpA.paused)); await shot("5e-talk"); await page.mouse.up();
+  await until("note saved", async () => (await notes()).length === 1); assert.deepEqual(await notes(), [track]); assert.ok(await page.evaluate(() => fpA.volume === 1 && !S.stream) && !await page.isVisible("#recbar"));
+  await tab("setup"); await press(1500); await page.mouse.up(); await until("also from SETUP", async () => (await notes()).length === 2); assert.equal(await page.evaluate(() => S.view), "setup");
+
+  // CRATE: score, quests and facts, worked out from the list the phone has
+  await page.evaluate(() => { const T = []; const add = (n, g, a, s, l) => { for (let i = 0; i < n; i++) T.push([g + a + " song " + i, a, "c", s, g, l]); };
+    add(30, 0, "Good Artist", 5, "A-H / W / B"); add(10, 0, "Good Artist", 0); add(25, 1, "Fine Duo & Co", 3, "L / D"); add(75, 1, "Quiet One", 0); add(1, 0, "Lucky <b>Shot</b>", 5, "P / W / O"); add(5, 0, "Wanted", 0); T.slice(-5).forEach(t => t[2] = "w");
+    for (const v of ["", " (Dub)", " (Live)"]) T.push(["Same Song" + v, "Twin", "c", 4, 0, "M / W / B"]); libUse({ gs: ["Dub/warm", "Electro"], tracks: T, labels: [["Sample Label", 12, 6, 24]] }); });
+  const F = await page.evaluate(() => { const f = crateFacts(); return { n: f.n, rated: f.rated, stars: f.stars, ready: f.ready, blind: f.blind.name, dig: f.dig.name, best: f.best[0].name, most: f.most[0].name, twin: f.twin.n, role: f.role.B, e: f.energy.A }; });
+  assert.deepEqual(F, { n: 144, rated: 59, stars: [0, 0, 25, 3, 31], ready: 34, blind: "Electro", dig: "Dub", best: "Good Artist", most: "Quiet One", twin: 3, role: 33, e: 30 });
+  await tab("crate"); await until("facts", async () => /41% RATED · 59 OF 144/.test(await txt("#v-crate"))); const crate = await txt("#v-crate");
+  for (const w of [/LV \d+ · \d+ XP TO NEXT/, /TODAY'S QUESTS/, /Rate 10 tracks today/, /Blind spot: Electro/, /Best dig: Dub/, /Good Artist4075%5\.0★/, /Sample Label1250%4\.0★/]) assert.match(crate, w);
+  assert.equal(await page.locator("#v-crate b b").count(), 0); assert.ok(await page.evaluate(() => { const m = document.querySelector("main"); return m.scrollWidth <= m.clientWidth; }), "CRATE is wider than the phone");
+  if (SHOTS){ await page.setViewportSize({ width: 360, height: 2300 }); await shot("5f-crate"); await page.setViewportSize({ width: 360, height: 740 }); }
+  assert.deepEqual(await page.evaluate(() => { const keep = [DAYS, S.pc]; const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return dayKey(d); }; S.pc = null; DAYS = { [day(1)]: { n: 20 }, [day(2)]: { n: 4 }, [day(4)]: { n: 9 } }; const a = score(); DAYS = { [day(1)]: { n: 24 } }; xpAdd(false, "x", "y"); const b = score(); S.pc = { xp: { xp: 900, level: 37, title: "HIGHER ONE", into: 0, need: 25, streak: 9, today: 3 } }; const c = score(); [DAYS, S.pc] = keep; save("cb-days", DAYS);
+    return [a.xp, a.level, a.title, a.into, a.streak, a.today, b.level, b.title, b.streak, c.title, c.streak, c.pc]; }), [33, 2, "DIGGER", 8, 2, 0, 2, "DIGGER", 2, "HIGHER ONE", 9, true]);
+  await page.evaluate(() => lsStop()); await tab("tap");
 
   // a wrong key is said in words, and stays on screen
   await page.evaluate(async () => { window._gh = gh; gh = async () => new Response("", { status: 401 }); S.inboxOk = false; await putItem({ id: "20300101120000zzzz", kind: "tap", recordedAt: "2030-01-01T12:00:00Z", status: "new", tap: { title: "X" } }); await sendAll(); });

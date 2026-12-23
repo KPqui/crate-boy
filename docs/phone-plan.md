@@ -1,6 +1,6 @@
-# Phone page: three tabs, one job each
+# Phone page: four tabs, one job each
 
-Status: proposal, not built. Takes the place of the phone line in [overhaul-plan.md](overhaul-plan.md) (step 6), which
+Status: built as phone 3.0. Clear beats few: the owner prefers room over fewer pages, and rating and music in one place. Takes the place of the phone line in [overhaul-plan.md](overhaul-plan.md) (step 6), which
 kept TALK as a tab of its own.
 
 **Goal:** hear a track, rate it by tapping or talking, without leaving the screen. Everything to choose from is in one
@@ -16,10 +16,11 @@ place. Data: one thing is new, a spoken note also carries title and artist of th
 ## The screens
 
 1. **RATE**: player, form, SEND. Holding the red button records right here; the music gets quiet meanwhile.
-2. **MUSIC**: what to play or rate. Three buttons on top: TRACKS (filters, shuffle), SETS (play yours, record a new
-   one), NAMES (spoken lists and tracklists, without sound). The folder button is here too.
-3. **CRATE**: your score and your library, see below. Under it, folded in: YOUR RATINGS (waiting, arrived, tap one to
-   correct it), SETUP and what the letters mean. "2 waiting" at the top of every tab opens YOUR RATINGS.
+   **MUSIC** is its second face, one tap away: TRACKS (folder, filters, shuffle), SETS (play yours, record a new one),
+   NAMES (spoken lists and tracklists, without sound).
+2. **CRATE**: your score and your library, see below.
+3. **SENT**: what is waiting and what arrived; FIX corrects any rating. "2 waiting" at the top of every tab leads here.
+4. **SETUP**: connection, what the letters mean, version.
 
 ## CRATE: score and facts
 
@@ -43,7 +44,9 @@ One XP a track, however many tags: more for speed or number of tags would reward
 | STARS: how many of each | if nearly all are 4, the stars no longer sort anything |
 | BLIND SPOT: large genre with the smallest share rated | where unheard good ones are likely |
 | BEST DIG: genre with the largest share of 4 and up, from 20 rated on | where digging pays off |
-| ONE MORE: a fact that changes daily (artist with the best average, share of 5 stars, song with most versions) | fun |
+| GENRES, ARTISTS: tracks, share rated, average; artists by average (from 3 ratings on) and by number | who and what to trust when digging |
+| LABELS: the same | needs the PC: `labels` in pocket_lib.json.gz, rows of name, tracks, rated, sum of stars |
+| FACT OF THE DAY (share of 5 stars, song with most versions, pace) | fun |
 
 All from the track list the phone already has, so it works offline and nothing new is sent. Later, with data from the PC:
 FORGOTTEN GEMS (4 stars and up, not played for long). Left out: total hours, collection value, comparisons with others.
@@ -53,17 +56,17 @@ FORGOTTEN GEMS (4 stars and up, not played for long). Left out: total hours, col
 | Today | Then |
 |---|---|
 | TALK: hold to talk, level, time | red button on every tab, records at the first press; level and time appear above it |
-| TALK: letters with their meaning | on the buttons in RATE; the long version folded in under CRATE |
+| TALK: letters with their meaning | on the buttons in RATE; the long version in SETUP |
 | RATE: player, form, stars, SEND, half-made ratings | RATE, the same |
 | RATE: LIST button (tracks, filters, sets) | MUSIC: TRACKS and SETS |
 | RATE: UPDATE + PLAY | MUSIC, and in RATE as long as nothing is open |
 | RATE: MORE (other folder, single files) | MUSIC: TRACKS |
 | RATE: SET PLAYER with a file picked by hand | MUSIC: SETS, "open one file" |
-| RATE: FIX LAST | CRATE, YOUR RATINGS: tap any tapped rating, not only the last |
+| RATE: FIX LAST | SENT: FIX at any tapped rating, not only the last |
 | RATE: COUCH link (home only) | MUSIC: SETS |
 | LISTS: spoken lists, tracklists | MUSIC: NAMES |
 | LISTS: record a set, recorded sets | MUSIC: SETS |
-| SENT, SETUP | CRATE, folded in |
+| SENT, SETUP | the same |
 | PC only: title, level, streak | CRATE |
 
 ## Taps for the usual things
@@ -71,9 +74,9 @@ FORGOTTEN GEMS (4 stars and up, not played for long). Left out: total hours, col
 | Wish | Today | Then |
 |---|---|---|
 | Say something about the playing track | 2 presses, and the form is out of sight | 1 press, the form stays |
-| Play only 4 stars and up | RATE, LIST, filter, play | MUSIC, filter, play |
+| Play only 4 stars and up | RATE, LIST, filter, play | MUSIC, filter, play (the same) |
 | Record a set | LISTS, scroll, start | MUSIC, SETS, start |
-| Correct an older rating | not possible, only the last one | CRATE, tap it |
+| Correct an older rating | not possible, only the last one | SENT, FIX |
 
 ## The PC side
 
