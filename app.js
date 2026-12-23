@@ -222,9 +222,9 @@ function renderTap(){
 const tpState = () => JSON.stringify([$("#tp-title").value, $("#tp-artist").value, $("#tp-misc").value, TP.rating, TP.energy, TP.join, TP.vibe, TP.elem, TP.role, gpSpec()]);
 const tpSame = () => !!TP.sent && TP.snap === tpState();
 function tpMark(){ const s = tpSame(); $("#v-tap").classList.toggle("sent", s); $("#tp-send").textContent = s ? "SAVED" : "SEND"; tpFit();
-  if (!TP.key || TP.sent || TP.fix) return;
+  if (!TP.key || TP.fix) return;
   if (tpBusy()) DRAFTS[TP.key] = { n: 0, ...DRAFTS[TP.key], title: $("#tp-title").value, artist: $("#tp-artist").value, misc: $("#tp-misc").value, genre: GP.touched ? GP.items : null,
-    tp: { rating: TP.rating, energy: TP.energy, join: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role } };
+    tp: { rating: TP.rating, energy: TP.energy, join: TP.join, vibe: TP.vibe, elem: TP.elem, role: TP.role, sent: TP.sent, snap: TP.snap } };      // sent: a correction that is not sent yet
   else delete DRAFTS[TP.key];
   save("cb-drafts", DRAFTS); }
 /* half-made ratings, per file: they come back with their track. n: tracks played since then */

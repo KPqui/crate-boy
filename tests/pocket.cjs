@@ -162,6 +162,10 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   await page.evaluate(() => { fpShow("open"); FP.done = FP.done.filter(k => k !== "sThree"); fpPlay(4); }); await until("open one again", async () => (await val("#tp-title")) === "Open"); await page.click("#tp-stars button:nth-child(2)"); await page.click("#tp-send"); await until("sent", grey);
   await page.evaluate(() => { fpA.currentTime = 9; }); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); await sleep(300);
   assert.ok(await page.evaluate(() => FP.tracks[LS.active.i].title === "Open" && fpA.currentTime >= 9 && !fpA.paused) && await grey(), "a track that was just rated must not be cut off either");
+  // more tags after SEND: LIST and back keeps them, skipping and coming back too, and SEND still corrects the first try
+  const more = () => page.evaluate(() => [FP.tracks[LS.active.i].title, TP.rating, Object.keys(TP.vibe).length, !!TP.sent && !tpSame()]);
+  await page.click("#tp-vibe .chip"); await page.click("#fp-list"); await page.click('#ls-sets button:text-is("▶ KEEP PLAYING")'); assert.deepEqual(await more(), ["Open", 2, 1, true]);
+  await page.evaluate(() => fpPlay(2)); await until("another", async () => (await val("#tp-title")) === "Three"); await page.evaluate(() => fpPlay(4)); await until("back", async () => (await val("#tp-title")) === "Open"); assert.deepEqual(await more(), ["Open", 2, 1, true]); await page.click("#tp-clear"); assert.deepEqual(await page.evaluate(() => Object.keys(DRAFTS).filter(k => k[0] === "s")), [], "✕ throws the open changes away"); assert.deepEqual(await page.evaluate(() => Object.values(DRAFTS).map(d => [d.title, d.misc])), [["Überfluß 東京", "late idea"]], "only the correction skipped further up still waits");
   await page.evaluate(() => { fpShow("open"); lsStop(); [FP.tracks, FP.done, FP.shuffle] = _k; FP.past = []; });
 
   // a browser without folder access (Brave): the older folder picker, only the files right in the folder
