@@ -1,6 +1,6 @@
 # Crate Boy
 
-KP's library rating tool, in two parts.
+The owner's library rating tool, in two parts.
 
 - **Phone app ("Pocket")** – open https://kpqui.github.io/crate-boy/ on the phone and "Add to home screen".
   Hold-to-talk notes and whole-set recordings. Sends them to the private inbox; the PC picks them up.
