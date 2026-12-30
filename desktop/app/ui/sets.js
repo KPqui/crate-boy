@@ -1,4 +1,4 @@
-/* Crate Boy · sets.js: bring sets in, listen, lights */
+/* Crate Boy · sets.js: bring sets in, listen */
 /* ======================================================= GO: every new recording in, Track-ID by itself */
 let GOP={plan:null,pick:{},names:{},t:null};
 async function goLoad(){clearTimeout(GOP.t);let p;try{p=await api("/api/go")}catch(e){return}GOP.plan=p;
@@ -166,48 +166,34 @@ async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||
   const qc=job.result&&job.result.check;
   toast(`✓ ${name} is in Track-ID's my sets${job.result&&job.result.tracks?" with "+job.result.tracks+" tracks":""}. ${fzQc(qc)}`,qc&&qc.ok===false?15000:7000);FZ.last=job.result;FZ.g=j;$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
 
-/* ======================================================= PLAY: the PC plays, StroboCop + phone follow this clock */
-let PLY={sets:[],prefs:{lights:true,lead_ms:180},set:null,cur:-1,test:null,lastRep:0,clock:null};
+/* ======================================================= PLAY: the PC plays, the phone can follow */
+let PLY={sets:[],set:null,cur:-1,lastRep:0};
 function plHms(t){t=Math.max(0,Math.round(t||0));return Math.floor(t/3600)+":"+String(Math.floor(t%3600/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")}
-async function plLoad(){try{const r=await api("/api/play/sets");PLY.sets=r.sets;PLY.prefs=r.prefs}catch(e){return}
+async function plLoad(){try{const r=await api("/api/play/sets");PLY.sets=r.sets}catch(e){return}
   const v=PLY.set?PLY.set.name:(localStorage.getItem("cb-play-set")||"");
   $("pl-set").innerHTML=`<option value="">— pick a set —</option>`+PLY.sets.map(s=>`<option ${s.name===v?"selected":""} value="${esc(s.name)}">${esc(s.name)}${s.to_rate?" · "+s.to_rate+" to rate":""}${s.analysed?"":" · not analysed yet"}</option>`).join("");
   if(v&&(!PLY.set||PLY.set.name!==v))plPick(v,true);else if(PLY.set){PLY.set=PLY.sets.find(s=>s.name===PLY.set.name)||PLY.set;plRenderTl()}
-  plLights();try{COUCHS=await api("/api/play/couch")}catch(e){}plCouchDraw()}
-function plPick(name,quiet){const A=$("pl-audio");PLY.set=PLY.sets.find(s=>s.name===name)||null;PLY.cur=-1;PLY.test=null;localStorage.setItem("cb-play-set",name||"");
-  if(!PLY.set){A.removeAttribute("src");A.load();$("pl-now").textContent="Pick a set.";$("pl-tl").innerHTML="";$("pl-info").textContent="";plReport("stopped");plLights();return}
+  try{COUCHS=await api("/api/play/couch")}catch(e){}plCouchDraw()}
+function plPick(name,quiet){const A=$("pl-audio");PLY.set=PLY.sets.find(s=>s.name===name)||null;PLY.cur=-1;localStorage.setItem("cb-play-set",name||"");
+  if(!PLY.set){A.removeAttribute("src");A.load();$("pl-now").textContent="Pick a set.";$("pl-tl").innerHTML="";$("pl-info").textContent="";plReport("stopped");return}
   A.src="/api/play/audio?set="+encodeURIComponent(name);A.load();
-  const s=PLY.set;$("pl-info").textContent=!s.analysed?"Track-ID hasn't analysed this set yet: no tracklist and no light map. Run it in Pocket Track-ID, then come back.":
-    `${s.tracks.length} tracks · ${s.to_rate} still to rate${s.map?" · light map ready":" · no light map yet"}`;
-  plRenderTl();plTick(true);plReport("stopped",true);plLights()}
+  const s=PLY.set;$("pl-info").textContent=!s.analysed?"Track-ID hasn't analysed this set yet: no tracklist. Run it in Pocket Track-ID, then come back.":
+    `${s.tracks.length} tracks · ${s.to_rate} still to rate`;
+  plRenderTl();plTick(true);plReport("stopped",true)}
 function plRenderTl(){const T=PLY.set?PLY.set.tracks:[];
   $("pl-tl").innerHTML=T.map((t,i)=>`<div class="${i===PLY.cur?"on":i<PLY.cur?"done":""}" onclick="plSeek(${i})"><b>${plHms(t.t).replace(/^0:/,"")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><span class="r">${t.stars?"★".repeat(t.stars):t.rate?"TO RATE":""}</span></div>`).join("")}
-function plSeek(i){const A=$("pl-audio"),t=PLY.set&&PLY.set.tracks[i];if(!t)return;PLY.test=null;A.currentTime=t.t+0.5;if(A.paused)A.play().catch(()=>{});plTick(true);plReport(null,true)}
+function plSeek(i){const A=$("pl-audio"),t=PLY.set&&PLY.set.tracks[i];if(!t)return;A.currentTime=t.t+0.5;if(A.paused)A.play().catch(()=>{});plTick(true);plReport(null,true)}
 function plTick(force){const A=$("pl-audio"),T=PLY.set?PLY.set.tracks:[];if(!T.length)return;
   let i=-1;for(let k=0;k<T.length;k++)if(T[k].t<=A.currentTime+0.5)i=k;if(i===PLY.cur&&!force)return;
   const ch=i!==PLY.cur;PLY.cur=i;plRenderTl();const t=T[i];
   $("pl-now").innerHTML=t?`<small>NOW · TRACK ${i+1}/${T.length}${t.rate?" · TO RATE ★":""}</small>${esc(t.artist)} – ${esc(t.title)}`:`<small>${esc(PLY.set.name)}</small>▶ press play`;
   const row=$("pl-tl").children[i];if(row&&ch)row.scrollIntoView({block:"nearest"})}
-async function plReport(state,seek){const A=$("pl-audio");const st=state||(PLY.test?"test":A.paused?"paused":"playing");PLY.lastRep=Date.now();
-  try{PLY.clock=await api("/api/play/report",{set:PLY.set?PLY.set.name:"",state:PLY.set?st:"stopped",pos_s:A.currentTime||0,seek:!!seek})}catch(e){}}
+async function plReport(state,seek){const A=$("pl-audio");const st=state||(A.paused?"paused":"playing");PLY.lastRep=Date.now();
+  try{await api("/api/play/report",{set:PLY.set?PLY.set.name:"",state:PLY.set?st:"stopped",pos_s:A.currentTime||0,seek:!!seek})}catch(e){}}
 (function(){const A=$("pl-audio");
-  ["play","pause","seeked","ended"].forEach(ev=>A.addEventListener(ev,()=>{plReport(ev==="ended"?"stopped":null,ev==="seeked");plLights()}));
+  ["play","pause","seeked","ended"].forEach(ev=>A.addEventListener(ev,()=>{plReport(ev==="ended"?"stopped":null,ev==="seeked")}));
   A.addEventListener("timeupdate",()=>{plTick();
-    if(PLY.test&&A.currentTime>=PLY.test.to){A.currentTime=PLY.test.from;plReport("test",true)}
     if(Date.now()-PLY.lastRep>1000&&!A.paused)plReport()})})();
-setInterval(async()=>{if(view!=="sets")return;try{PLY.clock=await api("/api/play/clock")}catch(e){}plLights(true)},2000);
-function plLights(soft){const el=$("pl-lights");if(!el)return;const c=PLY.clock||{},sc=c.strobocop,P=PLY.prefs,s=PLY.set;
-  if(soft&&document.activeElement&&document.activeElement.id==="pl-lead")return;
-  el.classList.toggle("on",!!sc);
-  el.innerHTML=`<p class="fz" style="margin:0 0 8px">${sc?`● StroboCop ${esc(sc.status||"on")}${sc.bulbs!=null?` · ${sc.connected??"?"}/${sc.bulbs} bulbs`:""}`:"○ StroboCop is not running. The set plays anyway; start StroboCop to get the light show."}</p>
-   <label class="fz"><input type="checkbox" ${P.lights?"checked":""} onchange="plPref({lights:this.checked})"> LIGHT SHOW ON</label>
-   <p class="fz" style="margin:10px 0 4px">${s&&s.map?"Light map ready for this set.":s?"No light map yet: Track-ID makes it when it analyses the set.":""}</p>
-   <button class="btn" onclick="plTest()" ${s&&s.map?"":"disabled"}>${PLY.test?"■ STOP TEST":"SYNC TEST"}</button>
-   ${PLY.test?`<p class="fz" style="margin:8px 0 4px">Watch the flashes: they should hit with the kick. Move the slider until they do.</p>
-   <div class="fz">LIGHTS EARLIER ◀ ▶ LATER</div>
-   <input id="pl-lead" type="range" min="-100" max="400" step="10" value="${P.lead_ms}" style="width:100%" oninput="$('pl-lead-v').textContent=this.value+' ms'" onchange="plPref({lead_ms:+this.value})">
-   <div class="fz"><b id="pl-lead-v">${P.lead_ms} ms</b> lead</div>
-   <button class="btn dark" style="margin-top:8px" onclick="plTestDone()">LOOKS RIGHT ▶ PLAY</button>`:`<p class="fz muted" style="margin:8px 0 0">Light lead: ${P.lead_ms} ms</p>`}`}
 let COUCHS={on:false,url:""};
 async function plCouch(on,newKey){try{COUCHS=await api("/api/play/couch",{on,new_key:!!newKey})}catch(e){}plCouchDraw()}
 function plCouchDraw(){const el=$("pl-couch");if(!el)return;el.classList.toggle("on",COUCHS.on);
@@ -219,7 +205,3 @@ function plCouchDraw(){const el=$("pl-couch");if(!el)return;el.classList.toggle(
 setInterval(async()=>{if(!PLY.set)return;try{const r=await _fetch("/api/play/cmd").then(r=>r.json());const A=$("pl-audio"),T=PLY.set.tracks;
   for(const c of r.cmds||[]){if(c==="toggle"){if(A.paused)A.play().catch(()=>{});else A.pause()}
     else if(T.length){const i=Math.max(0,Math.min(T.length-1,PLY.cur+(c==="next"?1:-1)));plSeek(i)}}}catch(e){}},1000);
-async function plPref(o){try{PLY.prefs=await api("/api/play/prefs",o)}catch(e){}plLights()}
-async function plTest(){const A=$("pl-audio");if(PLY.test){PLY.test=null;A.pause();plReport("paused",true);plLights();return}
-  try{const r=await api("/api/play/test?set="+encodeURIComponent(PLY.set.name));PLY.test=r;A.currentTime=r.from;await A.play().catch(()=>{});plReport("test",true);plLights()}catch(e){}}
-function plTestDone(){const A=$("pl-audio");PLY.test=null;A.currentTime=0;A.play().catch(()=>{});plReport("playing",true);plLights()}

@@ -301,8 +301,8 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
 .pl-tl div{display:flex;gap:10px;padding:3px 10px;cursor:pointer}.pl-tl div:hover{background:var(--g2)}
 .pl-tl div.on{background:var(--g0);color:var(--g3)}.pl-tl div.done{opacity:.55}.pl-tl b{min-width:64px}
 .pl-tl .r{margin-left:auto;font-size:15px;white-space:nowrap}
-.pl-lights{border:3px dashed var(--g0);padding:10px;background:var(--g3)}
-.pl-lights.on{border-style:solid}
+.pl-box{border:3px dashed var(--g0);padding:10px;background:var(--g3)}
+.pl-box.on{border-style:solid}
 .pl-big{font-size:20px}
 .dup{background:#9b1e3c;color:#fff;padding:2px 6px;margin:3px 0;font-size:17px;line-height:1.1}
 </style>
@@ -441,7 +441,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         </div>
       </div>
 
-      <!-- ===================== SETS: bring in, listen, lights ===================== -->
+      <!-- ===================== SETS: bring in, listen ===================== -->
       <div class="view" id="v-sets">
         <div class="fzgear" id="fz-gear"></div>
         <div id="go"></div>
@@ -457,10 +457,8 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <div class="pl-tl" id="pl-tl"></div>
           </div>
           <div class="col" style="flex:0 0 330px">
-            <h3>LIGHTS · STROBOCOP</h3>
-            <div class="pl-lights" id="pl-lights"></div>
             <h3>PHONE · COUCH</h3>
-            <div class="pl-lights" id="pl-couch"></div>
+            <div class="pl-box" id="pl-couch"></div>
           </div>
         </div>
         <details class="gohand" id="fz-hand" ontoggle="if(this.open)loadFuse()"><summary>BY HAND · one recording at a time, with every option</summary>

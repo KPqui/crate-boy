@@ -733,21 +733,14 @@ class Doubles(unittest.TestCase):
         self.assertEqual(before, sorted(str(p) for p in root.rglob("*")))
 
 
-class Lights(unittest.TestCase):
-    def test_strobocop_is_found_in_its_folder_or_one_further_down(self):
-        top = TMP / "StroboCop"
-        with unittest.mock.patch.object(S, "BASE", TMP / "a" / "b"), unittest.mock.patch.object(S.sys, "platform", "win32"), \
-                unittest.mock.patch.object(S.subprocess, "Popen") as run:
-            def start():
-                S.LIGHTS.update(at=0, launched=0)
-                S.lights_launch()
-                return run.call_args and Path(run.call_args[1]["cwd"]).name
-            self.assertIsNone(start())
-            (top / "strobocop-main").mkdir(parents=True)
-            (top / "strobocop-main" / "StroboCop.bat").write_text("")
-            self.assertEqual(start(), "strobocop-main")
-            (top / "StroboCop.bat").write_text("")
-            self.assertEqual(start(), "StroboCop")
+class PlayWithoutLights(unittest.TestCase):
+    def test_nothing_tells_a_light_program_what_plays(self):
+        self.assertNotIn("strobo", "".join((TMP / "cb" / "app" / f).read_text(encoding="utf-8").lower() for f in ("server.py", "ui.html", "couch.html", "ui/base.js", "ui/sets.js")))
+        c = S.play_report({"set": "Night", "state": "playing", "pos_s": 12})
+        self.assertEqual((c["set"], c["state"], c["pos_s"]), ("Night", "playing", 12))
+        self.assertFalse({"lights", "lead_ms", "strobocop", "map"} & set(c))
+        self.assertEqual(S.couch_clock()["state"], "playing")                # the phone's follow page still works
+        self.assertEqual(S.play_report({"set": "", "state": "stopped"})["state"], "stopped")
 
 
 class Backup(unittest.TestCase):

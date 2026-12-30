@@ -23,7 +23,7 @@ let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setT
 const LB={n:0,srv:null,tick:0,poll:null};
 const _fetch=window.fetch.bind(window);
 // background polls stay quiet: only things you asked for show LOADING (otherwise the bar twitches every few seconds)
-const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/clock","/api/play/cmd","/api/play/report","/api/play/couch","/api/pool"];
+const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/cmd","/api/play/report","/api/play/couch","/api/pool"];
 window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.includes("/audio")||(QUIET.some(q=>u===q||u.startsWith(q+"?"))&&!(o&&o.method==="POST"&&u!=="/api/play/report")));
   if(!quiet){if(!LB.n++)LB.since=Date.now()}
   try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
