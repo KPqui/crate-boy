@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "3.0";
+const APP_VERSION = "3.1";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -81,11 +81,12 @@ async function holdStart(e){
   e.preventDefault();
   if (note || rec) return;
   held = true; const t = nowPlaying();                          // a hint for the PC, taken when the press starts
-  const quiet = [fpA, $("#pl-audio")].filter(a => !a.paused); quiet.forEach(a => a.volume = .08);
-  try { await mic(); } catch(err){ quiet.forEach(a => a.volume = 1); toast("Microphone blocked. Allow it in the browser settings."); return; }
-  if (!held){ quiet.forEach(a => a.volume = 1); micOff(); return; }      // let go before the microphone was ready
+  const quiet = [fpA, $("#pl-audio")].filter(a => !a.paused); quiet.forEach(a => { a.volume = .08; if (a.volume > .5) a.pause(); });      // on an iPad the page cannot set the volume
+  const loud = () => quiet.forEach(a => { a.volume = 1; if (a.paused && !a.ended) a.play().catch(() => {}); });
+  try { await mic(); } catch(err){ loud(); toast("Microphone blocked. Allow it in the browser settings."); return; }
+  if (!held){ loud(); micOff(); return; }      // let go before the microphone was ready
   const chunks = []; const mr = new MediaRecorder(S.stream, MIME ? { mimeType: MIME, audioBitsPerSecond: 48000 } : undefined);
-  note = { mr, chunks, quiet, t, t0: Date.now(), at: new Date().toISOString() };
+  note = { mr, chunks, loud, t, t0: Date.now(), at: new Date().toISOString() };
   mr.ondataavailable = ev => ev.data.size && chunks.push(ev.data);
   mr.start(1000);
   $("#hold").classList.add("rec"); $("#recbar").classList.add("on"); $("#toast").style.display = "none"; buzz(30);
@@ -99,7 +100,7 @@ async function holdEnd(e){
   const n = note; note = null;
   clearInterval(n.timer); $("#hold").classList.remove("rec"); $("#recbar").classList.remove("on");
   await new Promise(ok => { n.mr.onstop = ok; n.mr.stop(); });
-  n.quiet.forEach(a => a.volume = 1); micOff();
+  micOff(); n.loud();
   const dur = Date.now() - n.t0;
   if (dur < MIN_NOTE_MS){ toast("Too short, nothing saved. Hold the button while you talk."); buzz([20, 40, 20]); return; }
   buzz(60);
@@ -525,8 +526,9 @@ function fpStart(t){
   FP.url = URL.createObjectURL(t.file); fpA._t = t; fpA.src = FP.url; fpA.play().catch(() => fpDraw());
 }
 /* a folder that stays: Android may ask for permission again, but you do not have to look for it */
+const IPAD = /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);      // no folders there, only files
 async function fpFolder(again){
-  if (!window.showDirectoryPicker){ $("#fp-dirfile").click(); return; }      // Brave: the older way, the folder is picked each time
+  if (!window.showDirectoryPicker){ $(IPAD ? "#fp-file" : "#fp-dirfile").click(); return; }      // Brave: the older way, the folder is picked each time
   try {
     let d = again ? (await chunksOf("folder:"))[0] : null;
     if (d && await d.requestPermission({ mode: "read" }) !== "granted") return;
@@ -540,8 +542,8 @@ async function fpFolder(again){
 async function fpFolderBtn(){
   const update = n => "↻ UPDATE + PLAY “" + n + "”", b = $("#fp-dir"), first = "📁 CHOOSE YOUR MUSIC FOLDER";
   if (!window.showDirectoryPicker){                                     // Brave: the same button, it asks for the folder again
-    const n = localStorage.getItem("cb-folder"); b.textContent = n ? update(n) : first;
-    b.style.display = "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; }
+    const n = localStorage.getItem("cb-folder"); b.textContent = IPAD ? "📁 OPEN MUSIC FILES" : n ? update(n) : first;
+    b.style.display = IPAD || "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; }
   else {
     const d = (await chunksOf("folder:").catch(() => []))[0];
     $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = update(d.name);
@@ -658,7 +660,38 @@ $("#pl-next").addEventListener("click", () => plSeek(PL.cur + 1));
 const LIB = { pool: [], labels: [], tracks: [], genres: [], combos: [], gs: [], made: "", by: new Map() };
 const unacc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const lnorm = s => unacc(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+/* gzip by hand (RFC 1951/1952), only for browsers without DecompressionStream (Safari before 16.4) */
+function gunzipOld(b){
+  let p = 10, bit = 0, n = 0, o = 0; const f = b[3];
+  if (f & 4) p += 2 + b[p] + (b[p + 1] << 8);
+  for (const k of [8, 16]) if (f & k){ while (b[p]) p++; p++; }
+  if (f & 2) p += 2;
+  const out = new Uint8Array(new DataView(b.buffer, b.byteOffset).getUint32(b.length - 4, true));
+  const get = k => { while (n < k){ if (p >= b.length) throw new Error("gzip: cut off"); bit |= b[p++] << n; n += 8; } const v = bit & ((1 << k) - 1); bit >>>= k; n -= k; return v; };
+  const tree = L => { const c = new Uint16Array(16), at = new Uint16Array(16), s = []; for (const l of L) c[l]++; c[0] = 0; for (let i = 1; i < 16; i++) at[i] = at[i - 1] + c[i - 1]; L.forEach((l, i) => { if (l) s[at[l]++] = i; }); return { c, s }; };
+  const sym = t => { let code = 0, first = 0, i = 0; for (let l = 1; l < 16; l++){ code |= get(1); const c = t.c[l]; if (code - c < first) return t.s[i + code - first]; i += c; first = (first + c) << 1; code <<= 1; } throw new Error("gzip: damaged"); };
+  const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  for (let last = 0; !last; ){
+    last = get(1); const kind = get(2); let lt, dt;
+    if (!kind){ bit = n = 0; const len = b[p] | b[p + 1] << 8; p += 4; out.set(b.subarray(p, p + len), o); p += len; o += len; continue; }
+    if (kind === 1){ lt = tree(Array.from({ length: 288 }, (_, i) => i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)); dt = tree(Array(30).fill(5)); }
+    else {
+      const nl = get(5) + 257, nd = get(5) + 1, nc = get(4) + 4, cl = Array(19).fill(0), L = [];
+      for (let i = 0; i < nc; i++) cl[[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15][i]] = get(3);
+      const ct = tree(cl);
+      while (L.length < nl + nd){ const s = sym(ct); if (s < 16) L.push(s); else { const v = s === 16 ? L[L.length - 1] : 0; for (let r = s === 16 ? 3 + get(2) : s === 17 ? 3 + get(3) : 11 + get(7); r; r--) L.push(v); } }
+      lt = tree(L.slice(0, nl)); dt = tree(L.slice(nl));
+    }
+    for (let s; (s = sym(lt)) !== 256; ){
+      if (s < 256){ out[o++] = s; continue; }
+      s -= 257; let len = LB[s] + (s < 8 || s === 28 ? 0 : get((s >> 2) - 1)); const d = sym(dt), from = DB[d] + (d < 4 ? 0 : get((d >> 1) - 1));
+      for (; len; len--, o++) out[o] = out[o - from];
+    }
+  }
+  return out;
+}
 async function gunzipJSON(blob){
+  if (!window.DecompressionStream) return JSON.parse(new TextDecoder().decode(gunzipOld(new Uint8Array(await blob.arrayBuffer()))));
   const st = blob.stream().pipeThrough(new DecompressionStream("gzip"));
   return JSON.parse(await new Response(st).text());
 }
@@ -699,7 +732,7 @@ $("#ver").addEventListener("click", e => {
 });
 async function libLoad(fresh){
   if (!LIB.tracks.length){ try { const b = await chunksOf("pocketlib:"); if (b.length) libUse(await gunzipJSON(b[0])); } catch(e){} }
-  if (!S.cfg || !window.DecompressionStream) return;
+  if (!S.cfg) return;
   if (!fresh && Date.now() - (+localStorage.getItem("cb-lib-t") || 0) < 30 * 60 * 1000 && LIB.tracks.length) return;
   try {
     const r = await gh("/contents/pocket_lib.json.gz", {}, "application/vnd.github.raw+json");
@@ -903,9 +936,13 @@ $("#tp-misc").addEventListener("input", tpMark);
 $("#tp-tx").onclick = () => { $("#tp-title").value = ""; $("#tp-artist").value = ""; TP.had = 0; if (!GP.touched) gpReset(); $("#tp-title").focus(); };
 
 /* ------------------------------------------------------------ GitHub (private repo) */
+function timeLimit(ms){                // Safari 15 has no AbortSignal.timeout
+  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal;
+}
 function gh(path, init = {}, accept){
   const c = S.cfg;
-  return fetch("https://api.github.com/repos/" + encodeURIComponent(c.owner) + "/" + encodeURIComponent(c.repo) + path, Object.assign({ cache: "no-store", signal: AbortSignal.timeout(120000) }, init, {
+  return fetch("https://api.github.com/repos/" + encodeURIComponent(c.owner) + "/" + encodeURIComponent(c.repo) + path, Object.assign({ cache: "no-store", signal: timeLimit(120000) }, init, {
     headers: Object.assign({ Authorization: "Bearer " + c.token, Accept: accept || "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, init.headers || {})
   }));
 }
