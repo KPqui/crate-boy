@@ -57,7 +57,7 @@ in SORT. Tapped ratings, which are the most certain of all, do not.
 | GO clear the card | keep | Deletes recordings, so it always asks twice, as now. |
 | GO back to Rekordbox + sticks | merge | Moves to HOME, because it concerns every rating and not only sets. |
 | GO by hand | keep, hidden | A fallback for a wrong stick list. |
-| **PLAY** set player, lights, couch page | keep | Same screen as GO: bring in, then listen. |
+| **PLAY** set player, couch page (lights: only in StroboCop) | keep | Same screen as GO: bring in, then listen. |
 | Live rating on DESK / SORT | merge | Appears in RATE while a set plays. |
 | Pad, A/B buttons, sizes, sound | keep | The look stays. |
 | Phone TALK, TAP, SET, LIST, SENT, SETUP | merge | RATE (tap, player, lists), TALK (notes, whole sets), SENT (with setup inside). |
@@ -66,7 +66,7 @@ in SORT. Tapped ratings, which are the most certain of all, do not.
 
 1. **HOME**: "3 things need you", the phone state, the Rekordbox steps, music for the phone.
 2. **RATE**: one pile of unclear cards, desk mic, live rating.
-3. **SETS**: bring in, listen, lights.
+3. **SETS**: bring in, listen.
 4. **NEW MUSIC**: dig list and filing.
 
 A small gear opens SETTINGS (phone key, folders, mic, model, language, wishes).

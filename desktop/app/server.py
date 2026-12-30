@@ -3736,40 +3736,12 @@ def rb_mark(d):
     return rb_state()
 
 
-# ---------------------------------------------------------------- PLAY: a set on the PC, lights + phone follow
-PLAY = {"state": "stopped", "set": "", "audio": "", "map": None, "pos_s": 0.0, "at_ms": 0, "rate": 1.0, "seq": 0}
-LIGHTS = {"hello": None, "at": 0.0, "launched": 0.0}
-
-
-def lights_launch():
-    """One button: when PLAY starts with the light show on and StroboCop is not answering, start it."""
-    if sys.platform != "win32" or not play_prefs()["lights"]:
-        return
-    if time.time() - LIGHTS["at"] < 6 or time.time() - LIGHTS["launched"] < 60:
-        return
-    top = BASE.parent.parent / "StroboCop"
-    # StroboCop's folder, or the folder inside it (a GitHub zip unpacks to StroboCop\strobocop-main)
-    homes = [top] + sorted((d for d in top.iterdir() if d.is_dir()), key=lambda d: -d.stat().st_mtime) if top.is_dir() else []
-    bat = next((h / n for h in homes for n in ("StroboCop-follow.bat", "StroboCop.bat") if (h / n).is_file()), None)
-    LIGHTS["launched"] = time.time()
-    if not bat:
-        log("play: StroboCop not found in", top, "(looked for StroboCop-follow.bat / StroboCop.bat, also one folder down)")
-        return
-    home = bat.parent
-    try:
-        subprocess.Popen(["cmd", "/c", str(bat)], cwd=str(home), creationflags=0x08000000)   # no console window
-        log("play: started StroboCop", bat.name)
-    except OSError as ex:
-        log("play: could not start StroboCop", ex)
+# ---------------------------------------------------------------- PLAY: a set on the PC, the phone can follow
+PLAY = {"state": "stopped", "set": "", "audio": "", "pos_s": 0.0, "at_ms": 0, "rate": 1.0, "seq": 0}
 
 
 def _now_ms():
     return int(time.time() * 1000)
-
-
-def play_prefs():
-    st = settings()
-    return {"lights": st.get("play_lights", True), "lead_ms": int(st.get("play_lead_ms", 180))}
 
 
 def _pn(s):
@@ -3803,9 +3775,8 @@ def _stars_of(idx, artist, title):
 
 
 def play_sets():
-    """KP's own sets that have an MP3 in Track-ID's my sets: name, audio, map, tracklist with ratings."""
+    """KP's own sets that have an MP3 in Track-ID's my sets: name, audio, tracklist with ratings."""
     src = myset_dir()
-    out_dir = trackid_out()
     res = []
     if not src.is_dir():
         return res
@@ -3813,12 +3784,11 @@ def play_sets():
     idx = _rated_index()
     brought = {v.get("name"): v for v in E.load_json(SETS_IN, {}).values()}
     for f in sorted(src.glob("*.mp3"), key=lambda p: -p.stat().st_mtime):
-        m = (out_dir / "my sets" / f"{f.stem}_trackid" / "strobocop.json") if out_dir else None
         tracks = []
         for t in tl.get(f.stem, []):
             stars = _stars_of(idx, t.get("artist"), t.get("title"))
             tracks.append(dict(t, stars=stars, rate=not stars))
-        res.append({"name": f.stem, "audio": str(f), "map": str(m) if m and m.is_file() else None,
+        res.append({"name": f.stem, "audio": str(f),
                     "tracks": tracks, "brought": f.stem in brought, "analysed": f.stem in tl,
                     "to_rate": sum(1 for t in tracks if t["rate"])})
     return res[:40]
@@ -3829,48 +3799,23 @@ def play_set(name):
 
 
 def play_clock():
-    p = play_prefs()
-    lt = LIGHTS["hello"] if time.time() - LIGHTS["at"] < 6 else None
-    c = dict(PLAY, v=1, lights=p["lights"], lead_ms=p["lead_ms"], strobocop=lt)
-    if c["state"] in ("playing", "test") and _now_ms() - c["at_ms"] > 5000:   # PLAY screen closed: stop following
+    c = dict(PLAY)
+    if c["state"] == "playing" and _now_ms() - c["at_ms"] > 5000:   # PLAY screen closed: stop following
         c["state"] = "stopped"
     return c
 
 
 def play_report(d):
-    """The PLAY screen's player reports what it does; this is the clock StroboCop and the phone follow."""
+    """The PLAY screen's player reports what it does; this is the clock the phone follows. Nothing here is for lights."""
     jump = d.get("set") != PLAY["set"] or d.get("state") != PLAY["state"] or d.get("seek")
     if d.get("set") != PLAY["set"]:
         s = play_set(d.get("set", ""))
-        PLAY.update(set=d.get("set", ""), audio=s["audio"] if s else "", map=s["map"] if s else None)
-    PLAY.update(state=d.get("state", "stopped") if d.get("state") in ("stopped", "playing", "paused", "test") else "stopped",
+        PLAY.update(set=d.get("set", ""), audio=s["audio"] if s else "")
+    PLAY.update(state=d.get("state", "stopped") if d.get("state") in ("stopped", "playing", "paused") else "stopped",
                 pos_s=round(float(d.get("pos_s") or 0), 3), at_ms=_now_ms())
     if jump:
         PLAY["seq"] += 1
-    if PLAY["state"] in ("playing", "test"):
-        lights_launch()
     return play_clock()
-
-
-def play_test_range(name):
-    """16 strong bars for the SYNC TEST: the loudest groove/drop section with a sure downbeat."""
-    s = play_set(name)
-    if not s or not s["map"]:
-        return {"error": "Track-ID has not made the light map for this set yet."}
-    m = json.loads(Path(s["map"]).read_text(encoding="utf-8"))
-    conf = {t["n"]: t.get("bar_confidence", 0) for t in m.get("tracks", [])}
-    secs = [x for x in m.get("sections", []) if x.get("label") in ("groove", "drop") and conf.get(x.get("track"), 0) >= 0.3]
-    secs = secs or [x for x in m.get("sections", []) if x.get("label") in ("groove", "drop")] or m.get("sections", [])
-    if not secs:
-        return {"error": "No sections in the light map."}
-    best = max(secs, key=lambda x: (x.get("energy", 0), x.get("confidence", 0)))
-    beats = next((b for b in m.get("beats", []) if b.get("track") == best.get("track")), {"beats": [], "downbeat_first_index": 0})
-    bt = [x for i, x in enumerate(beats["beats"]) if i >= beats.get("downbeat_first_index", 0) and (i - beats.get("downbeat_first_index", 0)) % 4 == 0 and x >= best["start"]]
-    a = bt[0] if bt else best["start"]
-    b = bt[16] if len(bt) > 16 else min(best["end"], a + 32)
-    return {"from": round(a, 3), "to": round(b, 3), "track": best.get("track")}
-
-
 
 
 # ---------------------------------------------------------------- COUCH: the phone follows PLAY over home Wi-Fi
@@ -4145,20 +4090,16 @@ class H(BaseHTTPRequestHandler):
                 return self.send(dict(rb_state(), **rb_ready()))
             if u.path == "/api/pool":
                 return self.send(pool_info())
-            if u.path == "/api/play/clock":
-                return self.send(play_clock())
             if u.path == "/api/play/cmd":
                 cmds, COUCH["cmds"] = COUCH["cmds"], []
                 return self.send({"cmds": cmds, "couch": bool(COUCH["srv"])})
             if u.path == "/api/play/couch":
                 return self.send({"on": bool(COUCH["srv"]), "url": couch_url() if COUCH["srv"] else "", "error": COUCH["err"]})
             if u.path == "/api/play/sets":
-                return self.send({"sets": play_sets(), "prefs": play_prefs()})
+                return self.send({"sets": play_sets()})
             if u.path == "/api/play/audio":
                 s = play_set(q.get("set", ""))
                 return self.send_audio(Path(s["audio"]) if s else None)
-            if u.path == "/api/play/test":
-                return self.send(play_test_range(q.get("set", "")))
             if u.path == "/api/gear/preview":
                 done = E.load_json(SETS_IN, {})
                 tk = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == q.get("take")), None)
@@ -4542,17 +4483,6 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"on": False, "url": ""})
             if u.path == "/api/play/report":
                 return self.send(play_report(d))
-            if u.path == "/api/play/lights":
-                LIGHTS.update(hello=d, at=time.time())
-                return self.send({"ok": True, "clock": play_clock()})
-            if u.path in ("/api/play/lead", "/api/play/prefs"):
-                st = settings()
-                if "lead_ms" in d:
-                    st["play_lead_ms"] = max(-200, min(600, int(d["lead_ms"])))
-                if "lights" in d:
-                    st["play_lights"] = bool(d["lights"])
-                E.save_json(DATA / "settings.json", st)
-                return self.send(play_prefs())
             if u.path == "/api/gear/preview":
                 return self.send(gear_preview(d.get("take", "")))
             if u.path == "/api/gear/retrack":
