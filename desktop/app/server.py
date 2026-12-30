@@ -378,7 +378,7 @@ def cards_from_notes(notes, playing=None):
 
 def auto_keep(c):
     """The owner doesn't want to check every card: a card whose track was found for sure and that has stars
-    is kept right away. RATE then only stops at the cards that really need a look."""
+    is kept right away. CARDS then only stops at the cards that really need a look."""
     if c.get("status") != "new" or c.get("exported"):
         return
     if c.get("match") is None and (c.get("title") or c.get("artist")):
@@ -469,7 +469,7 @@ SORTED = {"sig": None}
 
 def auto_sort():
     """Tapped ratings and spoken notes become cards by themselves, one session per day. Certain ones are ready at once, the others wait
-    in RATE. With a new collection export, cards whose track was missing are looked at again. Waits for a collection."""
+    in CARDS. With a new collection export, cards whose track was missing are looked at again. Waits for a collection."""
     lib = library()
     if lib is None:
         return
@@ -1079,7 +1079,7 @@ def pocket_lib():
         if not r[5]:
             r.pop()
     return {"v": 1, "made": dt.datetime.now().isoformat(timespec="minutes"), **genre_vocab(fields),
-            "gs": list(gs), "tracks": rows, "labels": sorted(labels.values(), key=lambda x: -x[1])[:10], "pool": sorted((n for n in pool if "/" not in n), key=lambda n: pool[n].get("rank", 0))}
+            "gs": list(gs), "tracks": rows, "labels": sorted(labels.values(), key=lambda x: -x[1])[:10], "done": done_rows(), "pool": sorted((n for n in pool if "/" not in n), key=lambda n: pool[n].get("rank", 0))}
 
 
 def send_pocket_lib(link, force=False):
@@ -1596,6 +1596,19 @@ def rated_here():
     return ids, names
 
 
+def done_rows():
+    """The same as [title, artist, stars], for the player on the PC and on the phone: rated on one, done on both."""
+    out = {}
+    cards = E.load_json(DATA / "pending.json", []) + [c for s in all_sessions() for c in s["cards"]]
+    for c in cards + [i["tap"] for i in inbox() if i.get("tap")]:
+        m = c.get("match") or {}
+        if c.get("rating") and c.get("status") != "skip":
+            for t, a in {(c.get("title") or "", c.get("artist") or ""), (m.get("name") or "", m.get("artist") or "")}:
+                if t:
+                    out[t, a] = c["rating"]
+    return [[t, a, r] for (t, a), r in sorted(out.items())]
+
+
 def to_rate(lib, only=None):
     """Collection tracks without stars, newest first, minus those already rated in Crate Boy but not burned yet."""
     ids, names = rated_here()
@@ -1660,13 +1673,13 @@ def prio(kinds, pocket, new):
 
 
 def pool_tracks(lib, lists):
-    """[(priority, track)] of the MP3s without stars in these playlists, each once, in NEW MUSIC's order. Within
+    """[(priority, track)] of the MP3s without stars in these playlists (None = the whole collection), each once, in NEW MUSIC's order. Within
     club and web finds: most independent DJs, then old ones that are still played (5+ years, more than once), then newest."""
-    ids = {i for p in lib.lists if p["id"] in lists and not p["error"] for i in p["ids"]}
+    ids = {i for p in lib.lists if p["id"] in lists and not p["error"] for i in p["ids"]} if lists is not None else ()
     found = T.load(trackid_out(), dj_table()) if trackid_out() else {}
     pocket = {T.key(*h.split(" - ", 1)) for e in pocket_index() for h in e["heard"] if " - " in h}
     names, year, out = T.names() if found else {}, time.strftime("%Y"), []
-    for t in to_rate(lib, [lib.own[i] for i in ids if i in lib.own]):      # newest first already, the sort keeps that
+    for t in to_rate(lib, None if lists is None else [lib.own[i] for i in ids if i in lib.own]):      # newest first already, the sort keeps that
         k, f = T.key(t.get("Artist"), t.get("Name")), T.found_for([(t.get("Artist"), t.get("Name"))], found) or {}
         p = prio(f.get("kinds", []), k in pocket, (t.get("DateAdded") or "").startswith(year))
         y = re.search(r"\d{4}", t.get("Year") or "") or re.search(r"\d{4}", (names.get(k) or {}).get("released", ""))
@@ -3712,7 +3725,7 @@ def rb_ready():
 
 
 def rb_take_back(cid):
-    """CHANGE on HOME: the card goes back to RATE and stays there until you decide."""
+    """CHANGE on HOME: the card goes back to CARDS and stays there until you decide."""
     rb_unburn()
     with SESS_LOCK:
         for s in list(all_sessions(strict=True)) + [{"id": "pending", "cards": E.load_json(DATA / "pending.json", [])}]:
@@ -3879,6 +3892,52 @@ def play_sets():
     return res[:40]
 
 
+# ---------------------------------------------------------------- RATE: the phone page itself, inside Crate Boy, fed from this disk
+def player_tracks():
+    """[number, file, size, title, artist] in the phone's order. The same pool as the phone's folder if playlists are
+    chosen for it, else the newest of the whole collection. Second: how many files are not there (drive away?)."""
+    lib, cfg, out, away = library(), pool_cfg(), [], 0
+    if lib is None:
+        return out, away
+    lists = cfg["lists"] if lib is STATE["live"] and any(p["id"] in cfg["lists"] for p in lib.lists) else None
+    for _, t in pool_fit(pool_tracks(lib, lists), cfg["gb"] if lists else 0, cfg["max"] if lists else 500):
+        try:
+            f = track_file(t)
+            out.append([t.get("TrackID"), f.name, f.stat().st_size, t.get("Name") or f.stem, t.get("Artist") or ""])
+        except OSError:
+            away += 1
+    return out, away
+
+
+def player_info():
+    tracks, away = player_tracks()
+    return {"legend": {"order": {"energy": E.ENERGY, "vibe": E.VIBE, "elem": E.ELEM, "role": E.ROLE}, "legend": E.LEGEND, "short": E.SHORT,
+                       "genre_clusters": E.GENRES}, "lib": pocket_lib(), "sets": my_set_tracklists(None), "lists": note_lists(),
+            "own": [s["name"] for s in play_sets()], "tracks": tracks, "away": away, "xp": xp()}
+
+
+def player_file(tid):
+    lib = library()
+    t = lib and lib.by_id.get(getattr(lib, "alias", {}).get(tid, tid))
+    return track_file(t) if t is not None else None
+
+
+def player_rate(d):
+    """A rating from the player goes the same way as one from the phone. Sent twice, it counts once."""
+    r = d.get("rating")
+    d = {**{k: str(d.get(k) or "").strip()[:300] for k in ("id", "recordedAt", "title", "artist", "comment", "genre_spec", "misc", "fixes")},
+         "rating": r if isinstance(r, int) and 1 <= r <= 5 else None, "kind": "tap"}
+    if not d["id"] or not d["title"] or not (d["rating"] or d["comment"] or d["genre_spec"] or d["misc"]):
+        return {"error": "Nothing to save in this rating"}
+    if not any(i.get("pid") == d["id"] for i in inbox()):
+        phone_process(None, d)
+        try:
+            auto_sort()
+        except Exception:                               # the rating itself is stored: it is sorted later
+            log("sorting ratings failed", traceback.format_exc())
+    return {"ok": True}
+
+
 def play_set(name):
     return next((s for s in play_sets() if s["name"] == name), None)
 
@@ -4016,7 +4075,7 @@ def couch_vocab():
 
 
 def couch_post(p, d):
-    """Taps from the couch page: on the phone (home network) or inside Crate Boy itself (LIVE RATING on RATE).
+    """Taps from the couch page: on the phone (home network).
     Genre check first, then feel letters and stars together; any of them may be left out."""
     if p == "/rate":
         r = d.get("rating")
@@ -4169,12 +4228,18 @@ class H(BaseHTTPRequestHandler):
                 return self.send(card_plan())
             if u.path == "/api/health":
                 return self.send(set_health())
-            if u.path in ("/couch", "/couch/"):
-                return self.send((APP / "couch.html").read_bytes(), ctype="text/html; charset=utf-8")
-            if u.path == "/couch/clock":
-                return self.send(couch_clock())
-            if u.path == "/couch/lib":
-                return self.send(couch_vocab())
+            m = re.fullmatch(r"/phone/(|app\.js|fonts/[\w-]+\.woff2|icons/icon-\d+\.png)", u.path)
+            if m:                                       # the phone page, copied from the top of this project (a test keeps both alike)
+                n = m.group(1) or "index.html"
+                f = APP / "icon.png" if n.startswith("icons/") else APP / n if n.startswith("fonts/") else APP / "phone" / n
+                if f.is_file():
+                    return self.send(f.read_bytes(), ctype={".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2"}.get(f.suffix, "image/png"))
+            if u.path == "/api/player":
+                return self.send(player_info())
+            if u.path == "/api/player/done":
+                return self.send({"done": done_rows(), "xp": xp()})
+            if u.path == "/api/player/audio":
+                return self.send_audio(player_file(q.get("id", "")))
             if u.path == "/api/back":
                 return self.send(dict(rb_state(), **rb_ready()))
             if u.path == "/api/pool":
@@ -4533,6 +4598,9 @@ class H(BaseHTTPRequestHandler):
                     return self.send({"on": ok, "url": couch_url() if ok else "", "error": COUCH["err"]})
                 couch_stop()
                 return self.send({"on": False, "url": ""})
+            if u.path == "/api/player/rate":
+                r = player_rate(d)
+                return self.send(r, 400 if r.get("error") else 200)
             if u.path == "/api/play/report":
                 return self.send(play_report(d))
             if u.path == "/api/gear/preview":
@@ -4545,8 +4613,6 @@ class H(BaseHTTPRequestHandler):
                 return self.send(go_start(d))
             if u.path == "/api/card":
                 return self.send(card_clear(d))
-            if u.path in ("/couch/rate", "/couch/control"):
-                return self.send(couch_post(u.path[6:], d))
             if u.path == "/api/back/burn":
                 return self.send(rb_burn(bool(d.get("anyway"))))
             if u.path == "/api/back/change":

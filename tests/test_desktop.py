@@ -569,6 +569,22 @@ class ReadRekordbox(TwoWay):
             got = [(p, t.get("Name")) for p, t in S.pool_tracks(S.library(), ["a"])]
         self.assertEqual(got, [(1, "Many"), (1, "Classic"), (1, "Fresh"), (1, "Newer"), (1, "Once"), (3, "Plain"), (3, "Plain old")])
 
+    def test_player_has_the_same_pool_as_the_phone(self):
+        d = TMP / "playerpool"
+        d.mkdir(exist_ok=True)
+        rows = []
+        for i, n in enumerate(["In", "Also in", "Not chosen", "Lost file"]):
+            if n != "Lost file":
+                (d / f"{n}.mp3").write_bytes(b"x" * (i + 1))
+            rows.append([str(i), n, "Nobody", None, None, "", 0, 0, None, str(d / f"{n}.mp3"), f"2020-01-0{i + 1}", 300, 1, 2024])
+        S.STATE["live"] = S.LiveLibrary(rows, None, [{"id": "a", "name": "x", "folder": "", "smart": True, "ids": ["0", "1", "3"], "error": ""}])
+        cfg = {"lists": ["a"], "gb": 20, "max": 0, "sets": 0, "on": True}
+        with unittest.mock.patch.object(S, "pool_cfg", lambda: cfg):
+            self.assertEqual(S.player_tracks(), ([["rb1", "Also in.mp3", 2, "Also in", "Nobody"], ["rb0", "In.mp3", 1, "In", "Nobody"]], 1))
+            self.assertEqual([t[3] for t in S.player_tracks()[0]], [t.get("Name") for _, t in S.pool_tracks(S.library(), ["a"]) if t.get("Name") != "Lost file"])
+            cfg["lists"] = []                                     # nothing chosen: the whole collection
+            self.assertEqual([t[3] for t in S.player_tracks()[0]], ["Not chosen", "Also in", "In"])
+
     def test_a_match_survives_when_rekordbox_cannot_be_read(self):
         self.located("One", age=10)
         self.read()
@@ -731,6 +747,15 @@ class Doubles(unittest.TestCase):
         self.assertTrue(got["Exported from a shop"]["lib"]["better"])        # the library has only the MP3
         self.assertFalse(got["Three again"]["lib"]["better"])
         self.assertEqual(before, sorted(str(p) for p in root.rglob("*")))
+
+
+class SamePool(unittest.TestCase):
+    def test_rated_on_one_device_is_done_on_the_other(self):
+        rows = [{"title": "One", "artist": "Nobody", "rating": 4}, {"title": "Two", "artist": "Nobody", "rating": None},
+                {"title": "Three", "artist": "Nobody", "rating": 2, "status": "skip"}, {"title": "Said wrong", "artist": "", "rating": 5, "match": {"trackid": "9", "name": "Four", "artist": "Somebody"}}]
+        with unittest.mock.patch.object(S, "all_sessions", lambda: [{"cards": rows}]), unittest.mock.patch.object(S, "inbox", lambda: []):
+            self.assertEqual(S.done_rows(), [["Four", "Somebody", 5], ["One", "Nobody", 4], ["Said wrong", "", 5]])
+            self.assertEqual(S.pocket_lib()["done"], S.done_rows())          # the phone gets the same
 
 
 class PlayWithoutLights(unittest.TestCase):

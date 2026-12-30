@@ -28,7 +28,7 @@ function renderCrate(){
   if(!S.legend_loaded)q.push(["PHONE","Connect the phone, so your letters load","gear"]);
   if(S.link.state==="error")q.push(["PHONE","⚠ "+S.link.msg,"gear"]);
   if(S.link.failed)q.push(["PHONE",`⚠ ${S.link.failed} from the phone had a problem: see why`,"gear"]);
-  if(n)q.push(["RATE",`${n} card${n===1?" needs":"s need"} a look`,"sort:pile"]);
+  if(n)q.push(["CARDS",`${n} card${n===1?" needs":"s need"} a look`,"sort:pile"]);
   if(S.link.unsorted)q.push(["NOTES",`${S.link.unsorted} older note${S.link.unsorted===1?"":"s"} from the phone, not made into cards`,"notes"]);
   if(L.loaded&&st.fix&&!(BK.s&&BK.s.fixes>=st.fix))q.push(["TIDY",`${st.fix} tag typo${st.fix===1?"":"s"}: look and tidy`,"check:format"]);
   if(H.bad)q.push(["SETS",`${H.bad} set${H.bad===1?" has":"s have"} a problem`,"sets"]);
@@ -83,12 +83,12 @@ function syncRender(){const b=BK.s,l=S.link||{},line=(ok,name,txt,btn="")=>`<div
   $("rdy-h").textContent=`ON THE WAY TO REKORDBOX (${b.ready_n+b.fixes})${b.pending?` · ${b.pending} NOT IN YOUR COLLECTION YET`:""}`;
   $("rdy-l").innerHTML=(b.pending?`<div class="item"><span class="nm" style="white-space:normal">${b.pending} rated, but the track is not in your collection yet. They go along by themselves once it is.</span><button class="btn sm" onclick="openSession('pending')">OPEN</button></div>`:"")+
     (b.fixes?`<div class="item"><span class="nm">${b.fixes} tidied comment${b.fixes===1?"":"s"} </span><button class="btn sm" onclick="fixDrop()">DROP</button></div>`:"")+
-    b.ready.map(r=>`<div class="item"><span class="nm" style="white-space:normal">${esc(r.title)} · ${esc(r.artist)}<br><span class="muted">${r.rating!=null?r.rating+"★ ":""}${esc([r.tags,r.genre].filter(Boolean).join(" · "))}${r.auto?" · matched by itself":""}</span></span><button class="btn sm" data-c="${esc(r.id)}" onclick="rdyChange(this.dataset.c)" title="takes it off this list and opens it in RATE">CHANGE</button></div>`).join("")+
+    b.ready.map(r=>`<div class="item"><span class="nm" style="white-space:normal">${esc(r.title)} · ${esc(r.artist)}<br><span class="muted">${r.rating!=null?r.rating+"★ ":""}${esc([r.tags,r.genre].filter(Boolean).join(" · "))}${r.auto?" · matched by itself":""}</span></span><button class="btn sm" data-c="${esc(r.id)}" onclick="rdyChange(this.dataset.c)" title="takes it off this list and opens it in CARDS">CHANGE</button></div>`).join("")+
     (b.ready_n>b.ready.length?`<span class="muted">and ${b.ready_n-b.ready.length} more</span>`:"")}
 async function rbDirect(on,quiet){if(on&&!quiet&&!confirm("Crate Boy will read your collection from Rekordbox by itself, so you no longer export it just to keep Crate Boy current.\n\nIt only reads a copy. Rekordbox is never changed. The first time it installs a small free reader (pyrekordbox, not made by the Rekordbox company).\n\nYou still export when ratings go back, because only an export has your cues."))return;
   try{await api("/api/back/direct",{on})}catch(e){}bkLoad()}
 async function rdyChange(id){try{const r=await api("/api/back/change",{id});await openSession(r.sid);const i=sess.cards.findIndex(c=>c.id===id);if(i>=0)go(i)}catch(e){bkLoad()}}
-async function fixDrop(){if(!confirm("Drop the tidied comments? Nothing changes in Rekordbox. RATE finds them again under TYPOS."))return;await api("/api/fixes",{clear:true});bkLoad()}
+async function fixDrop(){if(!confirm("Drop the tidied comments? Nothing changes in Rekordbox. CARDS finds them again under TYPOS."))return;await api("/api/fixes",{clear:true});bkLoad()}
 function bkRender(){const b=BK.s,el=$("back");if(!b||!el||!S.link)return;syncRender();
   const active=b.todo||(b.burned.at&&!b.done);
   if(!active){el.innerHTML=b.burned.at&&b.done&&b.burned_age_h<36?`<div class="bk"><div class="godone">✓ ALL BACK · ${b.burned.n} TRACKS IN REKORDBOX${b.synced_any?" · STICKS READY TO EJECT":" · SYNC YOUR STICKS NEXT"}</div></div>`:"";return}

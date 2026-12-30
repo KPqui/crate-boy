@@ -20,7 +20,7 @@ function goRender(){const p=GOP.plan,el=$("go");if(!p||!el)return;const g=p.go&&
      `<div class="golist">${g.items.map(it=>`<div class="gorow ${it.state==="ready"?"ready":it.state==="error"?"error":""}" ${it.state==="ready"?`style="cursor:pointer" title="play it" onclick="goPlay(this.dataset.n)" data-n="${esc(it.name)}"`:""}><div class="gn"><b>${esc(it.name)}</b>
        <small>${it.listened&&it.listened.unsure?`⚠ heard only ${it.listened.found} of ${it.listened.of} stick tracks: list kept as it was (is it the right stick list for this recording?)<br>`:""}${it.listened&&!it.listened.unsure?`🎧 heard ${it.listened.found} of ${it.listened.of} stick tracks at their real minute${it.listened.dropped&&it.listened.dropped.length?` · ${it.listened.dropped.length} only loaded, left out`:""}<br>`:""}${it.listen?"listening check on a set brought in earlier<br>":""}${it.fix?`FIX · replaces ${esc((it.was||[]).join(" + ")||"the old one")} (kept as .old)<br>`:""}${it.kind==="set"?esc(it.rec)+" · "+(it.tracks?`${it.tracks} tracks from the stick${it.to_rate?`, ${it.to_rate} to rate`:""}`:"no stick list"):it.state==="ready"?"brought in earlier, now analysed":"brought in earlier, Track-ID still to run"}${it.msg&&it.state!=="ready"?" · "+esc(it.msg):""}${it.check&&it.check.ok===false?" · ⚠ "+esc(fzQc(it.check)):""}</small></div>
        <div class="gs">${goStateTxt(it)}${it.state==="ready"?"<br>▶ PLAY":""}</div></div>`).join("")}</div>`+
-     (g.running?"":`<button class="gobtn" onclick="show('play')">PLAY ▶<small>LISTEN + RATE</small></button>
+     (g.running?"":`<button class="gobtn" onclick="show('play')">RATE ▶<small>LISTEN + RATE</small></button>
        ${p.new.length||p.trackid.length?` <button class="btn" style="margin-left:12px" onclick="goClear()">MORE TO DO: SHOW GO AGAIN</button>`:""}`);
     return}
   const on=p.new.filter(n=>GOP.pick[n.take]),tid=p.trackid;
@@ -35,7 +35,7 @@ function goRender(){const p=GOP.plan,el=$("go");if(!p||!el)return;const g=p.go&&
 async function goStart(){const p=GOP.plan;if(!p)return;const takes=p.new.filter(n=>GOP.pick[n.take]).map(n=>n.take);
   const names={};for(const n of p.new)if(GOP.names[n.take]&&GOP.names[n.take]!==n.name)names[n.take]=GOP.names[n.take];
   try{const r=await api("/api/go",{takes,names});beep(SFX.keep);GOP.plan.go=r;GOP.names={};goRender();clearTimeout(LB.poll);lbPoll();goLoad()}catch(e){}}
-function goPlay(n){localStorage.setItem("cb-play-set",n);PLY.set=null;show("sets");$("pl-set").scrollIntoView({block:"center"})}
+function goPlay(n){player(n)}
 function goClear(){GOP.dismissed=GOP.plan.go.finished;goRender()}
 
 /* ======================================================= CHECK-UP: plain checks on every set brought in */
@@ -166,42 +166,18 @@ async function fzWait(name){try{const j=await api("/api/gear");const job=j.job||
   const qc=job.result&&job.result.check;
   toast(`✓ ${name} is in Track-ID's my sets${job.result&&job.result.tracks?" with "+job.result.tracks+" tracks":""}. ${fzQc(qc)}`,qc&&qc.ok===false?15000:7000);FZ.last=job.result;FZ.g=j;$("fz-pick").innerHTML="";loadFuse()}catch(e){}}
 
-/* ======================================================= PLAY: the PC plays, the phone can follow */
-let PLY={sets:[],set:null,cur:-1,lastRep:0};
-function plHms(t){t=Math.max(0,Math.round(t||0));return Math.floor(t/3600)+":"+String(Math.floor(t%3600/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")}
-async function plLoad(){try{const r=await api("/api/play/sets");PLY.sets=r.sets}catch(e){return}
-  const v=PLY.set?PLY.set.name:(localStorage.getItem("cb-play-set")||"");
-  $("pl-set").innerHTML=`<option value="">— pick a set —</option>`+PLY.sets.map(s=>`<option ${s.name===v?"selected":""} value="${esc(s.name)}">${esc(s.name)}${s.to_rate?" · "+s.to_rate+" to rate":""}${s.analysed?"":" · not analysed yet"}</option>`).join("");
-  if(v&&(!PLY.set||PLY.set.name!==v))plPick(v,true);else if(PLY.set){PLY.set=PLY.sets.find(s=>s.name===PLY.set.name)||PLY.set;plRenderTl()}
+/* ======================================================= PLAY: a set opens in RATE, the phone page inside this window (/phone/) */
+function player(set){if(view!=="play")return show("play"),set&&player(set);const f=$("rp"),go=()=>{f.contentWindow.focus();if(set)f.contentWindow.pcSet(set)};
+  if(!f.src){f.onload=()=>{f._on=1;go()};f.src="/phone/?pc"}else if(f._on)go();else f.addEventListener("load",go,{once:true})}
+document.addEventListener("play",()=>{const w=$("rp").contentWindow;if($("rp")._on)w.document.querySelectorAll("audio").forEach(a=>a.pause())},true);
+async function plLoad(){try{const r=await api("/api/play/sets");
+  $("pl-sets").innerHTML=r.sets.map(s=>`<div class="it" style="cursor:pointer" data-n="${esc(s.name)}" onclick="player(this.dataset.n)"><span style="flex:1">▶ ${esc(s.name)}</span><span class="muted">${s.analysed?`${s.tracks.length} tracks${s.to_rate?" · "+s.to_rate+" to rate":" · all rated ✓"}`:"no tracklist yet: run it in Pocket Track-ID"}</span></div>`).join("")||'<p class="muted">No sets yet. GO above brings them in.</p>'}catch(e){return}
   try{COUCHS=await api("/api/play/couch")}catch(e){}plCouchDraw()}
-function plPick(name,quiet){const A=$("pl-audio");PLY.set=PLY.sets.find(s=>s.name===name)||null;PLY.cur=-1;localStorage.setItem("cb-play-set",name||"");
-  if(!PLY.set){A.removeAttribute("src");A.load();$("pl-now").textContent="Pick a set.";$("pl-tl").innerHTML="";$("pl-info").textContent="";plReport("stopped");return}
-  A.src="/api/play/audio?set="+encodeURIComponent(name);A.load();
-  const s=PLY.set;$("pl-info").textContent=!s.analysed?"Track-ID hasn't analysed this set yet: no tracklist. Run it in Pocket Track-ID, then come back.":
-    `${s.tracks.length} tracks · ${s.to_rate} still to rate`;
-  plRenderTl();plTick(true);plReport("stopped",true)}
-function plRenderTl(){const T=PLY.set?PLY.set.tracks:[];
-  $("pl-tl").innerHTML=T.map((t,i)=>`<div class="${i===PLY.cur?"on":i<PLY.cur?"done":""}" onclick="plSeek(${i})"><b>${plHms(t.t).replace(/^0:/,"")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><span class="r">${t.stars?"★".repeat(t.stars):t.rate?"TO RATE":""}</span></div>`).join("")}
-function plSeek(i){const A=$("pl-audio"),t=PLY.set&&PLY.set.tracks[i];if(!t)return;A.currentTime=t.t+0.5;if(A.paused)A.play().catch(()=>{});plTick(true);plReport(null,true)}
-function plTick(force){const A=$("pl-audio"),T=PLY.set?PLY.set.tracks:[];if(!T.length)return;
-  let i=-1;for(let k=0;k<T.length;k++)if(T[k].t<=A.currentTime+0.5)i=k;if(i===PLY.cur&&!force)return;
-  const ch=i!==PLY.cur;PLY.cur=i;plRenderTl();const t=T[i];
-  $("pl-now").innerHTML=t?`<small>NOW · TRACK ${i+1}/${T.length}${t.rate?" · TO RATE ★":""}</small>${esc(t.artist)} – ${esc(t.title)}`:`<small>${esc(PLY.set.name)}</small>▶ press play`;
-  const row=$("pl-tl").children[i];if(row&&ch)row.scrollIntoView({block:"nearest"})}
-async function plReport(state,seek){const A=$("pl-audio");const st=state||(A.paused?"paused":"playing");PLY.lastRep=Date.now();
-  try{await api("/api/play/report",{set:PLY.set?PLY.set.name:"",state:PLY.set?st:"stopped",pos_s:A.currentTime||0,seek:!!seek})}catch(e){}}
-(function(){const A=$("pl-audio");
-  ["play","pause","seeked","ended"].forEach(ev=>A.addEventListener(ev,()=>{plReport(ev==="ended"?"stopped":null,ev==="seeked")}));
-  A.addEventListener("timeupdate",()=>{plTick();
-    if(Date.now()-PLY.lastRep>1000&&!A.paused)plReport()})})();
 let COUCHS={on:false,url:""};
 async function plCouch(on,newKey){try{COUCHS=await api("/api/play/couch",{on,new_key:!!newKey})}catch(e){}plCouchDraw()}
 function plCouchDraw(){const el=$("pl-couch");if(!el)return;el.classList.toggle("on",COUCHS.on);
   el.innerHTML=COUCHS.on?`<p class="fz" style="margin:0 0 6px">Open this on your phone (same Wi-Fi as the PC):</p>
    <div style="font-size:19px;word-break:break-all;background:var(--g0);color:var(--g3);padding:8px;user-select:all">${esc(COUCHS.url)}</div>
-   <p class="fz muted" style="margin:6px 0">It's also in Crate Boy Pocket (SET PLAYER → COUCH) after the next sync. The phone sees the tracklist and sends stars, nothing else. If Windows asks about Crate Boy and networks: Allow on private networks.</p>
+   <p class="fz muted" style="margin:6px 0">It's also in Crate Boy Pocket (RATE → MUSIC → SETS → COUCH) after the next sync. The phone sees the tracklist and sends stars, nothing else. If Windows asks about Crate Boy and networks: Allow on private networks.</p>
    <button class="btn sm" onclick="plCouch(false)">PHONE OFF</button> <button class="btn sm" onclick="plCouch(true,true)">NEW LINK</button>`:
    `<p class="fz" style="margin:0 0 8px">Follow the set on your phone: live tracklist, ⏯ ⏭ and a rate pop-up 45 s into every track that still needs stars.</p><button class="btn" onclick="plCouch(true)">PHONE ON</button>${COUCHS.error?`<p class="fz">Could not open: ${esc(COUCHS.error)}</p>`:""}`}
-setInterval(async()=>{if(!PLY.set)return;try{const r=await _fetch("/api/play/cmd").then(r=>r.json());const A=$("pl-audio"),T=PLY.set.tracks;
-  for(const c of r.cmds||[]){if(c==="toggle"){if(A.paused)A.play().catch(()=>{});else A.pause()}
-    else if(T.length){const i=Math.max(0,Math.min(T.length-1,PLY.cur+(c==="next"?1:-1)));plSeek(i)}}}catch(e){}},1000);

@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "3.1";
+const APP_VERSION = "3.2";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -15,6 +15,11 @@ function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<
 function uid(){          // second, millisecond (2 letters), chance (2): a correction sorts after its first try, also within one second
   const d = new Date(); return d.toISOString().replace(/[-:T.Z]/g, "").slice(0, 14) + d.getMilliseconds().toString(36).padStart(2, "0") + Math.random().toString(36).slice(2, 4).padEnd(2, "0"); }
 function hms(ms){ const s = Math.floor(ms / 1000); return Math.floor(s / 3600) + ":" + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+/* the same page inside Crate Boy on the PC (/phone/?pc): tracks and sets come from its disk, ratings go straight to it */
+const PC = location.search === "?pc" && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+async function pcApi(path, d){
+  const r = await fetch("/api/" + path, d && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+  if (!r.ok) throw Object.assign(new Error("PC " + r.status), { status: r.status }); return r.json(); }
 function buzz(p){ try { navigator.vibrate && navigator.vibrate(p); } catch(e){} }
 
 /* ------------------------------------------------------------ storage (IndexedDB) */
@@ -335,6 +340,7 @@ function plPick(name, quiet){
 const RATED = load("cb-rated") || {};           // what was rated on this phone: the PC's list only knows it after the import
 function starsOf(t){
   const k = lnorm(t.title), a = lnorm(t.artist), mine = RATED[k + "|" + a]; if (mine) return mine;
+  if (LIB.done.has(k + "|" + a)) return LIB.done.get(k + "|" + a);
   const l = LIB.by.get(k + "|" + a) || ((LIB.titles && LIB.titles.get(k)) || []).find(x => !a || x.n.includes(a) || (lnorm(x.artist) && a.includes(lnorm(x.artist))));
   return l ? l.stars : 0;
 }
@@ -364,7 +370,9 @@ function plTick(force){
 /* ------------------------------------------------------------ LIST: tracks in the order you named them, rate one by one */
 const LS = { lists: load("cb-notelists") || [], done: load("cb-list-done") || {}, active: load("cb-list-active") };
 function lsAll(){ return (FP.tracks.length ? [{ name: FP.name, kind: "files", tracks: FP.tracks }] : []).concat(LS.lists, PL.sets.map(s => ({ name: "SET: " + s.name, kind: "set", tracks: s.tracks }))); }
-function lsDone(L){ return !L ? new Set() : L.kind === "files" ? new Set(L.tracks.map((t, i) => FP.done.includes(t.key) ? i : -1)) : new Set(LS.done[L.name] || []); }
+/* rated: here, or on the other device (the PC sends what is on its way into Rekordbox) */
+const isDone = t => FP.done.includes(t.key) || LIB.done.has(lnorm(t.title) + "|" + lnorm(t.artist));
+function lsDone(L){ return !L ? new Set() : L.kind === "files" ? new Set(L.tracks.map((t, i) => isDone(t) ? i : -1)) : new Set(LS.done[L.name] || []); }
 function lsCur(){ const n = $("#ls-pick").value || (LS.active && LS.active.name) || ""; return lsOther().find(l => l.name === n) || null; }
 const lsOther = () => lsAll().filter(l => l.kind !== "files");      // the open music has its own place: MUSIC, TRACKS
 function lsRender(){
@@ -452,7 +460,7 @@ async function fileTags(f){
 }
 /* what MUSIC shows is what the player plays */
 const SHOWS = [["open", "TO RATE"], ["all", "ALL"], ["rated", "RATED"], ["3", "3★+"], ["4", "4★+"], ["5", "5★"]];
-function fpFits(t){ return FP.show === "all" || (+FP.show ? starsOf(t) >= +FP.show : FP.done.includes(t.key) === (FP.show === "rated")); }
+function fpFits(t){ return FP.show === "all" || (+FP.show ? starsOf(t) >= +FP.show : isDone(t) === (FP.show === "rated")); }
 function fpShow(s){ FP.picked = true; FP.show = s; save("cb-show", s); FP.next = -1; FP.heard.clear(); fpDraw(); setsRender(); buzz(10);
   const n = fpOn() ? fpNext(LS.active.i) : -1; if (n >= 0) fpReady(FP.tracks[n]).catch(() => {}); }
 /* what plays after track i: only tracks that MUSIC shows (at first those without a rating). In order it starts over at the end, so skipped ones come
@@ -498,7 +506,7 @@ async function fpPlay(i){
   $("#pl-audio").pause(); FP.heard.add(i); FP.next = -1;
   LS.active = { name: FP.name, i }; save("cb-list-active", LS.active); FP.picked = false;
   const here = () => FP.tracks === tracks && fpOn() && LS.active.i === i;
-  if (t.file) fpStart(t);                        // at once: a locked phone only goes on if there is no wait in between
+  if (t.file || t.url) fpStart(t);                        // at once: a locked phone only goes on if there is no wait in between
   try { await fpReady(t); }
   catch(e){                                      // the folder changed meanwhile: rated on the PC and taken out
     if (!here()) return;
@@ -523,11 +531,12 @@ async function fpPlay(i){
 }
 function fpStart(t){
   if (FP.url) URL.revokeObjectURL(FP.url);
-  FP.url = URL.createObjectURL(t.file); fpA._t = t; fpA.src = FP.url; fpA.play().catch(() => fpDraw());
+  FP.url = t.url ? null : URL.createObjectURL(t.file); fpA._t = t; fpA.src = t.url || FP.url; fpA.play().catch(() => fpDraw());
 }
 /* a folder that stays: Android may ask for permission again, but you do not have to look for it */
 const IPAD = /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);      // no folders there, only files
 async function fpFolder(again){
+  if (PC){ await pcLoad(); toast("List updated"); return; }
   if (!window.showDirectoryPicker){ $(IPAD ? "#fp-file" : "#fp-dirfile").click(); return; }      // Brave: the older way, the folder is picked each time
   try {
     let d = again ? (await chunksOf("folder:"))[0] : null;
@@ -541,7 +550,8 @@ async function fpFolder(again){
 }
 async function fpFolderBtn(){
   const update = n => "↻ UPDATE + PLAY “" + n + "”", b = $("#fp-dir"), first = "📁 CHOOSE YOUR MUSIC FOLDER";
-  if (!window.showDirectoryPicker){                                     // Brave: the same button, it asks for the folder again
+  if (PC){ b.textContent = "↻ UPDATE THE LIST"; b.style.display = "block"; }
+  else if (!window.showDirectoryPicker){                                     // Brave: the same button, it asks for the folder again
     const n = localStorage.getItem("cb-folder"); b.textContent = IPAD ? "📁 OPEN MUSIC FILES" : n ? update(n) : first;
     b.style.display = IPAD || "webkitdirectory" in $("#fp-dirfile") ? "block" : "none"; }
   else {
@@ -549,10 +559,10 @@ async function fpFolderBtn(){
     $("#fp-again").style.display = d ? "block" : "none"; if (d) $("#fp-again").textContent = update(d.name);
     b.style.display = d ? "none" : "block"; b.textContent = first; $("#fp-other").style.display = d ? "block" : "none";
   }
-  const g = fpStart1(); $("#fp-go").hidden = !g; if (g) $("#fp-go").textContent = g.textContent; tpFit();
+  const g = fpStart1(), n = FP.tracks.filter(t => !isDone(t)).length; $("#fp-go").hidden = PC ? !n : !g; if (g) $("#fp-go").textContent = PC ? `▶ PLAY ${n} TRACKS TO RATE` : g.textContent; tpFit();
 }
 const fpStart1 = () => ["#fp-again", "#fp-dir"].map(k => $(k)).find(x => x.style.display === "block");
-$("#fp-go").onclick = () => fpStart1().click();          // the same button in RATE, as long as nothing plays
+$("#fp-go").onclick = () => PC ? srcPlay(-1) : fpStart1().click();          // the same button in RATE, as long as nothing plays
 function fpStop(){ fpA.pause(); fpA.removeAttribute("src"); fpA._t = null; fpA.load(); if (FP.url) URL.revokeObjectURL(FP.url); FP.url = null; tpClear();
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null; }
 function fpSeek(d){ fpA.currentTime = Math.max(0, Math.min(fpA.duration || 0, fpA.currentTime + d)); }
@@ -632,7 +642,7 @@ async function setPlay(i){
 function setOpen(f){
   const A = $("#pl-audio"); if (SETS.on) setClose(); else if (fpOn()) lsStop(); else tpClear();
   if (PL.url) URL.revokeObjectURL(PL.url);
-  SETS.on = f.name; PL.url = URL.createObjectURL(f); PL.file = f.name; A.src = PL.url;
+  SETS.on = f.name; PL.url = f.url || URL.createObjectURL(f); PL.file = f.name; A.src = PL.url;
   const at = (load("cb-set-pos") || {})[f.name]; if (at) A.currentTime = at;             // goes on where you were
   $("#v-tap").classList.add("setmode"); $("#pl").classList.remove("list");
   const s = setList(f); plPick(s ? s.name : "", true); A.play().catch(() => {}); show("tap"); setsRender();
@@ -657,7 +667,7 @@ $("#pl-next").addEventListener("click", () => plSeek(PL.cur + 1));
 /* ------------------------------------------------------------ fast entry: your library on the phone
    pocket_lib.json.gz (written by Crate Boy on the PC to the private repo): your genre words with how often you
    use them together, and every track you might name (stick / intake / wants / collection). */
-const LIB = { pool: [], labels: [], tracks: [], genres: [], combos: [], gs: [], made: "", by: new Map() };
+const LIB = { done: new Map(), pool: [], labels: [], tracks: [], genres: [], combos: [], gs: [], made: "", by: new Map() };
 const unacc = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const lnorm = s => unacc(s).toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 /* gzip by hand (RFC 1951/1952), only for browsers without DecompressionStream (Safari before 16.4) */
@@ -690,6 +700,7 @@ function gunzipOld(b){
   }
   return out;
 }
+const doneUse = rows => { LIB.done = new Map((rows || []).map(([t, a, s]) => [lnorm(t) + "|" + lnorm(a), s])); };
 async function gunzipJSON(blob){
   if (!window.DecompressionStream) return JSON.parse(new TextDecoder().decode(gunzipOld(new Uint8Array(await blob.arrayBuffer()))));
   const st = blob.stream().pipeThrough(new DecompressionStream("gzip"));
@@ -697,7 +708,7 @@ async function gunzipJSON(blob){
 }
 function libUse(J){
   LIB.genres = J.genres || []; LIB.combos = J.combos || []; LIB.gs = J.gs || []; LIB.made = J.made || ""; LIB.pool = J.pool || []; LIB.labels = J.labels || [];
-  LIB.by = new Map(); LIB.titles = new Map();
+  LIB.by = new Map(); LIB.titles = new Map(); doneUse(J.done);
   LIB.tracks = (J.tracks || []).map(([title, artist, src, stars, gi, letters]) => {
     const t = { title, artist, src, stars, k: lnorm(title) + "|" + lnorm(artist), letters: letters || "", genre: gi >= 0 ? LIB.gs[gi] || "" : "", n: lnorm(title + " " + artist) };
     t.w = t.n.split(" "); LIB.by.set(t.k, t); const k = lnorm(title); LIB.titles.has(k) ? LIB.titles.get(k).push(t) : LIB.titles.set(k, [t]);
@@ -987,7 +998,8 @@ function plainErr(e){
 }
 /* one state per upload: phone, inbox, pc, problem, lost (sent, but neither in the inbox nor on the PC), sent (no report yet) */
 function fate(name, sent, sentAt){
-  if (!sent) return { k: "phone", t: "ON THIS PHONE" };
+  if (!sent) return { k: "phone", t: PC ? "NOT SAVED YET" : "ON THIS PHONE" };
+  if (PC) return { k: "pc", t: "SAVED ✓" };
   const P = S.pc || {}, bad = (P.failed || []).find(x => x.name === name);
   if (bad) return { k: "problem", t: "⚠ PC PROBLEM", why: bad.why };
   if ((P.got || []).includes(name)) return { k: "pc", t: "ON THE PC ✓" };
@@ -1052,6 +1064,12 @@ async function sendItem(it){
   }
 }
 async function sendAll(){
+  if (PC && !S.sending){
+    S.sending = true;
+    try { for (const it of await allItems()) if (it.kind === "tap" && it.status !== "sent"){ await pcApi("player/rate", { id: it.id, recordedAt: it.recordedAt, ...it.tap }); it.status = "sent"; await putItem(it); } S.err = ""; }
+    catch(e){ S.err = "Crate Boy does not answer"; }
+    S.sending = false; render(); return;
+  }
   if (S.sending || !S.cfg) return;
   if (!navigator.onLine){ S.err = ""; render(); return; }
   S.sending = true; let err = null;
@@ -1117,7 +1135,7 @@ async function render(){
   if (S.view === "crate") crateRender(taps.filter(t => fates(t)[0].k !== "pc").length);
   const intr = sets.find(s => s.state === "interrupted");
   $("#resume").innerHTML = intr && !rec ? `<div class="banner">A set was interrupted. <button class="btn sm" onclick="setStart('${intr.id}')">RESUME IT</button></div>` : "";
-  if (!S.cfg) $("#resume").innerHTML += '<div class="banner">Not connected yet: open SETUP. Recording works anyway, it sends later.</div>';
+  if (!S.cfg && !PC) $("#resume").innerHTML += '<div class="banner">Not connected yet: open SETUP. Recording works anyway, it sends later.</div>';
 }
 function renderLegend(){
   const L = S.legend;
@@ -1158,7 +1176,7 @@ function crateFacts(){
   const add = (m, k, s) => { const x = m.get(k) || { name: k, n: 0, rated: 0, sum: 0, good: 0 }; x.n++; if (s){ x.rated++; x.sum += s; if (s > 3) x.good++; } m.set(k, x); };
   for (const t of LIB.tracks){
     if (!t.src.includes("c")) continue;
-    const s = RATED[t.k] || t.stars, g = mainGenre(t), a = t.artist.split(/\s*(?:[,;]|\s(?:feat|ft)\.?\s)\s*/i)[0].trim();
+    const s = RATED[t.k] || LIB.done.get(t.k) || t.stars, g = mainGenre(t), a = t.artist.split(/\s*(?:[,;]|\s(?:feat|ft)\.?\s)\s*/i)[0].trim();
     F.n++; if (s){ F.rated++; F.sum += s; F.stars[s - 1]++; }
     if (g) add(F.genre, g, s);
     if (a && !/^(various( artists)?|va|unknown( artist)?)$/i.test(a)){ add(F.artist, a, s);
@@ -1180,7 +1198,7 @@ function quests(F){
   const d = (DAYS && DAYS[dayKey()]) || { n: 0 }, half = Object.keys(DRAFTS).length, Q = [], q = (w, have, need) => Q.push([w, Math.min(have, need), need]);
   if (half || d.half){ const n = Math.min(3, half + (d.half || 0)); q(`Finish ${n} half-rated ${n === 1 ? "track" : "tracks"}`, d.half || 0, n); }
   q("Rate 10 tracks today", d.n, 10);
-  const open = F.blind ? FP.tracks.filter(t => !FP.done.includes(t.key) && (x => x && mainGenre(x) === F.blind.name)(LIB.by.get(lnorm(t.title) + "|" + lnorm(t.artist)))).length : 0;
+  const open = F.blind ? FP.tracks.filter(t => !isDone(t) && (x => x && mainGenre(x) === F.blind.name)(LIB.by.get(lnorm(t.title) + "|" + lnorm(t.artist)))).length : 0;
   if (F.blind && open + (d.blind || 0) > 4) q("Rate 5 from your blind spot: " + F.blind.name, d.blind || 0, 5);
   return Q;
 }
@@ -1190,13 +1208,13 @@ function crateRender(way){
   const per = (k, o) => [...(o || "")].map(c => [word(c), F[k][c] || 0]), low = l => l.reduce((a, b) => b[1] < a[1] ? b : a);
   const tbl = (h, rows) => rows.length ? `<table class="tbl"><tr><th>${h}</th><th>TRACKS</th><th>RATED</th><th>AVERAGE</th></tr>${rows.map(x => `<tr><td>${esc(x.name)}</td><td>${x.n}</td><td>${pct(x.rated, x.n)}</td><td>${x.rated ? (x.sum / x.rated).toFixed(1) + "★" : "–"}</td></tr>`).join("")}</table>` : '<p class="muted">Not enough ratings yet.</p>';
   const vibe = Object.entries(F.vibe).sort((a, b) => b[1] - a[1])[0], role = per("role", (L.order || {}).role), en = per("energy", (L.order || {}).energy);
-  const week = [...Array(7)].reduce((a, _, i) => { const d = new Date(); d.setDate(d.getDate() - i); return a + (((DAYS || {})[dayKey(d)] || {}).n || 0); }, 0), left = FP.tracks.filter(t => !FP.done.includes(t.key)).length;
+  const week = [...Array(7)].reduce((a, _, i) => { const d = new Date(); d.setDate(d.getDate() - i); return a + (((DAYS || {})[dayKey(d)] || {}).n || 0); }, 0), left = FP.tracks.filter(t => !isDone(t)).length;
   const fun = [F.stars[4] && `${pct(F.stars[4], F.rated)} of the tracks you rated got 5★.`, vibe && `Your taste in one word: ${word(vibe[0])}. ${pct(vibe[1], F.stars[3] + F.stars[4])} of your 4★ and 5★ tracks have it.`,
     F.twin && F.twin.n > 2 && `You own ${F.twin.n} versions of ${F.twin.name}.`, F.rated && `Your average rating is ${F.mean.toFixed(1)}★.`, F.artists > 9 && `${F.artists} different artists live in your crate.`,
     week && left && `At this week's pace, this folder is rated in ${Math.ceil(left / week * 7)} days.`].filter(Boolean);
   $("#v-crate").innerHTML = box("", `<div style="display:flex;gap:12px;align-items:center"><div class="disc ${fpA.paused && $("#pl-audio").paused ? "" : "on"}"></div><div style="flex:1;min-width:0"><h2 style="font-size:12px;margin:0 0 6px">${esc(X.title)}</h2><span class="px">LV ${X.level} · ${X.need - X.into} XP TO NEXT</span><div class="xbar"><i style="width:${100 * X.into / X.need}%"></i></div></div></div>
       <div class="nums"><div>${X.xp}<small>XP</small></div><div>${X.today}<small>TODAY</small></div><div>${X.streak}<small>${X.streak === 1 ? "DAY" : "DAYS"} IN A ROW</small></div></div>
-      <p class="muted">${X.pc ? (way ? way + " more on the way to the PC." : "The same score as on the PC.") : "1 XP a track, counted on this phone. The score of your PC joins in later."}</p>`)
+      <p class="muted">${PC ? "1 XP for every track on its way into Rekordbox." : X.pc ? (way ? way + " more on the way to the PC." : "The same score as on the PC.") : "1 XP a track, counted on this phone. The score of your PC joins in later."}</p>`)
     + box("TODAY'S QUESTS", quests(F).map(([w, h, n]) => `<p>${h >= n ? "☑" : "☐"} ${esc(w)} · ${h >= n ? "done!" : h + "/" + n}</p>`).join(""))
     + (!F.n ? box("YOUR CRATE", '<p class="muted">The facts appear as soon as the PC has sent your track list (needs internet once).</p>')
     : (fun.length ? box("FACT OF THE DAY", `<p>${esc(fun[Math.floor(Date.now() / 864e5) % fun.length])}</p>`) : "")
@@ -1205,6 +1223,42 @@ function crateRender(way){
     + box("GENRES", `${F.dig ? `<p>Best dig: ${esc(F.dig.name)}. ${pct(F.dig.good, F.dig.rated)} of what you rated there got 4★ or 5★.</p>` : ""}${F.blind ? `<p>Blind spot: ${esc(F.blind.name)}. Only ${pct(F.blind.rated, F.blind.n)} rated.</p>` : ""}${tbl("GENRE", F.genres)}`)
     + box("ARTISTS", `<h3>HIGHEST RATED, FROM 3 RATINGS ON</h3>${tbl("ARTIST", F.best)}<h3>MOST TRACKS IN YOUR CRATE</h3>${tbl("ARTIST", F.most)}`)
     + (LIB.labels.length ? box("LABELS", tbl("LABEL", LIB.labels.slice(0, 10).map(([name, n, rated, sum]) => ({ name, n, rated, sum })))) : ""));
+}
+
+/* ------------------------------------------------------------ inside Crate Boy on the PC */
+let pcReady = null;
+function pcLoad(){ return pcReady = (async () => {
+  const J = await pcApi("player"), cur = fpOn() && fpA._t ? FP.tracks[LS.active.i] : null;
+  S.legend = J.legend; S.pc = { xp: J.xp }; PL.sets = J.sets; LS.lists = J.lists; libUse(J.lib); renderLegend(); plRenderSets();
+  SETS.files = J.own.map(n => ({ name: n + ".mp3", url: "/api/play/audio?set=" + encodeURIComponent(n) }));
+  const T = J.tracks.map(([id, name, size, title, artist]) => ({ key: name + "|" + size, name, title, artist, url: "/api/player/audio?id=" + encodeURIComponent(id), ready: Promise.resolve() }));
+  if (cur){ let i = T.findIndex(t => t.key === cur.key); if (i < 0) i = T.push(cur) - 1; else T[i] = cur; LS.active.i = i; }      // what plays goes on
+  else if (LS.active && LS.active.name === FP.name) LS.active = null;
+  FP.tracks = T; FP.past = []; FP.heard.clear(); FP.next = -1;
+  $("#fp-hint").textContent = `${T.length} to rate: the same tracks as on the phone, if playlists are chosen for it on HOME.` + (J.away ? ` Not found on this PC: ${J.away}. Is the drive with your music connected?` : "");
+  fpFolderBtn(); lsRender(); render();
+})(); }
+function pcNext(){ $(SETS.on ? "#pl-next" : "#fp-next").click(); }
+async function pcSet(name){ await pcReady; const i = SETS.files.findIndex(f => f.name === name + ".mp3"); if (i < 0) toast("This set is not in Track-ID's my sets."); else setPlay(i); }
+if (PC){
+  document.body.classList.add("pc"); $("[data-v=tap]").textContent = "PLAYER"; pcLoad().catch(() => toast("Crate Boy does not answer. Is its window still open?", 6000));
+  const A = $("#pl-audio"); let was = false, last = 0;
+  setInterval(async () => {                      // the phone's follow page: what plays in a set, and its buttons
+    const on = !!SETS.on; if (!on && !was) return; was = on; const pos = A.currentTime, seek = Math.abs(pos - last - 1) > 2; last = pos;
+    try { await pcApi("play/report", { set: on ? SETS.on.replace(/\.mp3$/, "") : "", state: !on ? "stopped" : A.paused ? "paused" : "playing", pos_s: pos, seek });
+      for (const c of (await pcApi("play/cmd")).cmds || []) c === "toggle" ? (A.paused ? A.play().catch(() => {}) : A.pause()) : $(c === "next" ? "#pl-next" : "#pl-prev").click(); } catch(e){}
+  }, 1000);
+  setInterval(async () => { try { const J = await pcApi("player/done"), n = LIB.done.size; doneUse(J.done); S.pc = { xp: J.xp }; if (n !== LIB.done.size){ fpDraw(); setsRender(); fpFolderBtn(); } } catch(e){} }, 15000);
+  for (const a of [fpA, A]) a.addEventListener("play", () => parent.document.querySelectorAll("audio").forEach(x => x.pause()));
+  // keys: space, 1 to 5, the letters, Enter sends, right = next track
+  document.addEventListener("keydown", e => {
+    if (S.view !== "tap" || e.target.matches("input,select") && e.target.type !== "range" || e.ctrlKey || e.altKey || e.metaKey || $("#gp").classList.contains("on")) return;
+    const k = e.key, c = k.toUpperCase(), o = (S.legend || {}).order || {}, g = ["vibe", "elem", "role"].find(g => (o[g] || "").includes(c));
+    if (k === " ") SETS.on ? (A.paused ? A.play() : A.pause()) : fpOn() ? $("#fp-pp").click() : $("#fp-go").click();
+    else if (/^[1-5]$/.test(k)) tpStar(+k); else if (k === "Enter") tpSend(); else if (k === "ArrowRight") pcNext();
+    else if (k.length === 1 && (o.energy || "").includes(c)) tpE(c); else if (k.length === 1 && g) tpCyc(g, c); else return;
+    e.preventDefault();
+  });
 }
 
 /* ------------------------------------------------------------ setup */
@@ -1245,7 +1299,7 @@ window.addEventListener("online", sendAll); window.addEventListener("offline", r
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});     // unsent ratings must survive a full phone
 window.addEventListener("beforeunload", e => { if (rec){ e.preventDefault(); e.returnValue = ""; } });
 setInterval(sendAll, 20000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!PC && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 renderLegend();
 checkInterrupted().then(render).then(sendAll);
 allItems().then(L => { for (const i of L) if (i.kind === "tap" && i.tap.rating) RATED[lnorm(i.tap.title) + "|" + lnorm(i.tap.artist)] = i.tap.rating; daysStart(L); });

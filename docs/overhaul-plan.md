@@ -58,14 +58,16 @@ in SORT. Tapped ratings, which are the most certain of all, do not.
 | GO back to Rekordbox + sticks | merge | Moves to HOME, because it concerns every rating and not only sets. |
 | GO by hand | keep, hidden | A fallback for a wrong stick list. |
 | **PLAY** set player, couch page (lights: only in StroboCop) | keep | Same screen as GO: bring in, then listen. |
-| Live rating on DESK / SORT | merge | Appears in RATE while a set plays. |
+| Live rating on DESK / SORT | merge | Gone: sets play in RATE, with the form below. |
 | Pad, A/B buttons, sizes, sound | keep | The look stays. |
 | Phone TALK, TAP, SET, LIST, SENT, SETUP | merge | Done in 3.0: RATE (with MUSIC), CRATE, SENT, SETUP. |
 
 ## The four screens
 
 1. **HOME**: "3 things need you", the phone state, the Rekordbox steps, music for the phone.
-2. **RATE**: one pile of unclear cards, desk mic, live rating.
+2. **RATE**: the phone page itself, playing from this disk: player, form, MUSIC, CRATE. Tracks to rate are the same pool as on the
+   phone, and what is rated on one is done on both.
+   **CARDS**: one pile of unclear cards, desk mic.
 3. **SETS**: bring in, listen.
 4. **NEW MUSIC**: dig list and filing.
 

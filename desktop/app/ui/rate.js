@@ -1,4 +1,4 @@
-/* Crate Boy · rate.js: the cards, the mic, tidying */
+/* Crate Boy · rate.js: CARDS: the cards, the mic, tidying */
 /* ======================================================= sort */
 const isNew=c=>c.status==="new"&&!c.exported, rating=()=>view==="rate"&&checkKind==="cards"&&!!card();
 /* how many cards need a look, in all sessions together (tracks you do not own yet wait silently) */
@@ -242,11 +242,3 @@ async function inSession(){if(!ibSel.size)return toast("Tick some notes first (T
   toast("Session made. Only the cards that are not sure wait for you.",3500);loadInbox();openSession(s.id)}
 setInterval(()=>{if(view==="rate"||(DK&&DK.rec))pollDesk()},300);
 setInterval(()=>{if(view!=="rate")pollDesk()},5000);
-/* ======================================================= LIVE RATING: the phone's couch page on RATE while a set plays */
-let LR={hide:false};
-function lrPlace(){if(view==="sets")LR.hide=false;const A=$("pl-audio"),on=!!(PLY.set&&A&&A.currentTime>0)&&view==="rate"&&!LR.hide;
-  let box=$("lr");if(!box){box=document.createElement("div");box.id="lr";
-    box.innerHTML=`<div class="lrh"><span>🎧 LIVE RATING · WHAT IS PLAYING NOW</span><button onclick="LR.hide=true;lrPlace()">HIDE</button></div><iframe title="live rating"></iframe>`}
-  if(on){const v=$("v-"+view);if(box.parentNode!==v)v.prepend(box);const f=box.querySelector("iframe");if(!f.src)f.src="/couch/?in=1"}
-  box.classList.toggle("on",on)}
-setInterval(lrPlace,1000);

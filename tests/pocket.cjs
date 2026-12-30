@@ -235,7 +235,7 @@ const run = (cmd, args, opt) => { const p = spawn(cmd, args, { stdio: "ignore", 
   // the rating that fits exactly one track went into the import file without a click
   await until("import file made", async () => /1 change in the file/.test(await pc.textContent("#sync"))); const RB = path.join(CB, "OUT/crateboy_import.xml");
   assert.match(fs.readFileSync(RB, "utf8"), /Name="Second &lt;b&gt;Tune&lt;\/b&gt;"[^>]*Rating="153"/);
-  assert.equal(await pc.$$eval("#tabs .tab", t => t.length), 5); await shot("7a-pc-sync", pc); await pc.click("#rdy summary");
+  assert.equal(await pc.$$eval("#tabs .tab", t => t.length), 6); await shot("7a-pc-sync", pc); await pc.click("#rdy summary");
   // CHANGE: opens it in RATE, out of the file; four stars, keep, and the file is made again
   await pc.click("#rdy-l button"); await until("in RATE", async () => pc.evaluate(() => view === "rate" && card() && card().title === "Second <b>Tune</b>" && card().status === "new")); assert.ok(!fs.existsSync(RB));
   await pc.keyboard.press("4"); await pc.keyboard.press("Enter"); await sleep(700); await pc.click('.tab[data-v="home"]');

@@ -101,6 +101,9 @@ label{font:7px var(--px)}
 /* holding the red button: the bar shows it on every tab */
 #recbar{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--berry);color:#fff;font:9px var(--px);padding:12px 10px;display:none}
 #recbar.on{display:block}#recbar .meter{margin-top:8px;border-color:#fff;background:none}#recbar .meter i{background:#fff}
+/* inside Crate Boy on the PC: only the screen, not the whole little machine */
+.pc header,.pc .pad,.pc .bezel::before,.pc .nopc,.pc [data-v=setup]{display:none!important}
+body.pc{padding:0;min-height:0;height:100%;background:var(--g3)}.pc .bezel{padding:0;border-radius:0}.pc .lcd{box-shadow:none}.pc #toast{bottom:20px}
 /* CRATE: the score in front, then facts about the collection */
 .disc{width:58px;height:58px;flex:none;border-radius:50%;background:conic-gradient(transparent 0 12%,#cadc4055 14% 18%,transparent 20% 62%,#cadc4055 64% 68%,transparent 70%),radial-gradient(circle,var(--g3) 0 4px,var(--berry) 4px 12px,var(--g0) 12px 17px,var(--g1) 17px 18px,var(--g0) 18px 23px,var(--g1) 23px 24px,var(--g0) 24px)}
 .disc.on{animation:spin 1.8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){.disc.on{animation:none}}
@@ -266,7 +269,7 @@ label{font:7px var(--px)}
     <div id="mu-tracks">
     <div id="fp-start">
       <button class="btn dark" id="fp-again" style="display:none"></button><button class="btn dark" id="fp-dir" style="display:none">📁 CHOOSE YOUR MUSIC FOLDER</button>
-      <button class="btn sm" id="fp-more" aria-expanded="false">MORE</button><input type="file" id="fp-dirfile" webkitdirectory hidden>
+      <button class="btn sm nopc" id="fp-more" aria-expanded="false">MORE</button><input type="file" id="fp-dirfile" webkitdirectory hidden>
     </div>
     <div id="fp-opts" hidden><div class="trow"><button class="btn sm" id="fp-other" style="display:none">OTHER FOLDER</button><label class="btn sm">SINGLE FILES<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label></div>
       <p class="muted">UPDATE brings new tracks in and takes rated ones out.</p></div>
@@ -274,22 +277,22 @@ label{font:7px var(--px)}
     <div class="list" id="ls-tracks"></div>
     </div>
     <div id="mu-sets" hidden>
-    <a class="btn" id="couch-go" style="display:none;text-align:center;margin:8px 0;font-size:16px" href="#">🛋 COUCH · follow PLAY on the PC</a>
+    <a class="btn nopc" id="couch-go" style="display:none;text-align:center;margin:8px 0;font-size:16px" href="#">🛋 COUCH · follow PLAY on the PC</a>
     <h2>YOUR SETS</h2>
     <div class="list" id="ls-own"></div>
-    <div class="box pl"><h2>PLAY ONE SET FILE</h2>
+    <div class="box pl nopc"><h2>PLAY ONE SET FILE</h2>
       <div class="prow" id="pl-src"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
         <select id="pl-set"><option value="">tracklist…</option></select><button class="btn sm" id="pl-reload" title="load tracklists again">↻</button></div>
       <div class="muted" id="pl-hint" style="font-size:16px">Pick the set's audio file on this phone (it stays on the phone) and its tracklist. The playing track fills in RATE.</div>
     </div>
-    <div class="box">
+    <div class="box nopc">
       <h2>RECORD A WHOLE SET</h2>
       <p>Runs until you stop it. Saved on the phone every 5 seconds, sent in 5-minute parts. The screen stays on, dark, with your legend.</p>
       <label>Name (optional)</label>
       <input id="set-name" placeholder="e.g. home session">
       <button class="btn dark" id="set-start" style="width:100%">● START SET</button>
     </div>
-    <div class="box"><h2>RECORDED ON THIS PHONE</h2><div class="list" id="sets"></div></div>
+    <div class="box nopc"><h2>RECORDED ON THIS PHONE</h2><div class="list" id="sets"></div></div>
     </div>
     <div id="mu-names" hidden>
     <div class="box pl">
@@ -349,6 +352,6 @@ label{font:7px var(--px)}
   <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
 </div></div>
 <div id="toast"></div>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

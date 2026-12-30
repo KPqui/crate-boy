@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0f380f">
+<title>Crate Boy Pocket</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png?v=2">
+<link rel="apple-touch-icon" href="icons/icon-192.png?v=2">
+<style>
+@font-face{font-family:"Press Start 2P";src:url(fonts/press-start-2p.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"VT323";src:url(fonts/vt323.woff2) format("woff2");font-display:swap}
+:root{--g0:#0f380f;--g1:#306230;--g2:#8bac0f;--g3:#9bbc0f;--shell:#c9c4bb;--shell2:#b3ada3;--bezel:#565a6e;--berry:#8f1f4f;--ink:#2b2a6b;
+  --px:"Press Start 2P",ui-monospace,monospace;--vt:"VT323",ui-monospace,monospace}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{overscroll-behavior:none;margin:0;height:100%;background:linear-gradient(160deg,var(--shell),var(--shell2));color:var(--g0);font-family:var(--vt)}
+body{display:flex;flex-direction:column;min-height:100dvh;padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))}
+/* console top */
+header{display:flex;align-items:center;gap:8px;padding:0 6px 5px;border-bottom:3px solid #b9b3a9;margin-bottom:6px}
+header b{font:16px var(--px);font-style:italic;color:var(--ink);letter-spacing:1px;transform:skew(-8deg)}
+header span{font:7px var(--px);color:var(--berry);flex:1}
+header i{white-space:nowrap;font-style:normal;font:8px var(--px);color:#6f6a62}
+/* screen = bezel + green LCD */
+.bezel{flex:1;display:flex;flex-direction:column;background:var(--bezel);border-radius:10px 10px 30px 10px;padding:7px 7px 10px;min-height:0;position:relative}
+.bezel::before{content:"";position:absolute;left:12px;top:-1px;right:12px;height:3px;background:repeating-linear-gradient(90deg,var(--berry) 0 40%,transparent 40% 50%,var(--ink) 50% 90%,transparent 90%);opacity:.8}
+.lcd{flex:1;display:flex;flex-direction:column;background:var(--g3);box-shadow:inset 0 0 0 3px var(--g1);min-height:0;position:relative;overflow:hidden}
+.lcd::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(15,56,15,.05) 0 1px,transparent 1px 3px)}
+nav{display:flex;gap:3px;padding:6px 6px 0;background:var(--g2);border-bottom:3px solid var(--g0)}
+nav button{flex:1;font:7px var(--px);padding:8px 0 6px;background:var(--g3);color:var(--g1);border:3px solid var(--g0);border-bottom:none;position:relative;top:3px;
+  clip-path:polygon(0 5px,5px 0,calc(100% - 5px) 0,100% 5px,100% 100%,0 100%)}
+nav button.on{background:var(--g0);color:var(--g3)}
+main{flex:1;overflow:auto;padding:8px 10px}
+.view{display:none}.view.on{display:block}
+.box{border:3px solid var(--g0);padding:10px;margin-bottom:12px;background:var(--g3);box-shadow:4px 4px 0 var(--g1)}
+h2{font:10px var(--px);margin:0 0 8px;letter-spacing:1px}
+p{margin:6px 0;font-size:19px;line-height:1.05}
+.btn{font:9px var(--px);padding:11px 12px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);box-shadow:3px 3px 0 var(--g1)}
+.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--g1)}
+.btn.dark{background:var(--g0);color:var(--g3)}
+.btn.sm{font-size:7px;padding:7px 8px}
+.btn[disabled]{opacity:.4}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input{font:20px var(--vt);width:100%;padding:6px 8px;border:3px solid var(--g0);background:#a8c816;color:var(--g0);margin:4px 0 8px;outline:none}
+label{font:7px var(--px)}
+.meter{height:10px;border:3px solid var(--g0);width:100%;background:var(--g3)}
+.meter i{display:block;height:100%;width:0;background:repeating-linear-gradient(90deg,var(--g0) 0 6px,var(--g1) 6px 8px)}
+.list .it{border:3px solid var(--g0);padding:6px 8px;margin-bottom:6px;display:flex;gap:8px;align-items:center;font-size:18px;background:var(--g3)}
+.it .k{font:7px var(--px);min-width:34px}
+.it .m{flex:1;min-width:0;line-height:1}
+.it .s{font:7px var(--px)}
+.lg h3{font:8px var(--px);margin:12px 0 6px;letter-spacing:1px}
+.lg .l{display:flex;gap:10px;font-size:20px;padding:3px 0;border-bottom:2px solid var(--g2)}
+.lg .l b{width:26px;text-align:center;background:var(--g0);color:var(--g3);font-family:var(--px);font-size:11px;padding-top:4px}
+.pl summary{font:8px var(--px);cursor:pointer;padding:4px 0}
+.pl .prow{display:flex;gap:6px;align-items:center;margin:6px 0}
+.pl select{flex:1;font:18px var(--vt);padding:5px;border:3px solid var(--g0);background:#a8c816;color:var(--g0);min-width:0}
+.pl audio{width:100%;height:36px}
+.pl .now{font-size:20px;padding:6px 8px;background:var(--g0);color:var(--g3);margin:6px 0}
+.pl .now small{display:block;font:7px var(--px);opacity:.8}
+.pl .pltl{max-height:30vh;overflow:auto;border:3px solid var(--g0)}
+.pl .pltl div{font-size:18px;padding:4px 6px;border-bottom:2px solid var(--g2);display:flex;gap:6px}
+.pl .pltl div b{font:7px var(--px);min-width:44px;padding-top:4px}
+.pl .pltl div.on{background:var(--g0);color:var(--g3)}
+.pl .pltl div.done{opacity:.55}
+/* a whole set of yours from the music folder: what plays now on top, the list on demand */
+.pl .now{cursor:pointer}.pl .now.open{background:var(--berry);color:#fff}
+.pl .pltl div i{margin-left:auto;font-style:normal;white-space:nowrap}
+#pl,#v-tap:is(.files,.setmode) #rt-start{display:none}#pl-now{flex:1;min-width:0}#pl .mu-go{align-self:stretch;margin:2px 0}
+#v-tap.setmode #pl{display:block;margin:0;padding:3px 6px;box-shadow:none}#pl .now{margin:2px 0;padding:3px 8px}#pl audio{display:block;height:32px}#pl .prow{gap:4px;margin:3px 0}#pl .btn{padding:8px 5px}
+#pl:not(.list) #pl-tl{display:none}
+/* MUSIC: the second face of RATE, three kinds of things to play or rate */
+#queue .it{flex-wrap:wrap}#queue .m{flex:1 1 75%}#queue .s{flex:1}
+#mu-src{display:flex;gap:4px;margin:0 0 10px}#mu-src .btn{flex:1;font-size:9px;padding:11px 2px 9px;box-shadow:none}
+#ls-tracks .done{opacity:.6}#ls-tracks .it b{font:9px var(--px);white-space:nowrap}.shows{display:flex;gap:4px;margin:8px 0}.shows .btn{flex:auto;padding:9px 2px 7px;box-shadow:none}
+#v-list .it{cursor:pointer}#v-list .cur{outline:3px solid currentColor}
+#v-list .muted,#v-crate .muted{font-size:16px}
+/* player for MP3s on this phone: only there while files are open */
+#fp{display:none}
+#fp-start{display:flex;gap:6px;align-items:stretch}#fp-start .dark{flex:1;min-width:0;padding:12px 6px}
+#rt-start .btn{padding:13px 8px}#fp-go{flex:1;min-width:0}#v-tap .mu-go{margin-left:auto}
+#v-tap.files #fp{display:block;border:3px solid var(--g0);padding:3px 6px 5px}
+#tp-bar{position:sticky;bottom:-8px;background:var(--g3);padding:4px 0;display:flex;flex-direction:column;gap:6px}   /* stars and SEND are always in reach */
+/* tighter while the player is there, so everything still fits on one screen */
+#v-tap:is(.files,.setmode){gap:3px}
+#v-tap:is(.files,.setmode) .grp{padding:1px 4px 3px;gap:3px}
+#v-tap:is(.files,.setmode) .chip{padding:3px 1px 1px}
+#v-tap:is(.files,.setmode) .gq{min-height:31px}#v-tap:is(.files,.setmode) .gq button{padding:4px 7px 2px}
+#v-tap:is(.files,.setmode) .stars button{padding:5px 0}
+#v-tap:is(.files,.setmode) #tp-bar{gap:4px;padding:2px 0 0}
+#fp-now{font-size:21px;line-height:1;max-height:3em;overflow:hidden}
+#fp-now small{display:block;font:7px var(--px);margin-bottom:3px}
+#fp .trow{margin-top:2px;font-size:17px}
+#fp-pos{flex:1;min-width:0;margin:0;padding:0;height:22px;border:none;background:none;accent-color:var(--g0)}
+#fp .btn{flex:1;font-size:10px;padding:8px 0}
+#fp-pp{flex:1.6!important}
+#fp :is(#fp-mix,.mu-go){flex:none;font-size:7px;padding:7px 6px 5px;box-shadow:none}
+#fp-x{flex:none!important;padding:8px 10px!important}
+.banner{background:var(--berry);color:#fff;padding:8px 10px;font-size:18px;margin-bottom:10px}
+.muted{opacity:.7}
+/* holding the red button: the bar shows it on every tab */
+#recbar{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--berry);color:#fff;font:9px var(--px);padding:12px 10px;display:none}
+#recbar.on{display:block}#recbar .meter{margin-top:8px;border-color:#fff;background:none}#recbar .meter i{background:#fff}
+/* inside Crate Boy on the PC: only the screen, not the whole little machine */
+.pc header,.pc .pad,.pc .bezel::before,.pc .nopc,.pc [data-v=setup]{display:none!important}
+body.pc{padding:0;min-height:0;height:100%;background:var(--g3)}.pc .bezel{padding:0;border-radius:0}.pc .lcd{box-shadow:none}.pc #toast{bottom:20px}
+/* CRATE: the score in front, then facts about the collection */
+.disc{width:58px;height:58px;flex:none;border-radius:50%;background:conic-gradient(transparent 0 12%,#cadc4055 14% 18%,transparent 20% 62%,#cadc4055 64% 68%,transparent 70%),radial-gradient(circle,var(--g3) 0 4px,var(--berry) 4px 12px,var(--g0) 12px 17px,var(--g1) 17px 18px,var(--g0) 18px 23px,var(--g1) 23px 24px,var(--g0) 24px)}
+.disc.on{animation:spin 1.8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){.disc.on{animation:none}}
+.xbar{border:3px solid var(--g0);height:14px;margin:6px 0}.xbar i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--g0) 0 8px,var(--g1) 8px 10px)}
+.nums{display:flex;gap:6px;margin-top:8px}.nums div{flex:1;border:3px solid var(--g0);padding:8px 2px 6px;text-align:center;font:14px var(--px)}.nums small,.px{font:7px var(--px);line-height:1.5}.nums small{display:block;margin-top:5px}
+.cols{display:flex;gap:6px;text-align:center}.cols div{flex:1;min-width:0}.cols p{height:52px;margin:0 0 4px;display:flex;align-items:flex-end}.cols i{display:block;width:100%;background:var(--g0);min-height:2px}
+.cols span{display:block;font-size:14px;line-height:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbl{width:100%;border-collapse:collapse;font-size:18px;line-height:1.05}.tbl th{font:6px var(--px);text-align:right;padding:0 0 4px 8px;opacity:.8}.tbl td{padding:4px 0 3px 8px;border-top:2px solid var(--g2);text-align:right;white-space:nowrap}
+.tbl :is(td,th):first-child{text-align:left;padding-left:0;white-space:normal;overflow-wrap:anywhere}
+#v-crate h3{font:8px var(--px);margin:14px 0 6px}
+/* hardware under the screen */
+.pad{display:flex;align-items:center;justify-content:space-between;padding:8px 10px 2px}
+.logo{font:13px var(--px);font-style:italic;color:var(--ink);transform:skew(-8deg)}
+.logo small{font-size:6px;color:var(--berry);margin-left:4px}
+#hold{width:84px;height:84px;border-radius:50%;border:none;background:var(--berry);color:#e9a6c2;font:22px var(--px);
+  box-shadow:inset -6px -8px 0 #5d1233,3px 4px 0 #0003;touch-action:none;user-select:none;-webkit-user-select:none}
+#hold small{display:block;font-size:6px;margin-top:6px;color:#f3c6d8}
+#hold.rec{background:#e0204a;color:#fff;box-shadow:0 0 0 8px rgba(224,32,74,.35),inset -6px -8px 0 #8f1f4f;animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 16px rgba(224,32,74,.12),inset -6px -8px 0 #8f1f4f}}
+.grill{display:flex;gap:6px;transform:rotate(-30deg)}
+.grill i{width:5px;height:34px;border-radius:3px;background:#9b968e;box-shadow:inset 2px 2px 0 #7d7972}
+/* TAP: everything on one screen (S24 ≈ 360 × 740) */
+#v-tap.on{display:flex;flex-direction:column;gap:6px}
+.trow{display:flex;gap:6px;align-items:center}
+.trow input{margin:0;padding:5px 7px;font-size:18px;min-width:0;flex:1}
+.chips{display:grid;gap:4px}
+.g6{grid-template-columns:repeat(6,1fr)}.g3{grid-template-columns:repeat(4,1fr);flex:4}.g4{grid-template-columns:repeat(4,1fr);flex:4}
+.ec{grid-template-columns:repeat(5,1fr);flex:1}
+.er .chips{gap:4px}
+.chip{font:9px var(--px);padding:5px 1px 2px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);text-align:center;user-select:none;min-width:0;overflow:hidden}
+.chip small{display:block;font:13px var(--vt);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.on{background:var(--g0);color:var(--g3)}
+.chip.strong{background:var(--berry);color:#fff}
+.chip.strong::after{content:"!"}
+.seq{display:flex;flex-wrap:wrap;gap:4px;min-height:26px;padding:2px 4px;border:3px dashed var(--g1);align-items:center;font-size:15px}
+.seq .chip{min-width:34px;padding:4px 4px 2px}
+.seq .muted{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:inline-flex;border:3px solid var(--g0);align-self:stretch}
+.seg button{font:10px var(--px);padding:0 9px;border:none;background:var(--g3);color:var(--g0)}
+.seg button.on{background:var(--g0);color:var(--g3)}
+.stars{display:flex;gap:4px}
+.stars button{flex:1;font:11px var(--px);padding:7px 0;border:3px solid var(--g0);background:var(--g3);color:var(--g1)}
+.stars button.on{background:var(--g0);color:var(--g3)}
+.tagline{flex:1;font:9px var(--px);padding:9px 8px;background:var(--g0);color:var(--g3);min-height:36px;word-break:break-word;line-height:1.5}
+#v-tap.sent :is(.tfind,#tp-gline,#tp-misc,#tp-gq,.grp,#tp-stars,#tp-send){opacity:.45}
+#fp-now.long{font-size:16px;line-height:14px;max-height:38px;overflow:hidden}#tp-eseq{min-height:28px}
+#tp-send,#tp-clear{align-self:stretch;padding:0 12px}
+/* booth screen: dark, low light, legend always visible */
+#booth{position:fixed;inset:0;background:#000;color:#5a7a16;display:none;flex-direction:column;padding:16px;padding-top:max(16px,env(safe-area-inset-top));z-index:9;font-family:var(--vt)}
+#booth.on{display:flex}
+#booth .top{display:flex;justify-content:space-between;align-items:center;font:8px var(--px)}
+#booth .clock{font:34px var(--px);text-align:center;margin:16px 0 4px;color:#7a9a20}
+#booth .rec{color:#a01030}
+#booth .bl{flex:1;overflow:auto;margin:10px 0;font-size:21px;columns:2;column-gap:14px}
+#booth .bl div{break-inside:avoid;padding:1px 0}
+#booth .bl b{color:#7a9a20;display:inline-block;width:20px;font-family:var(--px);font-size:11px}
+#booth .bb{display:flex;gap:10px}
+#booth .bb button{flex:1;font:10px var(--px);padding:16px;background:#111;color:#7a9a20;border:2px solid #2a3a0a}
+#booth .bb button.stop{color:#c03050;border-color:#4a1020}
+#toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:var(--g0);color:var(--g3);padding:8px 12px;font-size:18px;display:none;z-index:10;max-width:90%;text-align:center;border:3px solid var(--g3);box-shadow:0 0 0 3px var(--g0)}
+.lsl .it{cursor:pointer;font-size:20px;padding:10px 8px}
+.lsl .it.done{opacity:.45}.lsl .it.done .n::after{content:" ✓"}
+.lsl .it.cur{outline:3px solid currentColor}
+.lsl .n{min-width:2.2em;font-weight:bold}
+#tp-from{font-size:16px;margin:2px 0 4px}
+/* fast track lookup: suggestions drop down over the form */
+.tfind{position:relative}
+#tp-tx{align-self:stretch;padding:0 8px}
+#tp-sug{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--g3);border:3px solid var(--g0);box-shadow:4px 4px 0 var(--g1);display:none;max-height:58vh;overflow:auto}
+#tp-sug.on{display:block}
+#tp-sug .sg{padding:9px 8px;border-bottom:2px solid var(--g2);font-size:21px;line-height:1;display:flex;gap:6px;align-items:center}
+#tp-sug .sg:active{background:var(--g0);color:var(--g3)}
+#tp-sug .sg .m{flex:1;min-width:0}
+#tp-sug .sg small{display:block;font-size:17px;opacity:.75;margin-top:2px}
+#tp-sug .sg em{font:7px var(--px);font-style:normal;padding:4px 4px 3px;border:2px solid currentColor;white-space:nowrap}
+#tp-sug .sg em.s{background:var(--berry);color:#fff;border-color:var(--berry)}
+#tp-sug .hd{font:7px var(--px);padding:5px 8px;background:var(--g2)}
+/* genre: one line on the form, a picker sheet over it */
+.gline{flex:1.6;min-width:0;font-size:18px;line-height:1;overflow-wrap:anywhere;padding:6px 7px;border:3px solid var(--g0);background:#a8c816;min-height:36px;display:flex;align-items:center}
+.gline.empty{opacity:.75}
+.gline.kept{border-style:dashed}
+.grp{border:2px solid var(--g1);margin:0;padding:3px 4px 4px;min-width:0;display:flex;flex-direction:column;gap:4px}
+.grp legend{font:6px var(--px);letter-spacing:1px;padding:0 4px;color:var(--g1)}
+.er{align-items:stretch}.er .grp{flex:4}.er .grp .chips{flex:none}
+.gq{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-height:34px}
+.gq::-webkit-scrollbar{display:none}
+.gq button{flex:none;font:18px/1 var(--vt);padding:5px 7px 3px;border:3px solid var(--g0);background:var(--g3);color:var(--g0);white-space:nowrap}
+.gq button.add{border-style:dashed}
+.gq button.v{background:var(--berry);border-color:var(--berry);color:#fff}
+.gq button.u{background:var(--g1);color:var(--g3)}
+#ver{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}#ver.on{display:flex}
+#ver .gp-in{height:auto;max-height:84dvh}#ver-l{overflow:auto}
+#gp{position:fixed;inset:0;background:rgba(15,56,15,.55);display:none;z-index:8;align-items:flex-end}
+#gp.on{display:flex}
+.gp-in{width:100%;height:84dvh;background:var(--g3);border-top:4px solid var(--g0);display:flex;flex-direction:column;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:6px}
+.gp-built{display:flex;flex-wrap:wrap;gap:5px;min-height:40px;align-items:center;padding:4px;border:3px dashed var(--g1)}
+.gp-built .gb{font-size:22px;padding:4px 8px 3px;background:var(--g0);color:var(--g3);border:3px solid var(--g0)}
+.gp-built .gb.cur{background:var(--berry);border-color:var(--berry);color:#fff}
+.gp-built .muted{font-size:18px}
+.gp-head{display:flex;gap:6px;align-items:center}
+.gp-head span{font:8px var(--px);white-space:nowrap;max-width:45%;overflow:hidden;text-overflow:ellipsis}
+.gp-head input{margin:0;flex:1;font-size:20px;padding:5px 7px;min-width:0}
+.gp-body{flex:1;overflow:auto;min-height:0}
+.gp-body h4{font:7px var(--px);margin:6px 0 4px;letter-spacing:1px}
+.gp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.gp-grid.two{grid-template-columns:repeat(2,1fr)}
+.gc{font-size:22px;line-height:.95;padding:9px 3px 7px;border:3px solid var(--g0);background:var(--g3);text-align:center;user-select:none;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;min-height:46px}
+.gc.long{font-size:18px}
+.gc small{display:block;font-size:14px;opacity:.6}
+.gc.on{background:var(--g0);color:var(--g3)}
+.gc.new{border-style:dashed}
+.gc.combo{text-align:left;font-size:19px;overflow-wrap:normal}
+.gp-az{display:flex;flex-wrap:wrap;gap:3px}
+.gp-az button{flex:1 0 9%;font:9px var(--px);padding:8px 0;border:2px solid var(--g0);background:var(--g3);color:var(--g0)}
+.gp-az button.on{background:var(--g0);color:var(--g3)}
+.gp-bar{display:flex;gap:8px}
+.gp-bar .btn{flex:1;font-size:11px;padding:15px 6px}
+.gp-tools{display:flex;gap:6px;margin:2px 0 4px}
+</style>
+</head>
+<body>
+<header><b>CRATE BOY</b><span>POCKET</span><i id="net">·</i></header>
+<div class="bezel"><div class="lcd">
+<nav id="tabs">
+  <button data-v="tap" class="on">RATE</button>
+  <button data-v="crate">CRATE</button>
+  <button data-v="queue">SENT <span id="qn"></span></button>
+  <button data-v="setup">SETUP</button>
+</nav>
+<main>
+  <div id="resume"></div>
+
+  <section class="view on" id="v-tap">
+    <div class="trow" id="rt-start"><button class="btn dark" id="fp-go" hidden></button><button class="btn mu-go">MUSIC</button></div>
+    <div class="box pl" id="pl">
+      <div class="trow"><div class="now" id="pl-now" style="display:none"></div><button class="btn sm mu-go">MUSIC</button></div>
+      <audio id="pl-audio" controls preload="metadata"></audio>
+      <div class="prow"><button class="btn sm" id="pl-back">−10s</button><button class="btn sm" id="pl-prev">◀ TRACK</button><button class="btn sm" id="pl-next">TRACK ▶</button><button class="btn sm" id="pl-fwd">+30s</button><button class="btn sm" id="pl-list">ALL</button><button class="btn sm" id="pl-x" aria-label="close set">✕</button></div>
+      <div class="pltl" id="pl-tl"></div>
+    </div>
+    <div id="fp">
+      <div class="trow" style="margin:0;align-items:flex-start"><div id="fp-now" style="flex:1;min-width:0"></div><button class="btn sm" id="fp-x" aria-label="close player">✕</button></div>
+      <div class="trow"><span id="fp-t"></span><input type="range" id="fp-pos" min="0" step="1" value="0" aria-label="position"><span id="fp-d"></span><button class="btn sm" id="fp-mix">SHUFFLE</button><button class="btn sm mu-go">MUSIC</button></div>
+      <div class="trow"><button class="btn" id="fp-prev" aria-label="previous track">|◀</button><button class="btn" id="fp-back">−10s</button><button class="btn dark" id="fp-pp">▶</button><button class="btn" id="fp-fwd">+30s</button><button class="btn" id="fp-next" aria-label="next track">▶|</button></div>
+      <audio id="fp-audio" preload="auto"></audio>
+    </div>
+    <div class="muted" id="tp-from" style="display:none"></div>
+    <div class="trow tfind"><input id="tp-title" autocomplete="off" placeholder="TITLE · a few letters"><input id="tp-artist" autocomplete="off" placeholder="ARTIST"><button class="btn sm" id="tp-tx" title="clear title and artist">✕</button>
+      <div id="tp-sug"></div></div>
+    <div class="trow"><div class="gline" id="tp-gline"></div><input id="tp-misc" autocomplete="off" placeholder="MISC"></div>
+    <div class="gq" id="tp-gq"></div>
+    <fieldset class="grp"><legend>ENERGY</legend><div class="trow e"><div class="chips ec" id="tp-eadd"></div>
+      <span class="seg"><button id="tp-arc" class="on">-</button><button id="tp-both">&amp;</button></span></div>
+      <div class="seq" id="tp-eseq"></div></fieldset>
+    <fieldset class="grp"><legend>VIBE</legend><div class="chips g6" id="tp-vibe"></div></fieldset>
+    <div class="trow er"><fieldset class="grp"><legend>ELEMENTS</legend><div class="chips g3" id="tp-elem"></div></fieldset><fieldset class="grp"><legend>ROLE</legend><div class="chips g4" id="tp-role"></div></fieldset></div>
+    <div id="tp-bar"><div class="stars" id="tp-stars"></div>
+    <div class="trow"><div class="tagline" id="tp-line"></div><button class="btn" id="tp-clear">✕</button><button class="btn dark" id="tp-send">SEND</button></div></div>
+  </section>
+
+  <section class="view" id="v-list">
+    <div id="mu-src"><button class="btn sm" id="mu-back">◀ BACK</button><button class="btn sm" data-k="tracks">TRACKS</button><button class="btn sm" data-k="sets">SETS</button><button class="btn sm" data-k="names">NAMES</button></div>
+    <div id="mu-tracks">
+    <div id="fp-start">
+      <button class="btn dark" id="fp-again" style="display:none"></button><button class="btn dark" id="fp-dir" style="display:none">📁 CHOOSE YOUR MUSIC FOLDER</button>
+      <button class="btn sm nopc" id="fp-more" aria-expanded="false">MORE</button><input type="file" id="fp-dirfile" webkitdirectory hidden>
+    </div>
+    <div id="fp-opts" hidden><div class="trow"><button class="btn sm" id="fp-other" style="display:none">OTHER FOLDER</button><label class="btn sm">SINGLE FILES<input type="file" id="fp-file" multiple accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label></div>
+      <p class="muted">UPDATE brings new tracks in and takes rated ones out.</p></div>
+    <p class="muted" id="fp-hint">Your browser may call this "upload", but no music leaves this phone, and it plays without internet.</p>
+    <div class="list" id="ls-tracks"></div>
+    </div>
+    <div id="mu-sets" hidden>
+    <a class="btn nopc" id="couch-go" style="display:none;text-align:center;margin:8px 0;font-size:16px" href="#">🛋 COUCH · follow PLAY on the PC</a>
+    <h2>YOUR SETS</h2>
+    <div class="list" id="ls-own"></div>
+    <div class="box pl nopc"><h2>PLAY ONE SET FILE</h2>
+      <div class="prow" id="pl-src"><label class="btn sm" style="flex:none">AUDIO<input type="file" id="pl-file" accept="audio/*,.mp3,.wav,.m4a,.flac" hidden></label>
+        <select id="pl-set"><option value="">tracklist…</option></select><button class="btn sm" id="pl-reload" title="load tracklists again">↻</button></div>
+      <div class="muted" id="pl-hint" style="font-size:16px">Pick the set's audio file on this phone (it stays on the phone) and its tracklist. The playing track fills in RATE.</div>
+    </div>
+    <div class="box nopc">
+      <h2>RECORD A WHOLE SET</h2>
+      <p>Runs until you stop it. Saved on the phone every 5 seconds, sent in 5-minute parts. The screen stays on, dark, with your legend.</p>
+      <label>Name (optional)</label>
+      <input id="set-name" placeholder="e.g. home session">
+      <button class="btn dark" id="set-start" style="width:100%">● START SET</button>
+    </div>
+    <div class="box nopc"><h2>RECORDED ON THIS PHONE</h2><div class="list" id="sets"></div></div>
+    </div>
+    <div id="mu-names" hidden>
+    <div class="box pl">
+      <div class="prow"><select id="ls-pick"><option value="">list…</option></select><button class="btn sm" id="ls-reload" title="load lists again">↻</button></div>
+      <p class="muted" id="ls-hint">Track names without sound: the ones you spoke, and the tracklists of your sets. Tap one: RATE opens with it. After SEND the next one fills in.</p>
+    </div>
+    <div class="list lsl" id="ls-items"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-crate"></section>
+
+  <section class="view" id="v-queue">
+    <div class="box">
+      <h2>SENT TO THE PC</h2>
+      <div id="q-sum"></div>
+      <div class="row"><button class="btn sm dark" id="send-now">SEND NOW</button><button class="btn sm" id="clear-sent">CLEAR WHAT ARRIVED</button></div>
+    </div>
+    <div class="list" id="queue"></div>
+  </section>
+
+  <section class="view" id="v-setup">
+    <div class="box">
+      <h2>CONNECT</h2>
+      <p>Your private data repo holds the legend and the inbox to the PC.</p>
+      <label>GitHub account</label><input id="s-owner" value="KPqui" autocapitalize="off">
+      <label>Private repo</label><input id="s-repo" value="crate-boy-data" autocapitalize="off">
+      <label>Token</label><input id="s-token" type="password" placeholder="github_pat_…" autocapitalize="off">
+      <button class="btn" id="s-grow" style="display:none;width:100%;margin-bottom:8px">USE THE KEY FROM YOUR GROW APP</button>
+      <button class="btn dark" id="s-save">SAVE &amp; TEST</button>
+      <p id="s-status"></p>
+    </div>
+    <div class="box lg" id="legend"></div>
+    <div class="box"><h2>APP</h2><p id="s-ver"></p><p class="muted">Install: browser menu → "Add to home screen".</p></div>
+  </section>
+</main>
+<div id="recbar"><span id="hold-t"></span><div class="meter"><i id="lvl"></i></div></div>
+</div></div>
+<div class="pad">
+  <div class="logo">CRATE BOY<small>POCKET</small></div>
+  <div class="grill"><i></i><i></i><i></i><i></i></div>
+  <button id="hold">A<small>HOLD TO TALK</small></button>
+</div>
+
+<div id="booth">
+  <div class="top"><span class="rec" id="b-rec">● REC</span><span id="b-part"></span><span id="b-save"></span></div>
+  <div class="clock" id="b-clock">0:00:00</div>
+  <div class="bl" id="b-legend"></div>
+  <div class="bb"><button id="b-pause">PAUSE</button><button class="stop" id="b-stop">■ STOP SET</button></div>
+</div>
+<div id="ver"><div class="gp-in"><h2>YOU HAVE THIS SONG ALREADY AS</h2><div class="list" id="ver-l"></div><button class="btn" id="ver-x">CLOSE</button></div></div>
+<div id="gp"><div class="gp-in">
+  <div class="gp-built" id="gp-built"></div>
+  <div class="gp-head"><span id="gp-step">GENRE</span><input id="gp-q" autocomplete="off" autocapitalize="off" placeholder="type letters…"><button class="btn sm" id="gp-qx">✕</button></div>
+  <div class="gp-body" id="gp-body"></div>
+  <div class="gp-az" id="gp-az"></div>
+  <div class="gp-bar"><button class="btn" id="gp-more">+ GENRE</button><button class="btn dark" id="gp-done">DONE ✓</button></div>
+</div></div>
+<div id="toast"></div>
+<script src="app.js?v=28"></script>
+</body>
+</html>

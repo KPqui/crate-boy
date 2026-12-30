@@ -23,8 +23,8 @@ let winT=null;window.addEventListener("resize",()=>{clearTimeout(winT);winT=setT
 const LB={n:0,srv:null,tick:0,poll:null};
 const _fetch=window.fetch.bind(window);
 // background polls stay quiet: only things you asked for show LOADING (otherwise the bar twitches every few seconds)
-const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/cmd","/api/play/report","/api/play/couch","/api/pool"];
-window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.includes("/audio")||(QUIET.some(q=>u===q||u.startsWith(q+"?"))&&!(o&&o.method==="POST"&&u!=="/api/play/report")));
+const QUIET=["/api/state","/api/desk","/api/link","/api/wishes","/api/inbox","/api/card","/api/busy","/api/go","/api/back","/api/gear","/api/play/couch","/api/pool"];
+window.fetch=async(u,o)=>{const quiet=typeof u==="string"&&(u.includes("/audio")||(QUIET.some(q=>u===q||u.startsWith(q+"?"))&&!(o&&o.method==="POST")));
   if(!quiet){if(!LB.n++)LB.since=Date.now()}
   try{return await _fetch(u,o)}finally{if(!quiet){LB.n--;lbDraw()}}};
 function lbState(){const S=LB.srv||{},I=S.intake||{},K=S.lookup||{},G=S.gear||{};
@@ -70,12 +70,14 @@ function toggleSound(){sound=!sound;$("snd-l").textContent=sound?"SOUND ON":"SOU
 function show(v){view=v;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
   document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
   if(v==="home"){bkLoad();poolLoad();hlLoad()}
+  $("ab-a").textContent=v==="play"?"SEND":"KEEP";$("ab-b").textContent=v==="play"?"NEXT":"SKIP";
+  if(v==="play")player();
   if(v==="rate"){dkSetupKey="";pollDesk();loadInbox();rateShow()}
   if(v==="sets"){goLoad();loadFuse();plLoad()}
   if(v==="albums")alShow();
   if(v==="gear"){pollLink();loadWishes()}}
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){beep(SFX.tick);show(b.dataset.v)}});
-const ORDER=["home","rate","sets","albums"];
+const ORDER=["home","play","rate","sets","albums"];
 
 /* ======================================================= polling */
 async function poll(){
@@ -104,6 +106,7 @@ function pad(k){
   if($("lvlup").classList.contains("on")){$("lvlup").classList.remove("on");return}
   if(k==="select"){show(ORDER[(ORDER.indexOf(view)+1)%ORDER.length]);beep(SFX.tick);return}
   if(k==="start"){show("home");beep(SFX.tick);return}
+  if(view==="play"&&(k==="a"||k==="b")&&$("rp")._on){const w=$("rp").contentWindow;return k==="a"?w.tpSend():w.pcNext()}
   if(rating()){if(k==="left")move(-1);if(k==="right")move(1);if(k==="a")setStatus("keep");if(k==="b")setStatus("skip");
     if(k==="up")setStars(Math.min(5,(card().rating||0)+1));if(k==="down")setStars(Math.max(0,(card().rating||0)-1));return}
   const v=document.querySelector(".view.on");if(k==="up")v.scrollBy(0,-120);if(k==="down")v.scrollBy(0,120);
