@@ -3775,7 +3775,7 @@ def _stars_of(idx, artist, title):
 
 
 def play_sets():
-    """KP's own sets that have an MP3 in Track-ID's my sets: name, audio, tracklist with ratings."""
+    """The owner's own sets that have an MP3 in Track-ID's my sets: name, audio, tracklist with ratings."""
     src = myset_dir()
     res = []
     if not src.is_dir():
