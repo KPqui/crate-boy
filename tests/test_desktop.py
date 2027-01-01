@@ -825,6 +825,23 @@ class LongNights(unittest.TestCase):
             row = S.card_plan(g)["rows"][0]
             self.assertEqual((row["brought"], row["on"]), (not new, not new and "clocks" in rec))    # ticked for clearing only if it is surely the same
 
+    def test_every_way_a_second_part_can_be_named(self):
+        for k, second in enumerate(("ZOOM0002_LR-0002.WAV", "ZOOM0002_LR(1).WAV", "ZOOM0002_LR_0001.WAV", "ZOOM0002_LR 2.WAV", "New Year 2.wav")):
+            card = self.card / str(k)
+            self.wav(card, "ZOOM0002", "ZOOM0002_LR.WAV" if "LR" in second else "New Year 1.wav", 2, self.t0)
+            self.wav(card, "ZOOM0002", second, 2, self.t0 + 2 * self.H)
+            self.wav(card, "ZOOM0002", "ZOOM0002_Tr1.WAV", 2, self.t0)
+            _, p = self.plan(card)
+            self.assertEqual([(i["length"], len(i["more"])) for i in p["new"]], [("4h", 1)], second)
+            self.assertEqual(Path(p["new"][0]["more"][0]).name, second)       # first part first
+            self.assertEqual(p["other"], [])
+
+    def test_what_is_not_known_is_named(self):
+        self.wav(self.card, "New Year", "b2b.WAV", 2, self.t0)
+        self.wav(self.card, "ZOOM0003", "ZOOM0003_Tr12.WAV", 2, self.t0)
+        _, p = self.plan(self.card)
+        self.assertEqual(sorted(Path(x["file"]).name for x in p["other"]), ["ZOOM0003_Tr12.WAV", "b2b.WAV"])
+
     def test_recorder_lost_its_clock(self):
         reset, key = time.mktime((2016, 1, 1, 0, 0, 0, 0, 0, -1)), f"ZOOM000%d|{44 + 2 * self.H * self.RATE}"
         for i in range(3):

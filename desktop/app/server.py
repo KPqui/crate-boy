@@ -2506,9 +2506,9 @@ def clock_offset(takes, done):
 
 
 def clock_ok(t, off):
-    """A date months ago or in the future for something not brought in yet: the H6 lost its clock (battery change)."""
+    """A date weeks ago or in the future for something not brought in yet: the H6 lost its clock (battery change)."""
     ago = (dt.datetime.now() - dt.datetime.fromtimestamp(t["clock"]) - dt.timedelta(days=off)).days
-    return -2 <= ago <= 60 or _take_key(t) in E.load_json(SETS_IN, {})
+    return -2 <= ago <= 21 or _take_key(t) in E.load_json(SETS_IN, {})
 
 
 def take_day(t, seen, off=None):
@@ -2675,7 +2675,7 @@ def gear_state():
                 t["suggest"] = [{"root": s["root"], "id": h["id"], "sure": False} for s in out_s
                                 for h in [next((h for h in reversed(s["histories"]) if _fits(h, t.get("secs"))), None)] if h]
             takes.append(t)
-        out_r.append({"root": r["root"], "label": r.get("label", ""), "takes": takes, "error": r.get("error", "")})
+        out_r.append({"root": r["root"], "label": r.get("label", ""), "takes": takes, "other": r.get("other", []), "error": r.get("error", "")})
     if len(seen) != n_seen:
         E.save_json(GEAR_SEEN, seen)
     return {"me": settings().get("dj_name", ""), "b2b_partners": settings().get("b2b_partners", []), "sticks": out_s, "recorders": out_r, "dest": str(myset_dir()), "dest_ok": myset_dir().is_dir(),
@@ -3222,7 +3222,7 @@ def go_plan(g=None):
     return {"new": items, "trackid": [x for x in _go_pending_trackid() if x["name"] not in redone], "dest_ok": g["dest_ok"], "dest": g["dest"],
             "cards": len(g["recorders"]), "sticks": len(g["sticks"]), "busy": GEAR["busy"],
             "so808": (so808_dir() / "app" / "trackid.py").is_file(), "go": go_state(),
-            "left": left, "have": [{"take": t["id"], "rec": t["name"], "length": t.get("length", ""), "set": t["brought"].get("name", "")} for t in takes if t.get("brought")],
+            "left": left, "other": [x for r in g["recorders"] for x in r.get("other", [])], "have": [{"take": t["id"], "rec": t["name"], "length": t.get("length", ""), "set": t["brought"].get("name", "")} for t in takes if t.get("brought")],
             "me": me, "partners": st.get("b2b_partners", []),
             "hist": [{"root": x["root"], "label": x.get("label", ""), "lists": [{"id": h["id"], "name": h["name"], "n": h["n"], "first": h.get("first", "")} for h in reversed(x["histories"])][:12]}
                      for x in g["sticks"] if not x.get("error")],
@@ -3346,10 +3346,12 @@ def go_start(d):
         o = (d.get("opts") or {}).get(n["take"]) or {}
         if n["kind"] == "listen":
             continue
-        if "list" in o:
-            root, _, hid = str(o["list"] or "").partition("|")
-            n["lists"] = [{"root": root, "id": int(hid)}] if hid else []
-            trs, _, err = _pick_tracks({"root": root, "hid": int(hid)}) if hid else ([], [], "")
+        if "list" in o or "list2" in o:
+            now = [f"{x['root']}|{x['id']}" for x in n["lists"]] + ["", ""]
+            both = [str(o.get("list", now[0]) or ""), str(o.get("list2", now[1]) or "")]
+            n["lists"] = [{"root": r, "id": int(h)} for r, _, h in (x.partition("|") for x in both) if h]
+            hid = bool(n["lists"])
+            trs, _, err = _pick_tracks({k + s: x[v] for x, s in zip(n["lists"], ("", "2")) for k, v in (("root", "root"), ("hid", "id"))}) if hid else ([], [], "")
             if err:
                 return {"error": err}
             n.update(tracks=len(trs), to_rate=sum(1 for x in trs if not x.get("stars")), sure=bool(hid))
@@ -3548,7 +3550,7 @@ def _take_files(t):
     if t.get("mode") == "multi":
         d = w.parent
         if re.fullmatch(r"ZOOM\d+", d.name, re.I) and d.parent.name.upper().startswith("FOLDER") and d.parent.parent.name.upper() == "MULTI":
-            return w if sum(bool(re.search(r"LR(_\d+)?\.wav$", x.name, re.I)) for x in d.iterdir()) > 1 and w.is_file() else d      # a part never takes the others along
+            return w if sum(x.suffix.lower() == ".wav" and not re.search(r"_Tr\d", x.name, re.I) for x in d.iterdir()) > 1 and w.is_file() else d      # a part never takes the others along
         return None
     if re.match(r"ZOOM\d+", w.name, re.I) and w.suffix.lower() == ".wav" and w.parent.name.upper().startswith("FOLDER"):
         return w

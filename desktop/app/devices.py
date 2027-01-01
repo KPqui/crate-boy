@@ -292,9 +292,9 @@ def recorder(root):
                 if it.is_dir():
                     wavs = [w for w in it.iterdir() if w.suffix.lower() == ".wav"]
                     # the stereo mix; a long night is split into numbered parts (…_0001.wav) in the same folder
-                    picks = next((p for rx in (r"_TrLR(_\d+)?\.wav$", r"_LR(_\d+)?\.wav$")
-                                  if (p := sorted((w for w in wavs if re.search(rx, w.name, re.I)), key=lambda w: w.name.lower()))), None) or \
-                        [w for w in wavs if not re.search(r"_Tr\d+(_\d+)?\.wav$", w.name, re.I)][:1]   # renamed by hand
+                    picks = next((p for rx in (r"_TrLR[^a-z]*\.wav$", r"_LR[^a-z]*\.wav$")
+                                  if (p := sorted((w for w in wavs if re.search(rx, w.name, re.I)), key=lambda w: w.stem.lower()))), None) or \
+                        sorted((w for w in wavs if not re.search(r"_Tr\d", w.name, re.I)), key=lambda w: w.stem.lower())   # renamed by hand
                     for k, w in enumerate(picks):
                         cands.append((int(m.group(1)), it.name + (f" part {k + 1}" if k else ""), w))
                 elif it.suffix.lower() == ".wav" and not re.search(r"_Tr\d", it.name, re.I):
@@ -313,10 +313,21 @@ def recorder(root):
                     began = None
                 takes.append({"id": str(w), "num": num, "name": name, "file": w.name, "mode": mode.lower(), "folder": fd.name,
                               "wav": str(w), "bytes": size, "secs": secs, "clock": began})
-    if not takes:
+    # anything else that is long enough to be a set is named, so a recording never goes missing without a word
+    known, other = {t["wav"] for t in takes}, []
+    for mode in ("MULTI", "STEREO"):
+        top = _ci(root, mode)
+        for w in (top.rglob("*") if top.is_dir() else ()):
+            try:
+                if w.suffix.lower() == ".wav" and str(w) not in known and w.stat().st_size > 1e8:
+                    if not (re.search(r"_Tr\d", w.name, re.I) and any(Path(k).parent == w.parent for k in known)):      # the inputs next to a stereo mix
+                        other.append({"file": str(w.relative_to(root)), "gb": round(w.stat().st_size / 1e9, 1)})
+            except OSError:
+                continue
+    if not takes and not other:
         return None
     takes.sort(key=lambda t: (t["folder"], t["num"]), reverse=True)
-    return {"root": str(root), "label": label(root), "takes": takes}
+    return {"root": str(root), "label": label(root), "takes": takes, "other": other}
 
 
 def scan():
