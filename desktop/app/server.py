@@ -2846,6 +2846,51 @@ def listen_check(mp3, tracks):
     return keep, summ
 
 
+AUTO_MOST = 400                 # tracks looked for in one recording, newest lists first
+
+
+def auto_lists():
+    """Every track of every list on the plugged-in sticks, each once, newest lists first: [track], [(root, list id, {files})]."""
+    out, lists, seen = [], [], set()
+    for s in gear_scan()[0]:
+        for h in [] if s.get("error") else reversed(DV.history_list(s)):
+            tr = [t for t in DV.history_tracks(s, h["id"]) if t.get("file")]
+            lists.append((s["root"], h["id"], {t["file"] for t in tr}))
+            for t in tr:
+                k = (E.norm(t.get("title")), E.norm(t.get("artist")), t.get("length"))       # the same track on both sticks
+                if k not in seen:
+                    seen.add(k)
+                    out.append(dict(t, _key=k))
+    return out[:AUTO_MOST], lists
+
+
+def listen_auto(mp3, tracks, lists):
+    """Which of these tracks play in the set, and when. No list has to be chosen: what is heard is in, in the order it is
+    heard. Returns (tracks with heard_at, summary, [[root, list]] that explain them)."""
+    GEAR.update(step="LISTENING CHECK", done=0, total=100)
+    res = LS.find(mp3, tracks, lambda f: GEAR.update(done=int(f * 100)))
+    got = sorted((dict(t, heard_at=r["start"], heard_sure=True, _r=r) for t, r in zip(tracks, res) if r), key=lambda t: t["_r"]["start"])
+    keep = []
+    for t in got:                                       # two versions of one song at the same spot: the better match
+        twin = next((x for x in keep if min(x["_r"]["end"], t["_r"]["end"]) - t["_r"]["start"] > 0.6 * min(x["_r"]["end"] - x["_r"]["start"], t["_r"]["end"] - t["_r"]["start"])
+                     and I.same_song(I.song(x.get("artist"), x.get("title")), I.song(t.get("artist"), t.get("title")))), None)
+        if twin is None:
+            keep.append(t)
+        elif t["_r"]["score"] > twin["_r"]["score"]:
+            keep[keep.index(twin)] = t
+    left, hists = {t["file"] for t in keep}, []
+    while left and lists:                               # the fewest lists that hold them all
+        root, hid, files = max(lists, key=lambda x: len(x[2] & left))
+        if not files & left:
+            break
+        hists.append([root, hid])
+        left -= files
+    log("auto lists", Path(mp3).name, f"{len(keep)} of {len(tracks)} tracks heard, lists", hists)
+    log("auto lists detail", [(t.get("title", "")[:24], t["_r"]["start"], t["_r"]["end"], t["_r"]["score"]) for t in keep])
+    keep = [{k: v for k, v in dict(t, n=i + 1).items() if k not in ("_r", "_key")} for i, t in enumerate(keep)]
+    return keep, {"found": len(keep), "of": len(keep), "looked": len(tracks), "auto": True, "dropped": [], "on": time.strftime("%Y-%m-%d %H:%M"), "v": LISTEN_V}, hists
+
+
 def _rec_tracks(tracks):
     return [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed", "heard_at")}
             for t in tracks]
@@ -2939,6 +2984,11 @@ def _join_takes(parts, dst):
     return str(dst)
 
 
+def _b2b_name(name, partner):
+    me = (settings().get("dj_name") or "").strip()
+    return _winname(name.replace(" - ", f" - {me} b2b {partner} - ".replace("  ", " "), 1))
+
+
 def gear_bring(d, wait=False):
     """Recording from the card + tracklist from a stick -> Track-ID's IN\\my sets. The card and stick are only read.
     wait=True (GO) runs it right here and returns the result instead of starting a background job."""
@@ -2952,7 +3002,8 @@ def gear_bring(d, wait=False):
     if None in more:
         return {"error": "A recording of that night is not on a plugged-in card any more."}
     parts = sorted([take] + more, key=lambda t: (t.get("folder", ""), t.get("num", 0)))
-    tracks, hists, err = _pick_tracks(d)
+    pool, lists = auto_lists() if d.get("auto") else ([], [])
+    tracks, hists, err = ([], [], "") if d.get("auto") else _pick_tracks(d)
     if err:
         return {"error": err}
     name = _winname(d.get("name") or gear_name(take, tracks))
@@ -2990,6 +3041,7 @@ def gear_bring(d, wait=False):
         k += 1
 
     def job():
+        nonlocal mp3, tracks, hists
         GEAR.update(busy=True, step="LISTENING", done=0, total=100, name=mp3.stem, error="", result=None)
         try:
             if tracks:
@@ -3001,7 +3053,20 @@ def gear_bring(d, wait=False):
             GEAR.update(step="CHECKING", done=95, total=100)
             qc = set_check(src, mp3, how)
             heard = None
-            if tracks:
+            if pool:
+                try:
+                    tracks, heard, hists = listen_auto(mp3, pool, lists)
+                    if tracks:
+                        full = _winname(_go_name({"day": d.get("day"), "secs": d.get("secs")}, tracks))
+                        if partner:
+                            full = _b2b_name(full, partner)
+                        new = mp3.with_name(full + ".mp3")
+                        if d.get("autoname") and not new.exists() and not new.with_suffix(".csv").exists():
+                            mp3 = mp3.rename(new)           # now the tempo and the styles are known
+                        mp3.with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
+                except Exception:
+                    log("auto lists failed", traceback.format_exc())      # Track-ID then finds the tracks with Shazam
+            elif tracks:
                 try:
                     tracks2, heard = listen_check(mp3, tracks)
                     if heard:
@@ -3010,7 +3075,7 @@ def gear_bring(d, wait=False):
                 except Exception:
                     log("listening check failed", traceback.format_exc())
             rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": " + ".join(t["name"] for t in parts), "mp3": str(mp3), "check": qc,
-                   "sure": bool(d.get("sure")), "day": d.get("day", ""), "listened": heard,
+                   "sure": bool(tracks) if pool else bool(d.get("sure")), "day": d.get("day", ""), "listened": heard,
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", "hists": hists,
                    "b2b": partner, "shazam": bool(d.get("shazam")), "tracks": _rec_tracks(tracks), "mastered": how["master"], "plan": how,
                    "clocks": {_take_key(t): t.get("clock") for t in parts}}
@@ -3124,6 +3189,10 @@ def _go_pending_trackid():
     return out
 
 
+def _sticks_with_lists(g):
+    return [x for x in g["sticks"] if not x.get("error") and x.get("histories")]
+
+
 def _goes_on(a, b):
     """b is the recording a going on: a part of the same folder, or a full file (the H6 cuts at 2 GB) with b right after it."""
     if a.get("folder") != b.get("folder"):
@@ -3184,7 +3253,8 @@ def go_plan(g=None):
         if len(sg) > 1:
             d.update(root2=sg[1]["root"], hid2=sg[1]["id"])
         tracks, _, err = _pick_tracks(d) if sg else ([], [], "")
-        name = _go_name(dict(t0, secs=secs), tracks)
+        auto = not redo and not pinned and bool(_sticks_with_lists(g))
+        name = _go_name(dict(t0, secs=secs), [] if auto else tracks)
         b2b = ((t0.get("pin") or {}).get("b2b") or "").strip()
         if b2b:
             name = name.replace(" - ", f" - {me} b2b {b2b} - ".replace("  ", " "), 1)
@@ -3193,7 +3263,7 @@ def go_plan(g=None):
                       "length": DV.nice_len(secs), "secs": secs, "day_guess": bool(t0.get("day_guess")), "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
                       "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")), "name": name, "b2b": b2b,
                       "kind": "fix" if redo else "new", "was": sorted({w for w in was if w}), "pinned": pinned,
-                      "on": _take_key(t0) not in skip and t0["id"] not in skip and ((bool(sg) and (pinned or sure)) or (redo and pinned and not sg)),
+                      "auto": auto, "on": _take_key(t0) not in skip and t0["id"] not in skip and (auto or (bool(sg) and (pinned or sure)) or (redo and pinned and not sg)),
                       "note": err or ("" if sg else ("your pin says this night has no stick list: the wrong list goes (kept as .csv.old), Track-ID finds the tracks with Shazam"
                                                      if redo and pinned else "no stick list" + ("" if pinned else " fits") + ": Track-ID would have to use Shazam"))})
     items.sort(key=lambda x: x["rec"])
@@ -3346,7 +3416,10 @@ def go_start(d):
         o = (d.get("opts") or {}).get(n["take"]) or {}
         if n["kind"] == "listen":
             continue
-        if "list" in o or "list2" in o:
+        n["auto"] = n.get("auto") and o.get("list", "auto") == "auto" and "list2" not in o
+        if n["auto"]:
+            n.update(lists=[], tracks=0, to_rate=0, autoname=not str(names.get(n["take"]) or "").strip())
+        elif "list" in o or "list2" in o:
             now = [f"{x['root']}|{x['id']}" for x in n["lists"]] + ["", ""]
             both = [str(o.get("list", now[0]) or ""), str(o.get("list2", now[1]) or "")]
             n["lists"] = [{"root": r, "id": int(h)} for r, _, h in (x.partition("|") for x in both) if h]
@@ -3359,8 +3432,7 @@ def go_start(d):
         if o.get("b2b"):
             n["b2b"] = re.sub(r"\s+", " ", str(o.get("with") or "")).strip()[:60] or "a friend"
             n["shazam"] = bool(o.get("shazam"))
-            me = (st.get("dj_name") or "").strip()
-            n["name"] = _winname(n["name"].replace(" - ", f" - {me} b2b {n['b2b']} - ".replace("  ", " "), 1))
+            n["name"] = _b2b_name(n["name"], n["b2b"])
     for n in todo:                                # a name you changed on the GO list wins
         if str(names.get(n["take"]) or "").strip():
             n["name"] = _winname(str(names[n["take"]]))
@@ -3419,6 +3491,7 @@ def go_start(d):
                 sg = n["lists"]
                 req = {"take": n["take"], "more": n["more"], "name": n["name"], "master": True, "trim": True,
                        "sure": n["sure"] or n["pinned"], "day": n["day"], "replace": n["kind"] == "fix", "b2b": n.get("b2b", ""), "shazam": n.get("shazam", False),
+                       "auto": n.get("auto", False), "autoname": n.get("autoname", False), "secs": n.get("secs"),
                        "root": sg[0]["root"] if sg else "", "hid": sg[0]["id"] if sg else "",
                        "root2": sg[1]["root"] if len(sg) > 1 else "", "hid2": sg[1]["id"] if len(sg) > 1 else ""}
                 try:

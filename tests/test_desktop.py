@@ -888,6 +888,39 @@ class LongNights(unittest.TestCase):
             self.assertEqual(runs, [not shazam])
 
 
+class AutoLists(unittest.TestCase):
+    """No list to choose: every track on the sticks is looked for in the recording by its sound."""
+    def test_search_in_blocks_finds_the_same_as_one_long_search(self):
+        import numpy as np
+        L, rng = S.LS, np.random.default_rng(1)
+        m = L.Recording.M
+        for n in (m - 1, m, 4096, 4097, 9000):
+            F = rng.standard_normal((n, L.NB)).astype(np.float32)
+            T = F[max(0, n - m - 7):][:m]
+            got = L.Recording(F).ncc(T if len(T) == m else np.zeros((m, L.NB), np.float32))
+            self.assertEqual(len(got), max(0, n - m + 1))
+            for p in {0, len(got) // 2, len(got) - 1} if n >= m else ():
+                x, y = F[p:p + m], T - T.mean(0)
+                self.assertAlmostEqual(float(got[p]), float((x * y).sum() / np.sqrt((x ** 2).sum() * (y ** 2).sum())), places=4)
+            if n > m + 7:
+                self.assertEqual(int(np.argmax(got)), n - m - 7)
+
+    def test_what_is_heard_is_in_whatever_list_it_was_on(self):
+        def stick(root, *hist):
+            ids = {t: i for i, t in enumerate(dict.fromkeys(t for h in hist for t in h), 1)}
+            return {"root": root, "db": {"tracks": {i: {"title": t, "artist": "Somebody", "length": 200, "path": f"/{t}.mp3"} for t, i in ids.items()},
+                                         "history": {n: {"name": f"HISTORY {n}", "items": [ids[t] for t in h]} for n, h in enumerate(hist, 1)}}}
+        two = [stick("E:", ["Old"], ["One"], ["Two", "Loaded only", "Two (Dub)"]), stick("I:", ["Three", "One"])]
+        with unittest.mock.patch.object(S, "gear_scan", lambda: (two, [])):
+            tracks, lists = S.auto_lists()
+        self.assertEqual([t["title"] for t in tracks], ["Two", "Loaded only", "Two (Dub)", "One", "Old", "Three"])         # each once
+        at = {"One": (900, 1100, 3), "Two": (300, 500, 4), "Two (Dub)": (310, 480, 3), "Three": (600, 900, 5)}
+        with unittest.mock.patch.object(S.LS, "find", lambda f, ts, p: [dict(zip(("start", "end", "score"), at[t["title"]])) if t["title"] in at else None for t in ts]):
+            keep, heard, hists = S.listen_auto("x.mp3", tracks, lists)
+        self.assertEqual([(t["n"], t["title"], t["heard_at"]) for t in keep], [(1, "Two", 300), (2, "Three", 600), (3, "One", 900)])
+        self.assertEqual((heard["found"], sorted(hists)), (3, [["E:", 2], ["E:", 3], ["I:", 1]]))
+
+
 class PlayWithoutLights(unittest.TestCase):
     def test_nothing_tells_a_light_program_what_plays(self):
         self.assertNotIn("strobo", "".join((TMP / "cb" / "app" / f).read_text(encoding="utf-8").lower() for f in ("server.py", "ui.html", "couch.html", "ui/base.js", "ui/sets.js")))
