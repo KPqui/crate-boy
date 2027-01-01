@@ -26,8 +26,7 @@ function fmtTags(t){const p=[];const both=t.ejoin==="+"||t.ejoin==="&";
 function starSvg(on){const c=on?"var(--g0)":"none";return `<svg viewBox="0 0 9 9" shape-rendering="crispEdges"><path d="M4 0h1v2h1v1h3v1h-1v1h-1v2h1v2h-1v-1h-1v-1h-1v1h-1v1h-1v1h-1v-2h1v-2h-1v-1h-1v-1h3v-1h1z" fill="${c}" stroke="var(--g0)" stroke-width=".6"/></svg>`}
 function renderSort(){
   const c=card(),one=sess&&sess.id!=="pile";renderSessPick();
-  $("sess-acts").innerHTML=one?`<button class="btn sm" onclick="copyClaude()" title="Copies everything you said here plus your legend. Paste it into the Claude chat.">COPY FOR CLAUDE</button>
-    <button class="btn sm" onclick="openModal('m-claude')">PASTE FROM CLAUDE</button><button class="btn sm" onclick="delSession(sess.id)">DELETE THIS LIST</button>`:`<span class="muted" style="font-size:16px">Pick one day or recording on the left: then you can hand it to Claude or delete it here.</span>`;
+  $("sess-acts").innerHTML=one?`<button class="btn sm" onclick="delSession(sess.id)">DELETE THIS LIST</button>`:`<span class="muted" style="font-size:16px">Pick one day or recording on the left: then you can delete it here.</span>`;
   $("sort-empty").style.display=c?"none":"";$("sort-main").style.display=c?"":"none";
   if(!c){$("card-pos").textContent="";$("sort-empty").innerHTML=`<b>Nothing needs you here.</b><br><span class="muted">Ratings and notes that are certain go to Rekordbox by themselves. Only the unclear ones stop here.</span>`;return}
   const auto=sess.cards.filter(x=>x.auto&&x.status==="keep"&&!x.exported).length;
@@ -49,7 +48,7 @@ function renderSort(){
   $("matchbox").innerHTML=mb;
   if(!m){const f=$("find");let tt=null;f.oninput=()=>{c.title=f.value;clearTimeout(tt);tt=setTimeout(()=>search(f.value),250);dirty()};}
   $("flags").innerHTML=`<span class="flag ${(c.flags||[]).includes("grid")?"on":""}" onclick="toggleFlag('grid')" title="You mentioned fixing the beat grid: the track goes into a 'fix grid' playlist on import">GRID FIX</span>`;
-  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">${c.source==="claude"?"CLAUDE":"NOTE"}: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${hilite(x,c)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")}</span> ${hilite(c.text,c)}`);
+  $("said").innerHTML=(c.note?`<div class="inv" style="padding:2px 6px;margin-bottom:4px;font-size:17px">NOTE: ${esc(c.note)}</div>`:"")+((c.said&&c.said.length)?c.said.map(([t,x])=>`<span class="mono" style="font-size:7px">${esc(t)}</span> ${hilite(x,c)}`).join("<br>"):`<span class="mono" style="font-size:7px">${esc(c.t||"")}</span> ${hilite(c.text,c)}`);
   // stars
   let sh="";for(let i=1;i<=5;i++)sh+=`<button class="star" onclick="setStars(${i})">${starSvg((c.rating||0)>=i)}</button>`;
   sh+=`<span class="rar">${c.rating==null?"(unchanged)":RARITY[c.rating]}</span><button class="btn sm" style="margin-left:10px" onclick="setStars(null)">KEEP OLD</button>`;
@@ -115,11 +114,6 @@ function dirty(){const s=sess;(s._d=s._d||new Set()).add(card());clearTimeout(s.
 /* saves what you changed; from the pile only those cards, each goes back into its own session */
 async function saveNow(s){clearTimeout(s._t);const ch=[...(s._d||[])];if(!ch.length)return;s._d.clear();
   try{await api("/api/session/save",{session:{...s,_d:undefined,_t:undefined,cards:s.id==="pile"?ch:s.cards}})}catch(e){ch.forEach(c=>s._d.add(c))}}
-async function copyClaude(){const j=await api("/api/prompt?id="+encodeURIComponent(sess.id));
-  try{await navigator.clipboard.writeText(j.text);toast("Copied. Paste it into the Claude chat.")}
-  catch(e){$("claude-in").value=j.text;openModal("m-claude");toast("Copy the text from the box manually.")}}
-async function pasteClaude(){const r=await api("/api/session/claude",{id:sess.id,text:$("claude-in").value});
-  sess=r.session;cur=0;closeModal("m-claude");$("claude-in").value="";toast(r.rebuilt?`${r.updated} tracks from Claude`:`${r.updated} cards updated by Claude`);beep(SFX.keep);renderSort()}
 function openModal(id){$(id).classList.add("on")}function closeModal(id){$(id).classList.remove("on")}
 /* ======================================================= check */
 document.querySelectorAll("#seg-check button").forEach(b=>b.onclick=()=>{checkKind=b.dataset.v;beep(SFX.tick);rateShow()});

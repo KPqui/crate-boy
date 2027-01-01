@@ -586,25 +586,6 @@ def session_notes(s):
     return out
 
 
-def rebuild_from_claude(s, tracks):
-    """Replace the unburned cards with Claude's per-track rows."""
-    notes = session_notes(s)
-    s["notes"] = notes
-    keep = [c for c in s["cards"] if c.get("exported")]
-    new = []
-    for tr in tracks:
-        said = [[t, txt] for t, txt in notes if t in tr["times"]]
-        c = {"id": uuid.uuid4().hex[:6], "t": tr["times"][0] if tr["times"] else "",
-             "text": " / ".join(txt for _, txt in said) or "(no matching lines)", "said": said,
-             "note": tr["note"], "status": "new", "exported": False, "source": "claude",
-             "title": tr["title"], "artist": tr["artist"], "rating": tr["rating"], "tags": tr["tags"],
-             "genre_spec": tr["genre_spec"], "match": None, "cands": []}
-        rematch(c, force=True)
-        new.append(c)
-    s["cards"] = keep + new
-    return len(new)
-
-
 def save_session(s):
     if s["id"] == "pending":
         E.save_json(DATA / "pending.json", s["cards"])
@@ -845,8 +826,7 @@ WISHES = DATA / "wishes.json"
 
 
 def record_wishes(text, source, when=None):
-    """Remarks for Claude/the app ("note to Claude…", "Crate Boy should…") go to a wish list instead of a track.
-    They are also sent to wishes.md in the private repo, where Claude can read them."""
+    """Remarks about the app ("Crate Boy should…") go to a wish list instead of a track. The list stays on this PC."""
     if not E.is_wish(text):
         return
     when = when or dt.datetime.now()
@@ -854,21 +834,9 @@ def record_wishes(text, source, when=None):
         w = E.load_json(WISHES, [])
         if any(x["text"] == text for x in w):
             return
-        w.append({"when": when.strftime("%Y-%m-%d %H:%M"), "source": source, "text": text.strip(), "sent": False})
+        w.append({"when": when.strftime("%Y-%m-%d %H:%M"), "source": source, "text": text.strip()})
         E.save_json(WISHES, w)
     log("wish noted", text[:60])
-
-
-def send_wishes(link):
-    w = E.load_json(WISHES, [])
-    new = [x for x in w if not x.get("sent")]
-    if not new:
-        return
-    link.append_file("wishes.md", "".join(f"- {x['when']} ({x['source']}): {x['text']}\n" for x in new),
-                     "wishes from Crate Boy")
-    for x in w:
-        x["sent"] = True
-    E.save_json(WISHES, w)
 
 
 def my_set_tracklists(most=30):
@@ -1333,7 +1301,7 @@ def _local(iso):
 
 
 def tap_text(m):
-    """Readable line for a tapped entry (shown on the card and sent to Claude, marked [TAPPED])."""
+    """Readable line for a tapped entry (shown on the card, marked [TAPPED])."""
     bits = [f"[TAPPED] Next: {m.get('title', '')}" + (f" by {m['artist']}" if m.get("artist") else "") + "."]
     if m.get("rating"):
         bits.append(f"{m['rating']} stars.")
@@ -1430,7 +1398,7 @@ def link_round():
     # each step on its own: a broken legend or tracklist must never stop the ratings from arriving
     LINK["msg"] = "connected"
     bad = []
-    for what, step in (("Legend", legend), ("Phone inbox", pull), ("Wishes", lambda: send_wishes(link)),
+    for what, step in (("Legend", legend), ("Phone inbox", pull),
                        ("Tracklists for the phone", lambda: send_tracklists(link)),
                        ("Track lookup for the phone", lambda: send_pocket_lib(link)),
                        ("Report to the phone", lambda: send_status(link))):
@@ -3585,7 +3553,7 @@ def set_health():
     """Plain checks on every set brought in, so mistakes show up without listening through them:
     list emptied, Track-ID found nothing, listening check heard too little, Track-ID not using the heard
     minutes, date not matching your pin, starts out of order, a track count that can't be right for the length.
-    Writes health.json (Claude reads it after a GO). Nothing is changed."""
+    Writes health.json. Nothing is changed."""
     pins = gear_pins()
     out_dir = trackid_out()
     v = so808_version()
@@ -4502,12 +4470,6 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/session":
                 s = get_session(q.get("id", ""))
                 return self.send(s if s else {"error": "not found"}, 200 if s else 404)
-            if u.path == "/api/prompt":
-                s = get_session(q.get("id", ""))
-                if s["id"] == "pending":
-                    cards = [c for c in s["cards"] if c["status"] != "skip"]
-                    return self.send({"text": E.claude_prompt(cards)})
-                return self.send({"text": E.claude_prompt_full(session_notes(s))})
             if u.path == "/api/search":
                 lib = library()
                 return self.send(lib.search(q.get("q", ""), q.get("a", ""), 8) if lib else [])
@@ -4851,29 +4813,6 @@ class H(BaseHTTPRequestHandler):
                 else:
                     (SESS / f"{safe(d['id'])}.json").unlink(missing_ok=True)
                 return self.send({"ok": True})
-            if u.path == "/api/session/claude":
-                s = get_session(d["id"])
-                tracks = E.parse_claude_tracks(d.get("text", ""))
-                if tracks is not None and s["id"] != "pending":
-                    n = rebuild_from_claude(s, tracks)
-                    save_session(s)
-                    return self.send({"ok": True, "updated": n, "rebuilt": True, "session": get_session(d["id"])})
-                got = E.parse_claude_csv(d.get("text", ""))
-                n = 0
-                for c in s["cards"]:
-                    g = got.get(c["id"])
-                    if not g:
-                        continue
-                    n += 1
-                    retitle = (g["title"] and E.norm(g["title"]) != E.norm(c.get("title"))) or \
-                              (g["artist"] and E.norm(g["artist"]) != E.norm(c.get("artist")))
-                    c.update({k: v for k, v in g.items() if v not in ("", None) or k == "genre_spec"})
-                    c["source"] = "claude"
-                    if retitle:
-                        c["match"] = None
-                        rematch(c, force=True)
-                save_session(s)
-                return self.send({"ok": True, "updated": n, "session": get_session(d["id"])})
             if u.path == "/api/ratefolder":
                 n = max(1, min(500, int(d.get("n") or 50)))
                 with LOCK:

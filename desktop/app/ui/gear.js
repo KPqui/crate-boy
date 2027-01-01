@@ -1,7 +1,7 @@
 /* Crate Boy · gear.js: settings */
 async function loadWishes(){try{const w=await api("/api/wishes");
-  $("wishes").innerHTML=(w.length?w.slice().reverse().slice(0,6).map(x=>`<div style="margin-bottom:5px">${x.sent?"✓":"…"} <span class="muted">${esc(x.when.slice(5))}</span> ${esc(x.text)}</div>`).join(""):'<span class="muted">Say "note to Claude: …" or "Crate Boy should …" in any voice note.</span>')+
-  '<div class="muted" style="font-size:14px;margin-top:4px">✓ = in your private repo (wishes.md). Ask Claude to "check my Crate Boy wishes".</div>'}catch(e){}}
+  $("wishes").innerHTML=(w.length?w.slice().reverse().slice(0,6).map(x=>`<div style="margin-bottom:5px"><span class="muted">${esc(x.when.slice(5))}</span> ${esc(x.text)}</div>`).join(""):'<span class="muted">Say "Crate Boy should …" in any voice note.</span>')+
+  '<div class="muted" style="font-size:14px;margin-top:4px">Kept on this PC only.</div>'}catch(e){}}
 setInterval(()=>{if(view==="gear")loadWishes()},10000);
 /* ======================================================= dig */
 function setSeg(id,val){document.querySelectorAll("#"+id+" button").forEach(b=>b.classList.toggle("on",b.dataset.v===val))}

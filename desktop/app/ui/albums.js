@@ -26,7 +26,7 @@ let wDJ=new Set();function wToggleDJ(d){d===""?wDJ.clear():wDJ.has(d)?wDJ.delete
 function renderWants(){
   if(!W)return;
   const L=$("w-list");
-  if(W.error&&!W.albums.length){L.innerHTML=`<div class="box">${esc(W.error)}<br><span class="muted">Ask Claude to export your TIDAL "All Nights" playlist with albums.</span></div>`;$("w-sum").textContent="";$("w-more").style.display="none";return}
+  if(W.error&&!W.albums.length){L.innerHTML=`<div class="box">${esc(W.error)}<br><span class="muted">Export your TIDAL playlist with albums from Pocket Track-ID, or drop that file into the IN folder.</span></div>`;$("w-sum").textContent="";$("w-more").style.display="none";return}
   const A=W.albums,c={dig:0,part:0,got:0,have:0,maybe:0};A.forEach(a=>c[a.status]=(c[a.status]||0)+1);
   const LK=W.lookup||{};clearTimeout(wPoll);if((LK.busy||W.arrived_busy)&&view==="albums"&&alTab==="dig")wPoll=setTimeout(()=>loadWants(true),W.arrived_busy?3000:8000);
   $("w-sum").innerHTML=`${A.length} RELEASES · ${c.dig} TO DIG · ${c.part} PART OWNED · ${c.got} GOT (NOT IMPORTED) · ${c.have} IN CRATE · ${c.maybe} MAYBE<br><span class="muted">${esc(W.source)} ${esc(W.updated||"")} · checked against ${esc(W.collection||"no collection")}</span>`+

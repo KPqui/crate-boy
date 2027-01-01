@@ -933,6 +933,14 @@ class HeardEnds(unittest.TestCase):
             self.assertIn("not up to date", S.run_trackid("x.mp3", {}, no_shazam=False))
 
 
+class NothingForAnOutsideService(unittest.TestCase):
+    def test_no_button_or_call_hands_data_to_claude(self):
+        import re
+        APP = HERE.parent / "desktop" / "app"
+        text = "".join(f.read_text(encoding="utf-8") for f in [*APP.glob("*.py"), *APP.glob("*.html"), *APP.glob("ui/*.js"), APP.parent / "CrateBoy.bat"])
+        self.assertEqual(re.findall(r"(?i)(?:for|from|to|ask) claude|claude\.ai|anthropic|/api/prompt|send_wishes|wishes\.md", text), [])
+
+
 class PlayWithoutLights(unittest.TestCase):
     def test_nothing_tells_a_light_program_what_plays(self):
         self.assertNotIn("strobo", "".join((TMP / "cb" / "app" / f).read_text(encoding="utf-8").lower() for f in ("server.py", "ui.html", "couch.html", "ui/base.js", "ui/sets.js")))

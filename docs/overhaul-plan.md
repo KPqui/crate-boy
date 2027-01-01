@@ -28,7 +28,7 @@ in SORT. Tapped ratings, which are the most certain of all, do not.
 | CRATE next quests | merge | Becomes the to-do list that HOME is built around. |
 | CRATE music for the phone | keep | One button, stays on HOME. |
 | CRATE level, XP, streak | keep, small | One line at the top; it costs nothing and is part of the character. |
-| CRATE wishes for Claude | merge | Moves to SETTINGS as a short list. |
+| CRATE wish list | merge | Moves to SETTINGS as a short list, kept on the PC. |
 | **DIG** drop zone and IN folder | automate | A dropped file is recognised and handled at once, without a LISTEN or MAKE CARDS click. |
 | DIG phone link and arrivals | merge | The state shows on HOME, the key goes to SETTINGS. |
 | DIG ears (model, language) | merge | Set once, so it belongs in SETTINGS. |
@@ -38,7 +38,7 @@ in SORT. Tapped ratings, which are the most certain of all, do not.
 | DESK notes list, tick, SORT SELECTED | automate | Every note and rating becomes a card by itself. |
 | DESK legend | merge | Sits next to the card in RATE. |
 | **SORT** card with stars, letters, genre | keep | This is the heart, but it only shows the unclear cards. |
-| SORT copy for / paste from Claude | keep, hidden | A fallback under "more", because everyday use must work without Claude. |
+| SORT copy and paste for an outside chat | removed | Nothing is handed to an outside service; cards are edited by hand. |
 | SORT re-draft | remove | Cards are rebuilt automatically when the rules change; edited ones stay. |
 | SORT pending pile | automate | Tracks you do not own yet wait silently and return when they are in the collection. |
 | **SAVE** burn button and two tick boxes | remove | GO already makes the import file by itself and checks that the export is fresh. |
@@ -103,7 +103,7 @@ All files in OUT stay as they are. Before the first start of the new version Cra
    folder are all on HOME.
 3. Done in 2.32.0: read Rekordbox directly, only reading. If it fails, the last export is used.
 4. Built for the version after 2.35.0, not released yet: RATE from DESK + SORT + CHECK. All open cards are one pile; single days and
-   recordings, copy and paste for Claude and deleting are in its picker and under MORE.
+   recordings, deleting are in its picker and under MORE.
 5. Built for the version after 2.35.0, not released yet: SETS from GO + PLAY, NEW MUSIC from INTAKE + WANTS, SETTINGS. The page code is
    one file per screen in `desktop/app/ui/`. Kept although the table says merge: the order "most played" in NEW MUSIC.
    Not built yet: SETS starting by itself when card and stick are plugged in.

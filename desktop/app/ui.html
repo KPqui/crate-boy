@@ -536,7 +536,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
             <div class="drop" id="drop">DROP STUFF HERE<br><span style="font-size:8px">VOICE MEMO · NOTES .TXT · REKORDBOX COLLECTION .XML</span><br><span style="font-family:var(--vt);font-size:18px">or anywhere on this window. Recordings and notes turn into cards by themselves.</span></div>
             <h3>IN FOLDER <button class="btn sm" onclick="api('/api/open',{what:'in'})">OPEN</button></h3>
             <div class="list" id="files"></div>
-            <h3>WISHES FOR CLAUDE</h3>
+            <h3>IDEAS FOR THE APP</h3>
             <div class="box" id="wishes" style="font-size:16px;line-height:1"></div>
             <p class="muted" id="bkline" style="font-size:16px"></p>
           </div>
@@ -544,12 +544,6 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
       </div>
 
       <!-- modals -->
-      <div class="modal" id="m-claude"><div class="box">
-        <h2>PASTE FROM CLAUDE</h2>
-        <p style="margin:0 0 8px;font-size:19px">Paste Claude's whole answer. Crate Boy picks out the table and <b>rebuilds the cards of this session</b> from it: one card per track, add-ons and corrections already merged. Cards you already burned stay untouched.</p>
-        <textarea id="claude-in" rows="12"></textarea>
-        <div class="actions"><button class="btn" onclick="closeModal('m-claude')">CANCEL</button><button class="btn dark" onclick="pasteClaude()">APPLY</button></div>
-      </div></div>
       <div class="toast" id="toast"></div>
       <div class="lvlup" id="lvlup"><div style="font-size:26px">LEVEL UP!</div><div id="lvl-name" style="font-size:14px"></div><div style="font-size:9px">PRESS A</div></div>
     </div>

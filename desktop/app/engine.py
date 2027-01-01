@@ -183,7 +183,7 @@ TEST_NOTE = re.compile(r"(?i)^\W*(?:test(?:ing)?|one,? two|check(?:ing)?|hello|h
 MID_START = re.compile(r"(?i)(?<=[.!?,])\s+(?=(?:next\b|now (?:i'?m )?(?:listening to|playing)\b))")
 
 
-# remarks meant for Claude / the app itself, not for a track
+# remarks about the app itself, not for a track
 WISH_RE = re.compile(r"(?i)\b(?:(?:note|message|wish|idea|request) (?:to|for) claud(?:e|ia)|hey,? claud(?:e|ia)|claud(?:e|ia),|"
                      r"crate ?boy (?:wish|idea|feature|should|could|needs?)|wish for (?:the|crate) ?(?:app|boy)|"
                      r"feature (?:request|idea|wish)|for the app\b|app (?:wish|idea|should|could))")
@@ -223,7 +223,7 @@ def segment_notes(notes, playing=None):
         pieces = [p.strip() for p in MID_START.split(txt) if p.strip()]
         play = None if LOOK_BACK.search(txt) else (playing or {}).get((t, txt))
         for piece in pieces:
-            if is_wish(piece):              # meant for Claude, collected separately (server.record_wishes)
+            if is_wish(piece):              # about the app, collected separately (server.record_wishes)
                 continue
             for sub in split_notes(piece) or [piece]:
                 if play and (THIS_ONE.match(sub) or not starts_track(sub)):
@@ -751,89 +751,6 @@ def build_import_xml(lib, updates, out_path, playlist_name, extra_playlists=None
     ET.indent(root)
     ET.ElementTree(root).write(out_path, encoding="UTF-8", xml_declaration=True)
     return n
-
-
-# ---------------------------------------------------------------- Claude round trip
-def _legend_line():
-    return "  ".join(f"{k}={v}" for k, v in LEGEND.items()) or "(legend not loaded - connect the phone link / GitHub in Crate Boy)"
-
-
-def claude_prompt(cards):
-    lines = [
-        "Crate Boy notes - translate into my Rekordbox tags.",
-        f"Legend: {_legend_line()}",
-        "Format: ENERGY / VIBES / ELEMENTS / ROLE, letters joined by '-'. Vibes in order W-D-I-F-U-S-C-G-Q-@-T-Y. "
-        "Elements $-X-V. Roles O-B-R-E. Leave out empty segments.",
-        *RULES,
-        "Return ONLY a CSV code block with header: id,title,artist,rating,comment,genre",
-        "",
-    ]
-    for c in cards:
-        lines.append(f"{c['id']} | {c.get('t', '')} | {c['text']}")
-    return "\n".join(lines)
-
-
-def claude_prompt_full(notes):
-    """Whole transcript -> one prompt. Claude finds the tracks, merges add-ons and corrections."""
-    lines = [
-        "CRATE BOY - full transcript of a listening/DJ session. Turn it into one row per track for my Rekordbox tags.",
-        f"Legend: {_legend_line()}",
-        "Tag format: ENERGY / VIBES / ELEMENTS / ROLE, letters joined by '-'. Vibes in order W-D-I-F-U-S-C-G-Q-@-T-Y. "
-        "Elements $-X-V. Roles O-B-R-E. Leave out empty segments.",
-        *RULES,
-        "Lines starting with [TAPPED] were entered by tapping on the phone: copy their title, artist, rating, tags and "
-        "genre exactly. Their 'Misc' text is my free description: add a letter from it only if it clearly says so, and "
-        "mention that in note.",
-        "Return ONLY a CSV code block with header: title,artist,rating,comment,genre,times,note",
-        "times = the timestamps of every line you used for that track, space-separated. note = short, only if something is unclear.",
-        "",
-        "TRANSCRIPT:",
-    ]
-    for t, txt in notes:
-        lines.append(f"[{t}] {txt}")
-    return "\n".join(lines)
-
-
-def parse_claude_tracks(text):
-    """Claude's per-track CSV (rebuild mode) -> list of card fields, or None if it isn't that format."""
-    text = re.sub(r"```[a-zA-Z]*", "", text or "")
-    m = re.search(r"(?im)^\s*title\s*,\s*artist\s*,", text)
-    if not m:
-        return None
-    rows = list(csv.DictReader(io.StringIO(text[m.start():].strip())))
-    out = []
-    for r in rows:
-        r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items() if k}
-        if not (r.get("title") or r.get("comment")):
-            continue
-        rating = r.get("rating", "")
-        out.append({
-            "title": r.get("title", ""), "artist": r.get("artist", ""),
-            "rating": int(float(rating)) if re.fullmatch(r"\d+(\.\d+)?", rating) else None,
-            "tags": parse_tags(r.get("comment", ""))[0], "genre_spec": r.get("genre", ""),
-            "times": r.get("times", "").split(), "note": r.get("note", ""),
-        })
-    return out
-
-
-def parse_claude_csv(text):
-    text = re.sub(r"```[a-zA-Z]*", "", text or "")
-    start = text.lower().find("id,")
-    if start < 0:
-        raise ValueError("No CSV header 'id,title,...' found in the pasted text.")
-    rows = list(csv.DictReader(io.StringIO(text[start:].strip())))
-    out = {}
-    for r in rows:
-        r = {(k or "").strip().lower(): (v or "").strip() for k, v in r.items()}
-        if not r.get("id"):
-            continue
-        rating = r.get("rating", "")
-        out[r["id"]] = {
-            "title": r.get("title", ""), "artist": r.get("artist", ""),
-            "rating": int(float(rating)) if re.fullmatch(r"\d+(\.\d+)?", rating) else None,
-            "tags": parse_tags(r.get("comment", ""))[0], "genre_spec": r.get("genre", ""),
-        }
-    return out
 
 
 # ---------------------------------------------------------------- small persistence helpers
