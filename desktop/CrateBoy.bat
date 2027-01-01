@@ -62,7 +62,7 @@ echo   Installing / updating the parts Crate Boy needs...
 if errorlevel 1 (
   echo.
   echo   Installing failed. The error is shown above.
-  echo   Take a screenshot of this window and send it to Claude.
+  echo   Take a screenshot of this window and keep it. Your music and data are not changed.
   pause
   exit /b 1
 )

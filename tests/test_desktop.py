@@ -921,6 +921,18 @@ class AutoLists(unittest.TestCase):
         self.assertEqual((heard["found"], sorted(hists)), (3, [["E:", 2], ["E:", 3], ["I:", 1]]))
 
 
+class HeardEnds(unittest.TestCase):
+    def test_list_says_how_long_a_track_was_heard(self):
+        text = S.DV.csv_text([{"n": 1, "title": "One", "artist": "Me", "heard_at": 60, "heard_to": 3725.4}, {"n": 2, "title": "Two", "artist": "Me", "heard_at": None}])
+        self.assertIn("Start In Set,Heard To In Set", text)
+        self.assertIn("0:01:00,1:02:05", text)
+
+    def test_old_track_id_is_not_asked_to_search_everything(self):
+        with unittest.mock.patch.object(S, "so808_version", lambda: "2.3.4"), unittest.mock.patch.object(S.E, "load_json", lambda p, d: {"k": {"mp3": "x.mp3", "tracks": [{"heard_at": 5}]}}), \
+                unittest.mock.patch.object(S, "_so808_call", side_effect=AssertionError("must not run")):
+            self.assertIn("not up to date", S.run_trackid("x.mp3", {}, no_shazam=False))
+
+
 class PlayWithoutLights(unittest.TestCase):
     def test_nothing_tells_a_light_program_what_plays(self):
         self.assertNotIn("strobo", "".join((TMP / "cb" / "app" / f).read_text(encoding="utf-8").lower() for f in ("server.py", "ui.html", "couch.html", "ui/base.js", "ui/sets.js")))

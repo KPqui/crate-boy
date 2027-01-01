@@ -23,7 +23,7 @@ function renderDig(){
     jh=`<div class="mono" style="margin-bottom:8px">${esc((j.file||"").toUpperCase())}</div>
     <div class="bar"><i style="width:${j.progress||0}%"></i></div><div style="margin-top:6px">${esc(j.msg||"")}</div>`;
     if(j.state==="done"&&j.session)jh+=`<div style="margin-top:8px"><button class="btn dark" onclick="openSession('${j.session}')">LOOK AT THEM ▶</button></div>`;
-    if(j.state==="error")jh+=`<div style="margin-top:8px" class="muted">If it keeps failing, start CrateBoy_debug.bat and screenshot the window for Claude.</div>`;
+    if(j.state==="error")jh+=`<div style="margin-top:8px" class="muted">If it keeps failing, start CrateBoy_debug.bat to see the reason.</div>`;
     if(busy)jh+=`<div class="muted" style="margin-top:6px;font-size:17px">You can close the window: it keeps going and the cards show up in CARDS.</div>`;
   }
   $("job").innerHTML=jh;$("job").style.display=jh?"":"none";

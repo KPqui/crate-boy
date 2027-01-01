@@ -2829,7 +2829,7 @@ def listen_check(mp3, tracks):
         elif r["start"] is None:
             dropped.append(f"{t.get('artist', '')} - {t.get('title', '')}")
         else:
-            keep.append(dict(t, heard_at=r["start"], heard_sure=r.get("sure", False)))
+            keep.append(dict(t, heard_at=r["start"], heard_to=r.get("end") if r.get("sure") else None, heard_sure=r.get("sure", False)))
     found = sum(1 for t in keep if t.get("heard_at") is not None)
     if found < max(1, 0.4 * len(chk)):
         # heard too little to trust (wrong list for this recording, or a recording it can't follow): the stick list
@@ -2869,7 +2869,7 @@ def listen_auto(mp3, tracks, lists):
     heard. Returns (tracks with heard_at, summary, [[root, list]] that explain them)."""
     GEAR.update(step="LISTENING CHECK", done=0, total=100)
     res = LS.find(mp3, tracks, lambda f: GEAR.update(done=int(f * 100)))
-    got = sorted((dict(t, heard_at=r["start"], heard_sure=True, _r=r) for t, r in zip(tracks, res) if r), key=lambda t: t["_r"]["start"])
+    got = sorted((dict(t, heard_at=r["start"], heard_to=r["end"], heard_sure=True, _r=r) for t, r in zip(tracks, res) if r), key=lambda t: t["_r"]["start"])
     keep = []
     for t in got:                                       # two versions of one song at the same spot: the better match
         twin = next((x for x in keep if min(x["_r"]["end"], t["_r"]["end"]) - t["_r"]["start"] > 0.6 * min(x["_r"]["end"] - x["_r"]["start"], t["_r"]["end"] - t["_r"]["start"])
@@ -2891,8 +2891,31 @@ def listen_auto(mp3, tracks, lists):
     return keep, {"found": len(keep), "of": len(keep), "looked": len(tracks), "auto": True, "dropped": [], "on": time.strftime("%Y-%m-%d %H:%M"), "v": LISTEN_V}, hists
 
 
+def heard_ends(mp3):
+    """A set brought in before 2.36.5 knows when its tracks start, not how long they were heard. Before Shazam is asked,
+    they are listened for once more (here on the PC, sticks plugged in), so it is only asked about the rest."""
+    done = E.load_json(SETS_IN, {})
+    rec = next((r for r in done.values() if r.get("mp3") == str(mp3)), None)
+    todo = [t for t in (rec or {}).get("tracks") or [] if t.get("heard_at") is not None and t.get("heard_to") is None]
+    if not todo:
+        return
+    roots = [Path(s["root"]) for s in gear_scan()[0] if not s.get("error")]
+    have = [(t, f) for t in todo for f in [next((r / t["path"].lstrip("/\\") for r in roots if t.get("path") and (r / t["path"].lstrip("/\\")).is_file()), None)] if f]
+    if not have:
+        return
+    res = LS.find(mp3, [dict(t, file=str(f)) for t, f in have])
+    end = {id(t): r["end"] for (t, _), r in zip(have, res) if r and abs(r["start"] - t["heard_at"]) < 30}
+    tracks = [dict(t, heard_to=end.get(id(t), t.get("heard_to"))) for t in rec["tracks"]]
+    Path(mp3).with_suffix(".csv").write_text(DV.csv_text(tracks), encoding="utf-8-sig")
+    for r in done.values():
+        if r.get("mp3") == str(mp3):
+            r["tracks"] = tracks
+    E.save_json(SETS_IN, done)
+    log("heard ends", Path(mp3).name, f"{len(end)} of {len(todo)}")
+
+
 def _rec_tracks(tracks):
-    return [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed", "heard_at")}
+    return [{k2: t.get(k2) for k2 in ("n", "artist", "title", "album", "label", "bpm", "key", "length", "stars", "path", "placed", "heard_at", "heard_to")}
             for t in tracks]
 
 
@@ -3330,6 +3353,15 @@ def run_trackid(mp3, it, no_shazam, force=False):
     """Track-ID on one set in my sets. If Pocket Track-ID is open, it runs there (its window shows it);
     otherwise Crate Boy starts Track-ID's engine itself, hidden. Returns "" when done, else what went wrong."""
     mp3 = Path(mp3)
+    if not no_shazam:                              # only ask Shazam about what was not heard already
+        rec = next((r for r in E.load_json(SETS_IN, {}).values() if r.get("mp3") == str(mp3)), {})
+        if any(t.get("heard_at") is not None for t in rec.get("tracks") or []):
+            if _ver(so808_version()) < SO808_SKIPS:
+                return "Pocket Track-ID is not up to date, it would ask Shazam about every track. Open it once (it updates itself), close it, and press GO again"
+            try:
+                heard_ends(mp3)
+            except Exception:
+                log("heard ends failed", traceback.format_exc())
     rel = f"my sets/{mp3.name}"
     for _ in range(240):                           # Track-ID busy with another batch: wait up to ~2 h for it
         try:
@@ -3522,6 +3554,7 @@ def go_start(d):
 
 
 # ---------------------------------------------------------------- CHECK-UP: is every set really right?
+SO808_SKIPS = (2, 3, 5)        # Track-ID that leaves out what Crate Boy heard
 SO808_NEED = (2, 3, 4)          # Track-ID that takes Crate Boy's heard minutes
 HEALTH = DATA / "health.json"
 
@@ -3532,6 +3565,13 @@ def _hms_s(x):
         return p[0] * 3600 + p[1] * 60 + p[2] if len(p) == 3 else p[0] * 60 + p[1]
     except (ValueError, IndexError):
         return None
+
+
+def _ver(v):
+    try:
+        return tuple(int(x) for x in v.split(".")[:3])
+    except ValueError:
+        return ()
 
 
 def so808_version():
