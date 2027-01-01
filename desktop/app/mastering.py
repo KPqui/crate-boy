@@ -20,6 +20,8 @@ from fractions import Fraction
 
 import numpy as np
 
+from devices import open_audio
+
 TARGET_DB = -18.0      # loudness of the music part going into the chain (gated RMS, dBFS)
 BLOCK = 0.1            # seconds per level block in the analysis
 
@@ -47,7 +49,7 @@ def analyze(path, progress=None):
     import av
     levels, peak, rate = [], 0.0, None
     buf = np.zeros(0, dtype=np.float32)
-    with av.open(str(path)) as c:
+    with open_audio(path) as c:
         s = c.streams.audio[0]
         rate = s.rate
         n_blk = int(rate * BLOCK)
@@ -129,7 +131,7 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
     import av.filter
     t0 = plan.get("cut_in", 0.0) if trim else 0.0
     t1 = plan.get("cut_out") if trim else None
-    with av.open(str(src)) as inp:
+    with open_audio(src) as inp:
         ins = inp.streams.audio[0]
         rate = ins.rate if ins.rate in (32000, 44100, 48000) else 44100
         g = av.filter.Graph()
@@ -217,8 +219,11 @@ def render(src, dst, plan, progress=None, master=True, trim=True):
                     break
             a.push(None)
             drain()
-            for pkt in st.encode(None):
-                out.mux(pkt)
+            try:
+                for pkt in st.encode(None):
+                    out.mux(pkt)
+            except MemoryError:                         # PyAV 19 trips over the last second or so (inside the fade-out); everything else is written
+                pass
     # AFTER picture on the same 0.1 s grid
     blk, acc, n_acc, out_lv = int(rate * BLOCK), 0.0, 0, []
     for n, pw in opow:

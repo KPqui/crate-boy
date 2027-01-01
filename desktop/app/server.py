@@ -2436,7 +2436,31 @@ def _winname(s):
 
 
 def _take_key(t):
-    return f"{t['name']}|{t['bytes']}"
+    return t.get("key") or f"{t['name']}|{t['bytes']}"
+
+
+def gear_scan():
+    """Sticks and recorder cards. A recording is known by its name and size; but the H6 counts from 1 again on an empty card
+    and cuts long nights into parts of exactly the same size. So one that began at another time than the one brought in
+    under that name is a new one, with a key of its own."""
+    sticks, recs = DV.scan()
+    done, clk = E.load_json(SETS_IN, {}), E.load_json(H6_CLOCK, {}).get("off")
+    for t in (t for r in recs for t in r.get("takes", [])):
+        k, c = _take_key(t), t.get("clock")
+        rec = done.get(k)
+        if not rec or not c:
+            continue
+        was = (rec.get("clocks") or {}).get(k)
+        if was is not None:
+            other = abs(was - c) > 12 * 3600
+        else:                                           # brought in by an older version: it cannot have begun after that
+            try:
+                other = clk is not None and dt.datetime.fromtimestamp(c) + dt.timedelta(days=clk) > dt.datetime.strptime(rec["on"], "%Y-%m-%d %H:%M")
+            except (KeyError, ValueError, OverflowError, OSError):
+                other = False
+        if other:
+            t["key"] = f"{k}|{int(c)}"
+    return sticks, recs
 
 
 def _fits(h, secs):
@@ -2584,7 +2608,7 @@ def gear_anchors(sticks, takes, day_of, span_of=None):
 
 
 def gear_state():
-    sticks, recs = DV.scan()
+    sticks, recs = gear_scan()
     done = E.load_json(SETS_IN, {})
     seen = E.load_json(GEAR_SEEN, {})
     n_seen = len(seen)
@@ -2649,7 +2673,7 @@ def gear_state():
 
 
 def _stick(root):
-    for s in DV.scan()[0]:
+    for s in gear_scan()[0]:
         if s["root"] == root and not s.get("error"):
             return s
     return None
@@ -2713,7 +2737,7 @@ def gear_preview(take_id):
     """Listen through a recording (read only) and say where it would cut and fade, with a level picture."""
     if GEAR["busy"]:
         return {"error": "Busy bringing a set in, try again in a moment."}
-    take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == take_id), None)
+    take = next((t for r in gear_scan()[1] for t in r.get("takes", []) if t["id"] == take_id), None)
     if not take:
         return {"error": "That recording is not on a plugged-in card any more."}
 
@@ -2748,7 +2772,7 @@ def _pick_tracks(d):
 def gear_retrack(d):
     """Swap the tracklist of a set that was already brought in (wrong history picked). The MP3 stays as it is;
     the old list is kept next to it as .csv.old. Track-ID has to run again on the set afterwards."""
-    take = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
+    take = next((t for r in gear_scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
     done = E.load_json(SETS_IN, {})
     rec = done.get(_take_key(take)) if take else None
     if not rec or not Path(rec.get("mp3", "")).is_file():
@@ -2820,7 +2844,7 @@ def _rec_tracks(tracks):
 def _relocate(hists, tracks):
     """Stick histories by content, not by drive letter: if a stick now sits on another letter (or the history
     is on a copy of it), the history whose tracks match the set's list best is used."""
-    sticks = [x for x in DV.scan()[0] if not x.get("error")]
+    sticks = [x for x in gear_scan()[0] if not x.get("error")]
     want = {E.norm(t.get("title")) for t in tracks if t.get("title")}
     out = []
     for root, hid in hists:
@@ -2885,14 +2909,14 @@ def _join_takes(parts, dst):
     total = sum(t.get("secs") or 0 for t in parts) or 1
     done = 0.0
     GEAR.update(step="JOINING", done=0, total=100)
-    with av.open(str(parts[0]["wav"])) as c0:
+    with DV.open_audio(parts[0]["wav"]) as c0:
         rate = c0.streams.audio[0].rate
     rs = av.AudioResampler(format="flt", layout="stereo", rate=rate)
     with av.open(str(dst), "w", format="w64") as out:
         st = out.add_stream("pcm_f32le", rate=rate)
         st.layout = "stereo"
         for t in parts:
-            with av.open(str(t["wav"])) as c:
+            with DV.open_audio(t["wav"]) as c:
                 for fr in c.decode(c.streams.audio[0]):
                     for f in rs.resample(fr):
                         f.pts = None
@@ -2910,7 +2934,7 @@ def gear_bring(d, wait=False):
     wait=True (GO) runs it right here and returns the result instead of starting a background job."""
     if GEAR["busy"]:
         return {"error": "Already bringing a set in."}
-    alltakes = {t["id"]: t for r in DV.scan()[1] for t in r.get("takes", [])}
+    alltakes = {t["id"]: t for r in gear_scan()[1] for t in r.get("takes", [])}
     take = alltakes.get(d.get("take"))
     if not take:
         return {"error": "That recording is not on a plugged-in card any more."}
@@ -2978,7 +3002,8 @@ def gear_bring(d, wait=False):
             rec = {"name": mp3.stem, "on": time.strftime("%Y-%m-%d %H:%M"), "take": " + ".join(t["name"] for t in parts), "mp3": str(mp3), "check": qc,
                    "sure": bool(d.get("sure")), "day": d.get("day", ""), "listened": heard,
                    "history": f"{d.get('root')} {d.get('hname', '')}".strip() if tracks else "", "hists": hists,
-                   "b2b": partner, "tracks": _rec_tracks(tracks), "mastered": how["master"], "plan": how}
+                   "b2b": partner, "shazam": bool(d.get("shazam")), "tracks": _rec_tracks(tracks), "mastered": how["master"], "plan": how,
+                   "clocks": {_take_key(t): t.get("clock") for t in parts}}
             done = E.load_json(SETS_IN, {})
             for t in parts:
                 done[_take_key(t)] = rec
@@ -3075,7 +3100,7 @@ def _go_pending_trackid():
         seen.add(rec["name"])
         lst = mp3.with_suffix(".csv")
         if not _analysed(rec["name"]):
-            out.append({"name": rec["name"], "mp3": str(mp3), "list": lst.is_file()})
+            out.append({"name": rec["name"], "mp3": str(mp3), "list": lst.is_file() and not rec.get("shazam")})
             continue
         if not current or redone.get(rec["name"]) == v:
             continue
@@ -3085,8 +3110,19 @@ def _go_pending_trackid():
         except OSError:
             stale = False
         if stale or _tid_times_off(_tid_rows(rec["name"]), rec.get("tracks") or []):
-            out.append({"name": rec["name"], "mp3": str(mp3), "list": lst.is_file(), "force": True, "again": True})
+            out.append({"name": rec["name"], "mp3": str(mp3), "list": lst.is_file() and not rec.get("shazam"), "force": True, "again": True})
     return out
+
+
+def _goes_on(a, b):
+    """b is the recording a going on: a part of the same folder, or a full file (the H6 cuts at 2 GB) with b right after it."""
+    if a.get("folder") != b.get("folder"):
+        return False
+    if a.get("num") == b.get("num"):
+        return True
+    if not a.get("clock") or not b.get("clock") or (a.get("bytes") or 0) < 1.9e9:
+        return False
+    return abs(b["clock"] - a["clock"] - (a.get("secs") or 0)) < 120
 
 
 def go_plan(g=None):
@@ -3097,13 +3133,18 @@ def go_plan(g=None):
     st = settings()
     skip = set(st.get("go_skip", []))
     me = (st.get("dj_name") or "").strip()
-    takes = [t for r in g["recorders"] for t in r["takes"]]
+    takes = [dict(t, root=r["root"]) for r in g["recorders"] for t in r["takes"]]
+    prev = prev_k = None
     hk = lambda t: (t.get("day", ""), tuple((x["root"], int(x["id"])) for x in (t.get("suggest") or [])))
     groups = collections.OrderedDict()
     for t in sorted(takes, key=lambda t: (t.get("folder", ""), t.get("num", 0))):
         k = hk(t)
-        groups.setdefault(k if k[1] else ("one", t["id"]), []).append(t)
-    items = []
+        k = k if k[1] else ("one", t["id"])
+        if prev and prev["root"] == t["root"] and _goes_on(prev, t):
+            k = prev_k                                  # the next part of the same night, whatever list fits it
+        prev, prev_k = t, k
+        groups.setdefault(k, []).append(t)
+    items, left = [], []
     for k, ts in groups.items():
         fresh = [t for t in ts if not t.get("brought")]
         pinned = all(t.get("pin") is not None for t in ts)
@@ -3123,6 +3164,7 @@ def go_plan(g=None):
         ts = ts if redo else fresh
         secs = sum(t.get("secs") or 0 for t in ts)
         if secs < GO_MIN_SECS:
+            left.append({"rec": " + ".join(t["name"] for t in ts), "length": DV.nice_len(secs), "gb": round(sum(t.get("bytes") or 0 for t in ts) / 1e9, 1)})
             continue
         t0 = ts[0]
         sg = t0.get("suggest") or []
@@ -3138,7 +3180,7 @@ def go_plan(g=None):
             name = name.replace(" - ", f" - {me} b2b {b2b} - ".replace("  ", " "), 1)
         sure = bool(sg) and all(x.get("sure") for x in sg)
         items.append({"take": t0["id"], "more": [t["id"] for t in ts[1:]], "key": _take_key(t0), "rec": " + ".join(t["name"] for t in ts),
-                      "length": DV.nice_len(secs), "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
+                      "length": DV.nice_len(secs), "secs": secs, "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
                       "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")), "name": name, "b2b": b2b,
                       "kind": "fix" if redo else "new", "was": sorted({w for w in was if w}), "pinned": pinned,
                       "on": _take_key(t0) not in skip and t0["id"] not in skip and ((bool(sg) and (pinned or sure)) or (redo and pinned and not sg)),
@@ -3170,6 +3212,9 @@ def go_plan(g=None):
     return {"new": items, "trackid": [x for x in _go_pending_trackid() if x["name"] not in redone], "dest_ok": g["dest_ok"], "dest": g["dest"],
             "cards": len(g["recorders"]), "sticks": len(g["sticks"]), "busy": GEAR["busy"],
             "so808": (so808_dir() / "app" / "trackid.py").is_file(), "go": go_state(),
+            "left": left, "me": me, "partners": st.get("b2b_partners", []),
+            "hist": [{"root": x["root"], "label": x.get("label", ""), "lists": [{"id": h["id"], "name": h["name"], "n": h["n"], "first": h.get("first", "")} for h in reversed(x["histories"])][:12]}
+                     for x in g["sticks"] if not x.get("error")],
             "chips": {"cards": [{"root": r["root"], "n": len(r["takes"])} for r in g["recorders"]],
                       "sticks": [{"root": x["root"], "label": x.get("label", ""), "n": len(x["histories"]), "error": x.get("error", "")}
                                  for x in g["sticks"]]}}
@@ -3286,6 +3331,23 @@ def go_start(d):
     E.save_json(DATA / "settings.json", st)
     todo = [n for n in plan["new"] if n["take"] in pick]
     names = d.get("names") or {}
+    for n in todo:                                # a b2b: only your own stick, the other one's tracks stay out or are found with Shazam
+        o = (d.get("opts") or {}).get(n["take"]) or {}
+        if n["kind"] == "listen":
+            continue
+        if "list" in o:
+            root, _, hid = str(o["list"] or "").partition("|")
+            n["lists"] = [{"root": root, "id": int(hid)}] if hid else []
+            trs, _, err = _pick_tracks({"root": root, "hid": int(hid)}) if hid else ([], [], "")
+            if err:
+                return {"error": err}
+            n.update(tracks=len(trs), to_rate=sum(1 for x in trs if not x.get("stars")), sure=bool(hid))
+            n["name"] = _go_name({"day": n["day"], "secs": n["secs"]}, trs)
+        if o.get("b2b"):
+            n["b2b"] = re.sub(r"\s+", " ", str(o.get("with") or "")).strip()[:60] or "a friend"
+            n["shazam"] = bool(o.get("shazam"))
+            me = (st.get("dj_name") or "").strip()
+            n["name"] = _winname(n["name"].replace(" - ", f" - {me} b2b {n['b2b']} - ".replace("  ", " "), 1))
     for n in todo:                                # a name you changed on the GO list wins
         if str(names.get(n["take"]) or "").strip():
             n["name"] = _winname(str(names[n["take"]]))
@@ -3297,7 +3359,7 @@ def go_start(d):
     items = [(_go_item(kind="set", fix=n["kind"] == "fix", listen=n["kind"] == "listen", was=n["was"], name=n["name"], rec=n["rec"], tracks=n["tracks"], to_rate=n["to_rate"]), n) for n in todo]
     gone = {w for n in todo for w in n["was"]}       # sets a FIX replaces get Track-ID as the new set
     tid_items = [_go_item(kind="trackid", name=p["name"], list=p["list"], mp3=p["mp3"], force=p.get("force", False))
-                 for p in plan["trackid"] if p["name"] not in gone]
+                 for p in plan["trackid"] if p["name"] not in gone]      # list: no Shazam needed
     q = __import__("queue").Queue()
     for it in tid_items:
         q.put((it, it["mp3"], it["list"], it["force"]))
@@ -3308,7 +3370,7 @@ def go_start(d):
             if job is None:
                 return
             it, mp3, has_list, force = job
-            it.update(state="trackid", msg="starting Track-ID" + ("" if has_list else " (with Shazam: no stick list)"))
+            it.update(state="trackid", msg="starting Track-ID" + ("" if has_list else " (with Shazam)"))
             try:
                 err = run_trackid(mp3, it, no_shazam=has_list, force=force and _analysed(Path(mp3).stem))
                 if not err and it.get("force"):      # once per Track-ID version, so a set that still differs is not redone forever
@@ -3343,7 +3405,7 @@ def go_start(d):
                 it.update(state="bringing", msg="bringing in")
                 sg = n["lists"]
                 req = {"take": n["take"], "more": n["more"], "name": n["name"], "master": True, "trim": True,
-                       "sure": n["sure"] or n["pinned"], "day": n["day"], "replace": n["kind"] == "fix", "b2b": n.get("b2b", ""),
+                       "sure": n["sure"] or n["pinned"], "day": n["day"], "replace": n["kind"] == "fix", "b2b": n.get("b2b", ""), "shazam": n.get("shazam", False),
                        "root": sg[0]["root"] if sg else "", "hid": sg[0]["id"] if sg else "",
                        "root2": sg[1]["root"] if len(sg) > 1 else "", "hid2": sg[1]["id"] if len(sg) > 1 else ""}
                 try:
@@ -3356,7 +3418,7 @@ def go_start(d):
                     continue
                 qc = r.get("check") or {}
                 it.update(name=r.get("name", it["name"]), check=qc, state="trackid", listened=r.get("listened"), msg="in my sets, Track-ID is next")
-                q.put((it, r["mp3"], bool(r.get("tracks")), True))
+                q.put((it, r["mp3"], bool(r.get("tracks")) and not n.get("shazam"), True))
         finally:
             q.put(None)
             tw.join()
@@ -3432,7 +3494,7 @@ def set_health():
             warn.append(f"listening check heard {L.get('found')} of {L.get('of')} only")
         if listed and not L and rec.get("hists"):
             warn.append("no listening check yet (times are spread evenly)")
-        if listed and not (0.5 * hours * 6 <= len(listed) <= hours * 45):
+        if listed and not ((0.2 if rec.get("b2b") else 0.5) * hours * 6 <= len(listed) <= hours * 45):
             warn.append(f"{len(listed)} tracks for {hours:.1f} h looks odd")
         heard = [t.get("heard_at") for t in listed if t.get("heard_at") is not None]
         if any(b < a - 1 for a, b in zip(heard, heard[1:])):
@@ -3475,7 +3537,7 @@ def _take_files(t):
     if t.get("mode") == "multi":
         d = w.parent
         if re.fullmatch(r"ZOOM\d+", d.name, re.I) and d.parent.name.upper().startswith("FOLDER") and d.parent.parent.name.upper() == "MULTI":
-            return d
+            return w if sum(bool(re.search(r"LR(_\d+)?\.wav$", x.name, re.I)) for x in d.iterdir()) > 1 and w.is_file() else d      # a part never takes the others along
         return None
     if re.match(r"ZOOM\d+", w.name, re.I) and w.suffix.lower() == ".wav" and w.parent.name.upper().startswith("FOLDER"):
         return w
@@ -3593,7 +3655,7 @@ def card_clear(d):
     if any(rows[x]["on"] for x in want):
         st["card_keep_raw"] = any(rows[x]["on"] and x in keep for x in want)
         E.save_json(DATA / "settings.json", st)
-    takes = {t["id"]: t for r in DV.scan()[1] for t in r.get("takes", [])}
+    takes = {t["id"]: t for r in gear_scan()[1] for t in r.get("takes", [])}
     CARD.update(busy=True, step="CLEARING CARD", done=0, total=len(want), result=None, error="")
 
     def work():
@@ -3767,7 +3829,7 @@ def rb_state():
     db = rb_master_db()
     out["rb_changed"] = bool(db and xm and db.stat().st_mtime - xm > 15 * 60)   # edits in Rekordbox since the export
     if out["imported"]:
-        for s in DV.scan()[0]:
+        for s in gear_scan()[0]:
             try:
                 pm = (Path(s["root"]) / "PIONEER" / "rekordbox" / "export.pdb").stat().st_mtime
             except OSError:
@@ -4256,7 +4318,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send_audio(Path(s["audio"]) if s else None)
             if u.path == "/api/gear/preview":
                 done = E.load_json(SETS_IN, {})
-                tk = next((t for r in DV.scan()[1] for t in r.get("takes", []) if t["id"] == q.get("take")), None)
+                tk = next((t for r in gear_scan()[1] for t in r.get("takes", []) if t["id"] == q.get("take")), None)
                 rec = done.get(_take_key(tk)) if tk else None
                 return self.send({"before": PREVIEW.get(q.get("take", "")) or (rec or {}).get("plan"),
                                   "after": ((rec or {}).get("plan") or {}).get("env_after")})

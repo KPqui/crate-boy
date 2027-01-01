@@ -1,17 +1,26 @@
 /* Crate Boy · sets.js: bring sets in, listen */
 /* ======================================================= GO: every new recording in, Track-ID by itself */
-let GOP={plan:null,pick:{},names:{},t:null};
+let GOP={plan:null,pick:{},names:{},opt:{},t:null};
+/* your choices for one recording: another list, a b2b partner, Shazam for their tracks */
+function goOpt(t,o){GOP.opt[t]=Object.assign(GOP.opt[t]||{},o);if("list" in o||o.b2b)GOP.pick[t]=true;goRender()}
+function goRowOpts(n){if(n.kind==="listen"||n.kind==="fix")return"";const p=GOP.plan,o=GOP.opt[n.take]||{},t=esc(n.take),cur="list" in o?o.list:n.lists[0]?n.lists[0].root+"|"+n.lists[0].id:"";
+  return `<div class="fz" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:17px">MY TRACKLIST <select data-t="${t}" onchange="goOpt(this.dataset.t,{list:this.value})" style="max-width:100%"><option value="">none</option>${(p.hist||[]).flatMap(s=>s.lists.map(h=>{const v=s.root+"|"+h.id;return `<option value="${esc(v)}" ${v===cur?"selected":""}>${esc(fzDrive(s.root))} ${esc(h.name)} · ${h.n} tracks · ${esc(h.first)}</option>`})).join("")}</select>
+   <label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" data-t="${t}" ${o.b2b?"checked":""} onchange="goOpt(this.dataset.t,{b2b:this.checked})"> B2B</label>
+   ${o.b2b?`<input data-t="${t}" list="go-partners" placeholder="with who?" value="${esc(o.with||"")}" oninput="(GOP.opt[this.dataset.t]=GOP.opt[this.dataset.t]||{}).with=this.value" style="width:170px"><label style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" data-t="${t}" ${o.shazam?"checked":""} onchange="goOpt(this.dataset.t,{shazam:this.checked})"> find their tracks with Shazam</label><datalist id="go-partners">${(p.partners||[]).map(x=>`<option value="${esc(x)}">`).join("")}</datalist>
+   <span class="muted" style="flex-basis:100%">Your own stick is enough. ${o.shazam?"Your tracks are found by their sound, the rest is asked at Shazam (sends short snippets, takes a while).":"Your tracks are found by their sound, the other one's stay gaps in the list. The audio stays whole."}</span>`:""}</div>`}
 async function goLoad(){clearTimeout(GOP.t);let p;try{p=await api("/api/go")}catch(e){return}GOP.plan=p;
   const c=p.chips||{cards:[],sticks:[]};
   $("fz-gear").innerHTML=(c.cards.length?c.cards.map(r=>`<span>🎙 H6 CARD ${esc(fzDrive(r.root))} · ${r.n} RECORDINGS</span>`).join(""):`<span class="off">🎙 NO H6 CARD</span>`)+
     (c.sticks.length?c.sticks.map(s=>`<span>💾 STICK ${esc(fzDrive(s.root))}${s.label?" "+esc(s.label):""}${s.error?" · can't read":" · "+s.n+" HISTORIES"}</span>`).join(""):`<span class="off">💾 NO XDJ STICK</span>`)+
     (p.dest_ok?"":`<span class="off">TRACK-ID FOLDER NOT FOUND</span>`);
   for(const n of p.new)if(!(n.take in GOP.pick))GOP.pick[n.take]=n.on;
-  goRender();cdLoad();hlLoad();
+  const f=document.activeElement;if(!(f&&$("go").contains(f)&&/^(INPUT|SELECT)$/.test(f.tagName)&&f.type!=="checkbox"))goRender();      // not while you type or choose
+  cdLoad();hlLoad();
   if(view==="sets")GOP.t=setTimeout(goLoad,p.go.running||(CD.p&&CD.p.job&&CD.p.job.busy)?2000:6000)}
 function goStateTxt(it){const G=(LB.srv&&LB.srv.gear)||{};
   if(it.state==="bringing")return`${({LISTENING:"LISTENING",MASTERING:"MASTERING",COPYING:"COPYING",CHECKING:"CHECKING",JOINING:"JOINING","LISTENING CHECK":"LISTENING CHECK"})[G.step]||"BRINGING IN"} ${G.total?Math.round(100*G.done/G.total):0}%`;
   return({waiting:"WAITING",trackid:"TRACK-ID",ready:"✓ READY",error:"⚠ PROBLEM"})[it.state]||it.state.toUpperCase()}
+const goLeft=p=>(p.left||[]).length?`<p class="fz muted" style="font-size:17px">Left out because shorter than 15 minutes: ${p.left.map(x=>`${esc(x.rec)} (${esc(x.length||"no length")}, ${x.gb} GB)`).join(" · ")}. BY HAND below takes them too.</p>`:"";
 function goRender(){const p=GOP.plan,el=$("go");if(!p||!el)return;const g=p.go&&(p.go.running||p.go.finished!==GOP.dismissed)?p.go:{items:[]};
   if(g.running||g.items.length){
     const ok=g.items.filter(i=>i.state==="ready").length,bad=g.items.filter(i=>i.state==="error").length;
@@ -24,17 +33,18 @@ function goRender(){const p=GOP.plan,el=$("go");if(!p||!el)return;const g=p.go&&
        ${p.new.length||p.trackid.length?` <button class="btn" style="margin-left:12px" onclick="goClear()">MORE TO DO: SHOW GO AGAIN</button>`:""}`);
     return}
   const on=p.new.filter(n=>GOP.pick[n.take]),tid=p.trackid;
-  if(!p.new.length&&!tid.length){el.innerHTML=`<div class="godone">NOTHING NEW</div><p class="fz" style="font-size:20px">${p.cards?"Every recording on the card is already in.":"Plug in the H6 SD card and your XDJ stick(s)."} Crate Boy looks every few seconds.</p>`;return}
+  if(!p.new.length&&!tid.length){el.innerHTML=`<div class="godone">NOTHING NEW</div><p class="fz" style="font-size:20px">${p.cards?"Every recording on the card is already in.":"Plug in the H6 SD card and your XDJ stick(s)."} Crate Boy looks every few seconds.</p>${goLeft(p)}`;return}
   el.innerHTML=`<button class="gobtn" onclick="goStart()" ${(!on.length&&!tid.length)||p.busy?"disabled":""}>GO ▶<small>${on.length?`${on.length} SET${on.length>1?"S":""}`:""}${on.length&&tid.length?" + ":""}${tid.length?`TRACK-ID ON ${tid.length}`:""}</small></button>
    ${p.busy?`<p class="fz">A set is being brought in by hand right now. GO waits for it.</p>`:""}
    ${p.new.length?`<div class="golist">${p.new.map(n=>`<div class="gorow ${GOP.pick[n.take]?"":"off"}"><input type="checkbox" ${GOP.pick[n.take]?"checked":""} onchange="GOP.pick['${esc(n.take)}']=this.checked;goRender()">
      <div class="gn"><input value="${esc(GOP.names[n.take]??n.name)}" oninput="GOP.names['${esc(n.take)}']=this.value" title="the set's name in Track-ID: click to change">
-     <small>${n.kind==="listen"?`<b>LISTENING CHECK</b> · finds each of its ${n.tracks} stick tracks by sound and puts it at its real minute (old list kept as .csv.old)<br>`:""}${n.kind==="fix"?`<b>FIX</b> · replaces ${esc(n.was.join(" + "))} (the old files stay next to it as .old)<br>`:""}${esc(n.rec)} · ${esc(n.length)}${n.when&&!n.pinned?" · "+esc(n.when):""}<br>${n.lists.length?`${n.pinned?"📌 your confirmed":n.sure?"★★ sure":"★ likely, check it"} stick list · ${n.tracks} tracks${n.to_rate?`, ${n.to_rate} to rate`:""} · Track-ID without Shazam`:esc(n.note)}</small></div></div>`).join("")}</div>`:""}
+     <small>${n.kind==="listen"?`<b>LISTENING CHECK</b> · finds each of its ${n.tracks} stick tracks by sound and puts it at its real minute (old list kept as .csv.old)<br>`:""}${n.kind==="fix"?`<b>FIX</b> · replaces ${esc(n.was.join(" + "))} (the old files stay next to it as .old)<br>`:""}${esc(n.rec)} · ${esc(n.length)}${n.when&&!n.pinned?" · "+esc(n.when):""}<br>${n.lists.length?`${n.pinned?"📌 your confirmed":n.sure?"★★ sure":"★ likely, check it"} stick list · ${n.tracks} tracks${n.to_rate?`, ${n.to_rate} to rate`:""} · Track-ID without Shazam`:esc(n.note)}${GOP.pick[n.take]?"":"<br><b>NEW, but not ticked:</b> pick your tracklist or B2B below, or just tick it"}</small>${goRowOpts(n)}</div></div>`).join("")}</div>`:""}
+   ${goLeft(p)}
    ${tid.length?`<p class="fz" style="font-size:19px">Track-ID also runs on ${tid.length===1?"a set":"sets"} brought in earlier: ${tid.map(t=>esc(t.name)+(t.again?" (again: its result is out of date)":"")).join(" · ")}</p>`:""}
    <p class="fz muted" style="font-size:17px">GO brings each ticked recording in (stick list, name, mastering, tidy start and end, check), then runs Track-ID on it, so it shows up ready to play below. The card and sticks are only read, never changed. Wrong list or name? Untick it and use BY HAND below.</p>`}
 async function goStart(){const p=GOP.plan;if(!p)return;const takes=p.new.filter(n=>GOP.pick[n.take]).map(n=>n.take);
   const names={};for(const n of p.new)if(GOP.names[n.take]&&GOP.names[n.take]!==n.name)names[n.take]=GOP.names[n.take];
-  try{const r=await api("/api/go",{takes,names});beep(SFX.keep);GOP.plan.go=r;GOP.names={};goRender();clearTimeout(LB.poll);lbPoll();goLoad()}catch(e){}}
+  try{const r=await api("/api/go",{takes,names,opts:GOP.opt});beep(SFX.keep);GOP.plan.go=r;GOP.names={};GOP.opt={};goRender();clearTimeout(LB.poll);lbPoll();goLoad()}catch(e){}}
 function goPlay(n){player(n)}
 function goClear(){GOP.dismissed=GOP.plan.go.finished;goRender()}
 

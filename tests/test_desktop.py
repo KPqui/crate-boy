@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import threading
@@ -756,6 +757,89 @@ class SamePool(unittest.TestCase):
         with unittest.mock.patch.object(S, "all_sessions", lambda: [{"cards": rows}]), unittest.mock.patch.object(S, "inbox", lambda: []):
             self.assertEqual(S.done_rows(), [["Four", "Somebody", 5], ["One", "Nobody", 4], ["Said wrong", "", 5]])
             self.assertEqual(S.pocket_lib()["done"], S.done_rows())          # the phone gets the same
+
+
+class LongNights(unittest.TestCase):
+    """Recordings of many hours: unfinished headers, numbered parts, names that come again on an empty card."""
+    H, RATE = 3600, 288000
+
+    def wav(self, card, folder, name, hours, began, claim=None):
+        f = card / "MULTI" / "FOLDER01" / folder / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        n = int(hours * self.H * self.RATE)
+        c = (n if claim is None else claim) & 0xFFFFFFFF
+        with open(f, "wb") as o:                                  # sparse: takes no space
+            o.write(b"RIFF" + struct.pack("<I", 0) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, 48000, self.RATE, 6, 24) + b"data" + struct.pack("<I", c))
+            o.truncate(44 + n)
+        end = began + hours * self.H
+        os.utime(f, (end, end))
+        return f
+
+    def plan(self, card, done=None, off=None):
+        S.E.save_json(S.SETS_IN, done or {})
+        S.E.save_json(S.H6_CLOCK, {"off": off} if off is not None else {})
+        with unittest.mock.patch.object(S.DV, "roots", lambda: [card]), unittest.mock.patch.object(S.DV, "stick", lambda r: None):
+            g = S.gear_state()
+            return g, S.go_plan(g)
+
+    def setUp(self):
+        self.card = Path(tempfile.mkdtemp(dir=TMP))
+        self.t0 = time.mktime((2027, 1, 1, 0, 0, 0, 0, 0, -1))
+
+    def tearDown(self):
+        shutil.rmtree(self.card, ignore_errors=True)
+        for f in (S.SETS_IN, S.H6_CLOCK, S.GEAR_SEEN):
+            f.unlink(missing_ok=True)
+
+    def test_length_when_the_header_is_wrong(self):
+        for k, claim in enumerate((None, 0, 0xFFFFFFFF)):
+            self.assertEqual(S.DV.wav_secs(self.wav(self.card, "ZOOM0001", f"ZOOM0001_{k}.WAV", 6, self.t0, claim)), 6 * self.H)
+        self.assertEqual(S.DV.wav_secs(self.wav(self.card, "ZOOM0001", "short.WAV", 1, self.t0)), self.H)
+
+    def test_parts_of_one_night_come_in_together(self):
+        for i in range(3):
+            self.wav(self.card, "ZOOM0002", f"ZOOM0002_LR_000{i + 1}.WAV", 2, self.t0 + 2 * i * self.H)
+            self.wav(self.card, "ZOOM0002", f"ZOOM0002_Tr1_000{i + 1}.WAV", 2, self.t0 + 2 * i * self.H)
+        for i in range(3):                                        # the next evening, as recordings of their own
+            self.wav(self.card, f"ZOOM000{i + 3}", f"ZOOM000{i + 3}_LR.WAV", 2, self.t0 + (20 + 2 * i) * self.H)
+        self.wav(self.card, "ZOOM0006", "ZOOM0006_LR.WAV", 2, self.t0 + 40 * self.H)
+        self.wav(self.card, "ZOOM0007", "ZOOM0007_LR.WAV", 0.1, self.t0 + 50 * self.H)
+        g, p = self.plan(self.card)
+        self.assertEqual([(i["rec"], i["length"], len(i["more"])) for i in p["new"]],
+                         [("ZOOM0002 + ZOOM0002 part 2 + ZOOM0002 part 3", "6h", 2), ("ZOOM0003 + ZOOM0004 + ZOOM0005", "6h", 2), ("ZOOM0006", "2h", 0)])
+        self.assertEqual([x["rec"] for x in p["left"]], ["ZOOM0007"])           # said, not silently dropped
+        part = next(t for t in g["recorders"][0]["takes"] if t["name"] == "ZOOM0002 part 2")
+        self.assertEqual(S._take_files(part).name, "ZOOM0002_LR_0002.WAV")       # clearing one part leaves the others
+
+    def test_same_name_and_size_on_an_empty_card_is_a_new_recording(self):
+        self.wav(self.card, "ZOOM0001", "ZOOM0001_LR.WAV", 2, self.t0)
+        key, mp3 = f"ZOOM0001|{44 + 2 * self.H * self.RATE}", self.card / "old.mp3"
+        mp3.write_bytes(b"x" * 1_100_000)
+        old = {"name": "01.11.2026 - old", "mp3": str(mp3), "on": "2026-11-02 12:00", "check": {"ok": True}}
+        month = 30 * 24 * self.H
+        for rec, off, new in (({**old, "clocks": {key: self.t0 - month}}, None, True), ({**old, "clocks": {key: self.t0 + self.H}}, None, False),
+                              (old, 0, True), ({**old, "on": "2027-01-02 12:00"}, 0, False)):
+            g, p = self.plan(self.card, {key: rec}, off)
+            self.assertEqual([i["rec"] for i in p["new"]], ["ZOOM0001"] if new else [])
+            row = S.card_plan(g)["rows"][0]
+            self.assertEqual((row["brought"], row["on"]), (not new, not new))    # a new one is never ticked for clearing
+
+    def test_b2b_needs_only_your_own_stick(self):
+        self.wav(self.card, "ZOOM0002", "ZOOM0002_LR.WAV", 6, self.t0)
+        _, p = self.plan(self.card)
+        n, got = p["new"][0], {}
+        mine = [{"n": 1, "title": "One", "artist": "Me", "bpm": 130, "genre": "Dub", "stars": 0, "length": 300}]
+        for shazam in (False, True):
+            runs, done = [], threading.Event()
+            with unittest.mock.patch.object(S, "go_plan", lambda: {"new": [dict(n)], "trackid": [], "dest_ok": True}), unittest.mock.patch.object(S, "_pick_tracks", lambda d: (mine, [], "")), \
+                    unittest.mock.patch.object(S, "gear_bring", lambda d, wait: got.update(d) or {"ok": True, "mp3": str(self.card / "x.mp3"), "tracks": 1}), \
+                    unittest.mock.patch.object(S, "run_trackid", lambda mp3, it, no_shazam, force=False: runs.append(no_shazam) or ""), \
+                    unittest.mock.patch.object(S, "set_health", lambda: done.set() or {"ok": 0, "warn": 0, "bad": 0, "sets": []}), unittest.mock.patch.object(S, "settings", lambda: {"dj_name": "Me"}):
+                self.assertTrue(S.go_start({"takes": [n["take"]], "opts": {n["take"]: {"list": "E:\\|7", "b2b": True, "with": "Friend", "shazam": shazam}}})["running"])
+                self.assertTrue(done.wait(5))
+            self.assertEqual((got["root"], got["hid"], got["b2b"], got["shazam"], got["sure"]), ("E:\\", 7, "Friend", shazam, True))
+            self.assertIn("Me b2b Friend", got["name"])
+            self.assertEqual(runs, [not shazam])
 
 
 class PlayWithoutLights(unittest.TestCase):

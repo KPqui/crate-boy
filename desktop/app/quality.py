@@ -12,6 +12,8 @@ Each returns {"ok": bool, "problems": [text, ...], ...}. Times in problems are m
 """
 import numpy as np
 
+from devices import open_audio
+
 BLK = 0.05     # seconds per compared block
 
 
@@ -50,7 +52,7 @@ def _levels(path, rate=44100, n_ms=10, t0=None, t1=None):
     errs, out, peak, total = [], [], 0.0, 0
     carry = np.zeros(0, np.float32)
     rs = av.AudioResampler(format="flt", layout="mono", rate=rate)
-    with av.open(str(path)) as c:
+    with open_audio(path) as c:
         s = c.streams.audio[0]
         if t0:
             c.seek(int(t0 / s.time_base), stream=s)

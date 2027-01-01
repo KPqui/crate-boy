@@ -153,13 +153,33 @@ def wav_secs(path):
                     rate = struct.unpack_from("<I", d, 8)[0]
                     size = 0
                 elif cid == b"data":
-                    n = big_data if (rf64 and size == 0xFFFFFFFF and big_data) else size
-                    if size == 0xFFFFFFFF and not big_data:
-                        n = os.path.getsize(path) - f.tell()
+                    n, there = size, os.path.getsize(path) - f.tell()
+                    if rf64 and size == 0xFFFFFFFF and big_data:
+                        n = big_data
+                    elif size == 0xFFFFFFFF or not size and there > 1e6:      # the recorder never wrote the size (battery, card pulled)
+                        n = there
+                    elif there - size >= 2 ** 32 - 1e6:                       # longer than the 4 GB the header can say
+                        n = size + round((there - size) / 2 ** 32) * 2 ** 32
                     return round(n / rate, 1) if rate else None
                 f.seek(size + (size & 1), 1)
     except (OSError, struct.error):
         return None
+
+
+def open_audio(path):
+    """av.open, but a WAV whose header says much less than the file holds is read to its end."""
+    import av
+    opt = {}
+    if str(path).lower().endswith(".wav"):
+        secs = wav_secs(path)
+        try:
+            with av.open(str(path)) as c:
+                s = c.streams.audio[0]
+                if secs and s.duration and secs - float(s.duration * s.time_base) > 5:
+                    opt = {"ignore_length": "1"}
+        except (av.FFmpegError, IndexError):
+            opt = {"ignore_length": "1"}
+    return av.open(str(path), options=opt)
 
 
 # ---------------------------------------------------------------- finding the gear
@@ -271,11 +291,12 @@ def recorder(root):
                     continue
                 if it.is_dir():
                     wavs = [w for w in it.iterdir() if w.suffix.lower() == ".wav"]
-                    pick = next((w for w in wavs if re.search(r"_TrLR\.wav$", w.name, re.I)), None) or \
-                        next((w for w in wavs if re.search(r"_LR\.wav$", w.name, re.I)), None) or \
-                        next((w for w in wavs if not re.search(r"_Tr\d+\.wav$", w.name, re.I)), None)   # renamed by hand
-                    if pick:
-                        cands.append((int(m.group(1)), it.name, pick))
+                    # the stereo mix; a long night is split into numbered parts (…_0001.wav) in the same folder
+                    picks = next((p for rx in (r"_TrLR(_\d+)?\.wav$", r"_LR(_\d+)?\.wav$")
+                                  if (p := sorted((w for w in wavs if re.search(rx, w.name, re.I)), key=lambda w: w.name.lower()))), None) or \
+                        [w for w in wavs if not re.search(r"_Tr\d+(_\d+)?\.wav$", w.name, re.I)][:1]   # renamed by hand
+                    for k, w in enumerate(picks):
+                        cands.append((int(m.group(1)), it.name + (f" part {k + 1}" if k else ""), w))
                 elif it.suffix.lower() == ".wav" and not re.search(r"_Tr\d", it.name, re.I):
                     cands.append((int(m.group(1)), it.stem, it))
             for num, name, w in cands:
