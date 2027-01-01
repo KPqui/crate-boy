@@ -2444,7 +2444,7 @@ def gear_scan():
     and cuts long nights into parts of exactly the same size. So one that began at another time than the one brought in
     under that name is a new one, with a key of its own."""
     sticks, recs = DV.scan()
-    done, clk = E.load_json(SETS_IN, {}), E.load_json(H6_CLOCK, {}).get("off")
+    done, clk, new = E.load_json(SETS_IN, {}), E.load_json(H6_CLOCK, {}).get("off"), set(settings().get("gear_new", []))
     for t in (t for r in recs for t in r.get("takes", [])):
         k, c = _take_key(t), t.get("clock")
         rec = done.get(k)
@@ -2453,12 +2453,14 @@ def gear_scan():
         was = (rec.get("clocks") or {}).get(k)
         if was is not None:
             other = abs(was - c) > 12 * 3600
-        else:                                           # brought in by an older version: it cannot have begun after that
+        else:                                           # brought in by an older version: its date has to fit
             try:
-                other = clk is not None and dt.datetime.fromtimestamp(c) + dt.timedelta(days=clk) > dt.datetime.strptime(rec["on"], "%Y-%m-%d %H:%M")
-            except (KeyError, ValueError, OverflowError, OSError):
+                m = re.match(r"(\d{2})\.(\d{2})\.(\d{4})", rec.get("day") or rec.get("name") or "")
+                day = dt.date(int(m[3]), int(m[2]), int(m[1])) if m else None
+                other = clk is not None and bool(day) and abs((dt.datetime.fromtimestamp(c).date() + dt.timedelta(days=clk) - day).days) > 2
+            except (ValueError, OverflowError, OSError):
                 other = False
-        if other:
+        if other or f"{k}|{int(c)}" in new:             # new: you said so (NOT THE SAME)
             t["key"] = f"{k}|{int(c)}"
     return sticks, recs
 
@@ -2503,13 +2505,20 @@ def clock_offset(takes, done):
     return offs[len(offs) // 2]
 
 
+def clock_ok(t, off):
+    """A date months ago or in the future for something not brought in yet: the H6 lost its clock (battery change)."""
+    ago = (dt.datetime.now() - dt.datetime.fromtimestamp(t["clock"]) - dt.timedelta(days=off)).days
+    return -2 <= ago <= 60 or _take_key(t) in E.load_json(SETS_IN, {})
+
+
 def take_day(t, seen, off=None):
     """The set's date: the recorder's own clock corrected by clock_offset(); without any known date, the day the
     card was first plugged in with this recording (before noon counts as the night before)."""
     if off is not None and t.get("clock"):
         # sets start late: a start before noon (also one pushed past midnight by the clock's hour drift) is the night before
         when = dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)
-        return (when - dt.timedelta(days=1) if when.hour < 12 else when).strftime("%d.%m.%Y")
+        if clock_ok(t, off):
+            return (when - dt.timedelta(days=1) if when.hour < 12 else when).strftime("%d.%m.%Y")
     k = _take_key(t)
     if k not in seen:
         seen[k] = dt.datetime.now().isoformat(timespec="minutes")
@@ -2656,7 +2665,8 @@ def gear_state():
             chain = {}
         for i, t in enumerate(raw):
             t = dict(t, brought=done.get(_take_key(t)), length=DV.nice_len(t.get("secs")), day=day_of[t["id"]],
-                     when=(dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%a %d.%m. %H:%M") if off is not None and t.get("clock") else "")
+                     when=(dt.datetime.fromtimestamp(t["clock"]) + dt.timedelta(days=off)).strftime("%a %d.%m. %H:%M") if off is not None and t.get("clock") and clock_ok(t, off) else "")
+            t["day_guess"] = bool(t.get("clock")) and off is not None and not clock_ok(t, off)
             t["suggest"] = chain.get(t["id"], [])
             pin = pins.get(_take_key(t))
             if pin is not None:
@@ -3180,7 +3190,7 @@ def go_plan(g=None):
             name = name.replace(" - ", f" - {me} b2b {b2b} - ".replace("  ", " "), 1)
         sure = bool(sg) and all(x.get("sure") for x in sg)
         items.append({"take": t0["id"], "more": [t["id"] for t in ts[1:]], "key": _take_key(t0), "rec": " + ".join(t["name"] for t in ts),
-                      "length": DV.nice_len(secs), "secs": secs, "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
+                      "length": DV.nice_len(secs), "secs": secs, "day_guess": bool(t0.get("day_guess")), "when": t0.get("when", ""), "day": t0.get("day", ""), "lists": sg, "sure": sure,
                       "tracks": len(tracks), "to_rate": sum(1 for x in tracks if not x.get("stars")), "name": name, "b2b": b2b,
                       "kind": "fix" if redo else "new", "was": sorted({w for w in was if w}), "pinned": pinned,
                       "on": _take_key(t0) not in skip and t0["id"] not in skip and ((bool(sg) and (pinned or sure)) or (redo and pinned and not sg)),
@@ -3212,7 +3222,8 @@ def go_plan(g=None):
     return {"new": items, "trackid": [x for x in _go_pending_trackid() if x["name"] not in redone], "dest_ok": g["dest_ok"], "dest": g["dest"],
             "cards": len(g["recorders"]), "sticks": len(g["sticks"]), "busy": GEAR["busy"],
             "so808": (so808_dir() / "app" / "trackid.py").is_file(), "go": go_state(),
-            "left": left, "me": me, "partners": st.get("b2b_partners", []),
+            "left": left, "have": [{"take": t["id"], "rec": t["name"], "length": t.get("length", ""), "set": t["brought"].get("name", "")} for t in takes if t.get("brought")],
+            "me": me, "partners": st.get("b2b_partners", []),
             "hist": [{"root": x["root"], "label": x.get("label", ""), "lists": [{"id": h["id"], "name": h["name"], "n": h["n"], "first": h.get("first", "")} for h in reversed(x["histories"])][:12]}
                      for x in g["sticks"] if not x.get("error")],
             "chips": {"cards": [{"root": r["root"], "n": len(r["takes"])} for r in g["recorders"]],
@@ -3589,6 +3600,8 @@ def card_plan(g=None):
                 if not _set_safe(rec):
                     continue                 # brought in but the MP3 is gone: keep the recording
                 bad = _check_bad(rec)
+                if not bad and not rec.get("clocks") and (t.get("bytes") or 0) >= 1.9e9:
+                    bad = "only name and size match, and long nights are cut into parts of the same size: make sure it is really in"
                 row.update(set=rec.get("name", ""), brought=True, on=not bad, keep=keep_def or bool(bad),
                            note="⚠ " + bad if bad else "in my sets as MP3")
             else:
@@ -4667,6 +4680,14 @@ class H(BaseHTTPRequestHandler):
                 return self.send(play_report(d))
             if u.path == "/api/gear/preview":
                 return self.send(gear_preview(d.get("take", "")))
+            if u.path == "/api/gear/new":               # NOT THE SAME: this recording only has the name and size of an older one
+                t = next((t for r in gear_scan()[1] for t in r.get("takes", []) if t["id"] == d.get("take")), None)
+                if not t or not t.get("clock"):
+                    return self.send({"error": "That recording is not on a plugged-in card any more."}, 400)
+                st = settings()
+                st["gear_new"] = sorted({*st.get("gear_new", []), f"{t['name']}|{t['bytes']}|{int(t['clock'])}"})[-200:]
+                E.save_json(DATA / "settings.json", st)
+                return self.send({"ok": True})
             if u.path == "/api/gear/retrack":
                 return self.send(gear_retrack(d))
             if u.path == "/api/gear/bring":

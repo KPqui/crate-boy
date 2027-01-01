@@ -1,4 +1,5 @@
 """Phone link and rating folder of the PC app, with invented data. Run: python -m unittest discover tests"""
+import datetime as dt
 import json
 import os
 import shutil
@@ -818,11 +819,35 @@ class LongNights(unittest.TestCase):
         old = {"name": "01.11.2026 - old", "mp3": str(mp3), "on": "2026-11-02 12:00", "check": {"ok": True}}
         month = 30 * 24 * self.H
         for rec, off, new in (({**old, "clocks": {key: self.t0 - month}}, None, True), ({**old, "clocks": {key: self.t0 + self.H}}, None, False),
-                              (old, 0, True), ({**old, "on": "2027-01-02 12:00"}, 0, False)):
+                              (old, 0, True), ({**old, "name": "31.12.2026 - old", "on": "2027-01-02 12:00"}, 0, False)):
             g, p = self.plan(self.card, {key: rec}, off)
             self.assertEqual([i["rec"] for i in p["new"]], ["ZOOM0001"] if new else [])
             row = S.card_plan(g)["rows"][0]
-            self.assertEqual((row["brought"], row["on"]), (not new, not new))    # a new one is never ticked for clearing
+            self.assertEqual((row["brought"], row["on"]), (not new, not new and "clocks" in rec))    # ticked for clearing only if it is surely the same
+
+    def test_recorder_lost_its_clock(self):
+        reset, key = time.mktime((2016, 1, 1, 0, 0, 0, 0, 0, -1)), f"ZOOM000%d|{44 + 2 * self.H * self.RATE}"
+        for i in range(3):
+            self.wav(self.card, f"ZOOM000{i + 1}", f"ZOOM000{i + 1}_LR.WAV", 2, reset + 2 * i * self.H)
+        done = {key % (i + 1): {"name": "19.12.2026 - old", "mp3": "x", "on": "2026-12-20 12:00"} for i in range(3)}
+        today = {(dt.datetime.now() - dt.timedelta(days=d)).strftime("%d.%m.%Y") for d in (0, 1)}
+        for have in ({}, done):
+            _, p = self.plan(self.card, have, 3000)
+            self.assertEqual([(i["rec"], i["day_guess"], i["day"] in today) for i in p["new"]], [("ZOOM0001 + ZOOM0002 + ZOOM0003", True, True)])
+        # the wrong match moved the clock along with it: hidden, but shown as "already in" and one click away
+        off = (dt.date(2026, 12, 19) - dt.date(2016, 1, 1)).days
+        g, p = self.plan(self.card, done, off)
+        self.assertEqual((p["new"], len(p["have"])), ([], 3))
+        (self.card / "old.mp3").write_bytes(b"x" * 1_100_000)
+        with unittest.mock.patch.object(S, "_set_safe", lambda r: True), unittest.mock.patch.object(S, "_check_bad", lambda r: ""):
+            self.assertEqual({r["on"] for r in S.card_plan(g)["rows"]}, {False})      # never ticked for clearing on name and size alone
+        keep = S.settings()
+        try:
+            S.E.save_json(S.DATA / "settings.json", {**keep, "gear_new": [f"{t['name']}|{t['bytes']}|{int(t['clock'])}" for t in g["recorders"][0]["takes"]]})
+            _, p = self.plan(self.card, done, off)
+            self.assertEqual(([i["length"] for i in p["new"]], p["have"]), (["6h"], []))
+        finally:
+            S.E.save_json(S.DATA / "settings.json", keep)
 
     def test_b2b_needs_only_your_own_stick(self):
         self.wav(self.card, "ZOOM0002", "ZOOM0002_LR.WAV", 6, self.t0)
