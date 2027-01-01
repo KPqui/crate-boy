@@ -183,9 +183,20 @@ function player(set){if(view!=="play")return show("play"),set&&player(set);const
   if(!f.src){f.onload=()=>{f._on=1;go()};f.src="/phone/?pc"}else if(f._on)go();else f.addEventListener("load",go,{once:true})}
 document.addEventListener("play",()=>{const w=$("rp").contentWindow;if($("rp")._on)w.document.querySelectorAll("audio").forEach(a=>a.pause())},true);
 async function plLoad(){try{const r=await api("/api/play/sets");
-  $("pl-sets").innerHTML=r.sets.map(s=>`<div class="it" style="cursor:pointer" data-n="${esc(s.name)}" onclick="player(this.dataset.n)"><span style="flex:1">▶ ${esc(s.name)}</span><span class="muted">${s.analysed?`${s.tracks.length} tracks${s.to_rate?" · "+s.to_rate+" to rate":" · all rated ✓"}`:"no tracklist yet: run it in Pocket Track-ID"}</span></div>`).join("")||'<p class="muted">No sets yet. GO above brings them in.</p>'}catch(e){return}
+  $("pl-sets").innerHTML=r.sets.map(s=>`<div class="it" style="cursor:pointer;display:flex;gap:8px;align-items:center" data-n="${esc(s.name)}" onclick="player(this.dataset.n)"><span style="flex:1">▶ ${esc(s.name)}</span><span class="muted">${s.analysed?`${s.tracks.length} tracks${s.to_rate?" · "+s.to_rate+" to rate":" · all rated ✓"}`:"no tracklist yet: run it in Pocket Track-ID"}</span>${s.analysed?` <button class="btn sm" onclick="event.stopPropagation();plFull(this.parentNode.dataset.n)">FULL LIST</button>`:""}</div>`).join("")||'<p class="muted">No sets yet. GO above brings them in.</p>'}catch(e){return}
   try{COUCHS=await api("/api/play/couch")}catch(e){}plCouchDraw()}
 let COUCHS={on:false,url:""};
+/* the whole set with times and numbers; in a b2b, paste the other one's list and it fills their stretches */
+let FULL={};
+async function plFull(name,text){try{FULL=text===undefined?await api("/api/play/full?set="+encodeURIComponent(name)):await api("/api/play/partner",{set:name,text});FULL.set=name}catch(e){return}
+  const hm=s=>Math.floor(s/3600)+":"+String(Math.floor(s%3600/60)).padStart(2,"0")+":"+String(Math.floor(s%60)).padStart(2,"0");
+  FULL.text=FULL.rows.map(r=>`${r.est?"~":""}${hm(r.t)}  ${r.artist} - ${r.title}  [${r.who}]`).join("\n")+"\n\n"+FULL.stats.map(s=>s[0]+": "+s[1]).join("\n");
+  $("pl-full").innerHTML=`<h3>${esc(name)}</h3><p class="fz" style="margin:0 0 4px">B2B? Paste their list, one “Artist - Title” per line:</p>
+   <textarea id="pl-partner" rows="5" style="width:100%">${esc(FULL.partner)}</textarea>
+   <div><button class="btn sm" onclick="plFull(FULL.set,$('pl-partner').value)">ADD THEIR LIST</button> <button class="btn sm" onclick="navigator.clipboard.writeText(FULL.text).then(()=>toast('Copied'))">COPY ALL</button> <button class="btn sm" onclick="$('pl-full').innerHTML=''">CLOSE</button></div>
+   <p class="fz muted">~ = time estimated: their list has an order, no minutes.</p>
+   <pre style="white-space:pre-wrap;user-select:text">${esc(FULL.text)}</pre>`;
+  if(text!==undefined){toast("Saved with the set");plLoad()}else $("pl-full").scrollIntoView()}
 async function plCouch(on,newKey){try{COUCHS=await api("/api/play/couch",{on,new_key:!!newKey})}catch(e){}plCouchDraw()}
 function plCouchDraw(){const el=$("pl-couch");if(!el)return;el.classList.toggle("on",COUCHS.on);
   el.innerHTML=COUCHS.on?`<p class="fz" style="margin:0 0 6px">Open this on your phone (same Wi-Fi as the PC):</p>

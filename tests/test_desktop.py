@@ -949,6 +949,27 @@ class SetGaps(unittest.TestCase):
                          [("One", 60, 330, None), ("Theirs", 1200, 1500, 1), ("Two", 2000, 2250, None)])
 
 
+class PartnerList(unittest.TestCase):
+    def test_their_list_fills_the_stretches_that_are_not_yours(self):
+        theirs = S.partner_rows("1. Aa - First\n02) Bb - Found (Some mix)\n\n808 State - Last – live")
+        self.assertEqual([t["artist"] for t in theirs], ["Aa", "Bb", "808 State"])
+        rows = [{"t": 0, "to": 300, "artist": "Me", "title": "One"}, {"t": 900, "to": 1000, "artist": "?", "title": "Found", "other": 1},
+                {"t": 1500, "to": 1800, "artist": "Me", "title": "Two"}]
+        got = S.merge_partner(rows, theirs, 2400)
+        self.assertEqual([(t["title"], t["t"], t.get("est", 0)) for t in got],
+                         [("One", 0, 0), ("First", 300, 1), ("Found (Some mix)", 900, 0), ("Last – live", 1000, 1), ("Two", 1500, 0)])
+
+    def test_saved_with_the_set_and_counted(self):
+        d = TMP / "partner" / "my sets" / "Duo_trackid"
+        d.mkdir(parents=True)
+        (d / "tracklist.csv").write_text("start,artist,title,status,hits,providers\n0:00:00,Me,One,list,0,crate boy\n0:05:00,ID,ID,unknown,0,\n", encoding="utf-8")
+        with unittest.mock.patch.object(S, "trackid_out", lambda: TMP / "partner"), unittest.mock.patch.object(S, "set_secs", lambda n: 900):
+            r = S.save_partner("Duo", "Aa - x\nAa - y")
+            self.assertEqual([(t["who"], t["t"]) for t in r["rows"]], [("you", 0), ("partner", 300), ("partner", 600)])
+            self.assertIn(["Artists more than once", "Aa ×2"], r["stats"])
+            self.assertEqual(len(S.save_partner("Duo", "")["rows"]), 2)               # emptied: as before
+
+
 class NothingForAnOutsideService(unittest.TestCase):
     def test_no_button_or_call_hands_data_to_claude(self):
         import re

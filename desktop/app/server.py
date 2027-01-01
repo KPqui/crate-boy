@@ -886,10 +886,138 @@ def my_set_tracklists(most=30):
                      for i, r in enumerate(rows) if shazam[i] and E.norm(r["title"]) not in have
                      and not any(t["t"] <= r["t"] < t.get("to", t["t"] + 60) - 30 for t in mine)]
             x["tracks"] = sorted(mine + other, key=lambda t: t["t"])
+    partners = E.load_json(PARTNERS, {})
+    for x in sets:
+        if partners.get(x["name"]):
+            x["tracks"] = merge_partner(x["tracks"], partner_rows(partners[x["name"]]), set_secs(x["name"]))
     if most:                                    # the ones on the phone need their list there, however old they are
         there = {v["tid"][4:] for v in E.load_json(POOL_FILE, {}).values() if v["tid"].startswith("set:")}
         sets = sets[:most] + [x for x in sets[most:] if x["name"] in there]
     return [{"name": x["name"], "tracks": x["tracks"]} for x in sets]
+
+
+# ---------------------------------------------------------------- b2b: the other one's list, pasted in, fills the stretches that are not yours
+def partner_rows(text):
+    """One track per line, "Artist - Title", numbers in front allowed."""
+    out = []
+    for line in (text or "").splitlines():
+        line = re.sub(r"^\s*\d{1,3}[.)]\s+", "", line).strip()
+        if line:
+            a = re.split(r"\s+[-–—]\s+", line, maxsplit=1)
+            out.append({"artist": a[0] if len(a) > 1 else "", "title": a[-1]})
+    return out
+
+
+def set_secs(name):
+    try:
+        with DV.open_audio(myset_dir() / f"{name}.mp3") as c:
+            return c.duration / 1e6
+    except Exception:
+        return 0
+
+
+def merge_partner(rows, theirs, secs):
+    """Their tracks have an order but no times. One that the set already knows (Shazam) gets its real minute; the
+    rest are spread over the stretches nothing else covers, and marked "est"."""
+    key = lambda t: E.norm(re.sub(r"[(\[].*", "", t["title"]))
+    end = {id(r): r.get("to") or (rows[i + 1]["t"] if i + 1 < len(rows) else r["t"] + 360) for i, r in enumerate(rows)}
+    known = [dict(r, to=end[id(r)]) for r in rows if not (r["title"] == "ID" and r["artist"] == "ID")]
+    secs = max([secs] + [r["to"] for r in known])
+    wait, after, out = [], 0, []
+
+    def place(until):
+        free, at = [], after
+        for r in known + [{"t": secs, "to": secs}]:
+            if min(r["t"], until) - at >= 90:
+                free.append((at, min(r["t"], until)))
+            at = max(at, min(r["to"], until))
+        if not free:                                    # no room known: between the two anchors
+            free = [(after, max(until, after + len(wait)))]
+        total = sum(b - a for a, b in free)
+        for k, t in enumerate(wait):
+            left = total * k / len(wait)
+            for a, b in free:
+                if left < b - a:
+                    break
+                left -= b - a
+            out.append(dict(t, t=int(a + left), to=int(min(b, a + left + total / len(wait))), other=1, theirs=1, est=1))
+        wait.clear()
+
+    for t in theirs:
+        hit = next((r for r in known if r["t"] >= after and key(r) == key(t) and not r.get("theirs") and not r.get("both")), None)
+        if not hit:
+            wait.append(t)
+            continue
+        place(hit["t"])
+        if hit.get("other"):
+            hit.update(theirs=1, artist=t["artist"], title=t["title"])
+        else:
+            hit["both"] = 1                             # on your stick too: listed once
+        after = hit["to"]
+    place(secs)
+    return sorted(known + out, key=lambda t: t["t"])
+
+
+def full_list(name):
+    """The whole set in order, who played what, and a few numbers."""
+    s = next((s for s in my_set_tracklists(None) if s["name"] == name), None)
+    if not s:
+        return {"error": "This set has no tracklist yet"}
+    rows = [dict(t, who="both" if t.get("both") else "partner" if t.get("theirs") else "not your stick" if t.get("other") else "you")
+            for t in s["tracks"]]
+    secs = max([set_secs(name)] + [r.get("to") or r["t"] for r in rows])
+    real = [r for r in rows if not (r["title"] == "ID" and r["artist"] == "ID")]
+    mine = [r for r in real if r["who"] in ("you", "both")]
+    them = [r for r in real if r not in mine]
+    time_of = {"you": 0, "them": 0}
+    runs, last = [], None
+    for i, r in enumerate(rows):
+        if r not in real:
+            last = None
+            continue
+        side = "you" if r in mine else "them"
+        time_of[side] += (rows[i + 1]["t"] if i + 1 < len(rows) else secs) - r["t"]
+        if side != last:
+            runs.append([side, 0])
+        runs[-1][1] += 1
+        last = side
+    artists = {}
+    for r in real:
+        for a in re.split(r"\s*(?:,|&| x )\s*", r["artist"]):
+            if a:
+                artists.setdefault(E.norm(a), [a, 0])[1] += 1
+    rec = next((v for v in E.load_json(SETS_IN, {}).values() if v.get("name") == name), {})
+    info = {E.norm(t.get("title")): t for t in rec.get("tracks") or []}
+    got = [info[E.norm(r["title"])] for r in mine if E.norm(r["title"]) in info]
+    bpm = [t["bpm"] for t in got if t.get("bpm")]
+    idx = _rated_index()
+    stars = [x for x in (_stars_of(idx, r["artist"], r["title"]) for r in mine) if x]
+    labels = {}
+    for t in got:
+        if t.get("label"):
+            labels[t["label"]] = labels.get(t["label"], 0) + 1
+    stats = [["Length", DV.nice_len(secs)], ["Tracks", f"{len(real)}: you {len(mine)}, others {len(them)}"],
+             ["Time", f"you {DV.nice_len(time_of['you']) or '0 min'}, others {DV.nice_len(time_of['them']) or '0 min'}"],
+             ["Average per track", f"{(time_of['you'] + time_of['them']) / max(1, len(real)) / 60:.1f} min"],
+             ["Handovers", str(max(0, len(runs) - 1))],
+             ["Longest run", " · ".join(f"{w} {max([n for x, n in runs if x == k] or [0])} tracks" for k, w in (("you", "you"), ("them", "others")))],
+             ["Artists more than once", ", ".join(f"{a} ×{n}" for a, n in sorted(artists.values(), key=lambda v: -v[1]) if n > 1) or "none"]]
+    if bpm:
+        stats.append(["Your BPM", f"{min(bpm):.0f}–{max(bpm):.0f}"])
+    if stars:
+        stats.append(["Your stars", f"{sum(stars) / len(stars):.1f}★ on average ({len(stars)} rated)"])
+    if labels:
+        stats.append(["Your top labels", ", ".join(f"{a} ×{n}" for a, n in sorted(labels.items(), key=lambda v: -v[1])[:3])])
+    return {"rows": rows, "stats": stats, "partner": E.load_json(PARTNERS, {}).get(name, "")}
+
+
+def save_partner(name, text):
+    all_ = E.load_json(PARTNERS, {})
+    all_.pop(name, None)
+    if partner_rows(text):
+        all_[name] = str(text)[:20000]
+    E.save_json(PARTNERS, all_)
+    return full_list(name)
 
 
 def note_lists():
@@ -2405,6 +2533,7 @@ def intake_worker():
 # ---------------------------------------------------------------- http
 # ---------------------------------------------------------------- gear: XDJ sticks + H6 card (read only)
 SETS_IN = DATA / "sets_in.json"
+PARTNERS = DATA / "partner_lists.json"      # {set name: the pasted list of the one you played b2b with}
 PREVIEW = {}   # take id -> analysis plan (with the BEFORE picture)
 GEAR = {"busy": False, "step": "", "done": 0, "total": 0, "name": "", "error": "", "result": None}
 
@@ -4422,6 +4551,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"cmds": cmds, "couch": bool(COUCH["srv"])})
             if u.path == "/api/play/couch":
                 return self.send({"on": bool(COUCH["srv"]), "url": couch_url() if COUCH["srv"] else "", "error": COUCH["err"]})
+            if u.path == "/api/play/full":
+                r = full_list(q.get("set", ""))
+                return self.send(r, 400 if r.get("error") else 200)
             if u.path == "/api/play/sets":
                 return self.send({"sets": play_sets()})
             if u.path == "/api/play/audio":
@@ -4767,6 +4899,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"on": False, "url": ""})
             if u.path == "/api/player/rate":
                 r = player_rate(d)
+                return self.send(r, 400 if r.get("error") else 200)
+            if u.path == "/api/play/partner":
+                r = save_partner(str(d.get("set", "")), d.get("text", ""))
                 return self.send(r, 400 if r.get("error") else 200)
             if u.path == "/api/play/report":
                 return self.send(play_report(d))

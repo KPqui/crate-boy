@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "3.3";
+const APP_VERSION = "3.4";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -369,7 +369,7 @@ function plTick(force){
     if (changed){ setMedia({ artist: "", title: "Unknown track" }); if (!tpBusy() && !TP.sent && last && $("#tp-title").value === last.title){ $("#tp-title").value = $("#tp-artist").value = ""; tpKnow(); } }
   }
   else { const s = starsOf(t); $("#pl-now").classList.toggle("open", !s);
-    $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length} · ${t.other ? "NOT FROM YOUR STICKS" : s ? "RATED " + s + "★" : "NOT RATED: TAP TO RATE"}</small>${esc(t.artist)} – ${esc(t.title)}`;
+    $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length} · ${t.est ? "THEIRS · TIME GUESSED" : t.other ? "NOT FROM YOUR STICKS" : s ? "RATED " + s + "★" : "NOT RATED: TAP TO RATE"}</small>${esc(t.artist)} – ${esc(t.title)}`;
     if (changed && SETS.on) setMedia(t); }
   // fill the rating form with the playing track, unless the owner is in the middle of rating another one
   if (changed && TP.sent && !tpBusy()) tpClear();
