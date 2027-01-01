@@ -58,8 +58,8 @@ async function poll(){try{const t0=Date.now();const r=await fetch("clock?k="+K);
 function tick(){if(!C||!SET){$("now").textContent=C?"Nothing playing. Start a set in Crate Boy, under SETS.":"Connecting…";return}
   const p=pos();let i=-1;TR.forEach((t,k)=>{if(t.t<=p+0.5)i=k});
   if(i!==cur){cur=i;render();const row=$("tl").children[i];row&&row.scrollIntoView({block:"center",behavior:"smooth"})}
-  const t=TR[i],nx=TR[i+1],len=nx?nx.t-(t?t.t:0):null;
-  $("now").innerHTML=t?`<small>${C.state==="playing"?"▶":"❚❚"} TRACK ${i+1}/${TR.length} · ${hms(p)}${needs(i)?" · TO RATE":""}</small>${esc(t.artist)} – ${esc(t.title)}`:`<small>${esc(SET)}</small>${C.state==="playing"?"▶ playing":"❚❚ paused"}`;
+  const over=TR[i]&&p>TR[i].to,t=over?null:TR[i],nx=TR[i+1],len=nx?nx.t-(t?t.t:0):null;
+  $("now").innerHTML=t?`<small>${C.state==="playing"?"▶":"❚❚"} TRACK ${i+1}/${TR.length} · ${hms(p)}${needs(i)?" · TO RATE":""}</small>${esc(t.artist)} – ${esc(t.title)}`:over?`<small>TRACK ${i+1}/${TR.length} IS OVER · ${hms(p)}</small>UNKNOWN (your partner's?)`:`<small>${esc(SET)}</small>${C.state==="playing"?"▶ playing":"❚❚ paused"}`;
   $("bar").style.width=t&&len?Math.min(100,100*(p-t.t)/len)+"%":"0";
   $("info").textContent=`${esc(SET)} · ${TR.filter((x,k)=>needs(k)).length} still to rate`;
   // rate pop-up: 45 s into a track that still needs stars (or right away when you tap it in the list)

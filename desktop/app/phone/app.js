@@ -2,7 +2,7 @@
    Audio is kept in the phone's own storage (IndexedDB) until it has reached the private inbox on GitHub.
    No legend or word lists live in this public code: they're loaded from the private repo after connecting. */
 "use strict";
-const APP_VERSION = "3.2";
+const APP_VERSION = "3.3";
 const CFG_KEY = "cb-cfg", LEG_KEY = "cb-legend";
 const PART_MS = +(localStorage.getItem("cb-part-ms") || 5 * 60 * 1000), SLICE_MS = 5000, MIN_NOTE_MS = 600;
 const $ = s => document.querySelector(s);
@@ -81,7 +81,7 @@ function meter(stream){
 
 /* ------------------------------------------------------------ the red button: hold to record a note, on every tab */
 let note = null, held = false;
-const nowPlaying = () => fpOn() ? FP.tracks[LS.active.i] : (SETS.on && PL.set && PL.set.tracks[PL.cur]) || null;
+const nowPlaying = () => fpOn() ? FP.tracks[LS.active.i] : (SETS.on && !PL.gap && PL.set && PL.set.tracks[PL.cur]) || null;
 async function holdStart(e){
   e.preventDefault();
   if (note || rec) return;
@@ -291,7 +291,7 @@ async function tpSend(){
   if (TP.rating){ RATED[lnorm(title) + "|" + lnorm(artist)] = TP.rating; save("cb-rated", RATED); }
   S.sentNames = [lnorm(title + " " + artist), ...(S.sentNames || [])].slice(0, 400); save("cb-sent-names", { day: new Date().toDateString(), n: S.sentNames });
   buzz(60); toast("Saved · " + title + (fix ? "" : " · +1 XP")); if (!fix) xpAdd(back, title, artist); render(); sendAll();
-  const p = SETS.on && PL.set && PL.set.tracks[PL.cur];
+  const p = SETS.on && !PL.gap && PL.set && PL.set.tracks[PL.cur];
   const late = !!tpLate(); if (TP.key) tpDrop(TP.key);
   const cur = fpOn() ? (!!TP.sent || (!fix && lsSent(title, artist))) && !late : !!p && plNorm(p.title) === plNorm(title);
   if (cur && !(fpOn() && fpA.ended)){ TP.fix = ""; TP.sent = id; TP.snap = tpState(); renderTap(); }      // it plays to its end
@@ -333,7 +333,7 @@ function plGuess(fileName){        // tracklist whose name looks most like the a
   return bs >= 0.5 ? best : null;
 }
 function plPick(name, quiet){
-  PL.set = PL.sets.find(s => s.name === name) || null; PL.cur = -1;
+  PL.set = PL.sets.find(s => s.name === name) || null; PL.cur = -1; PL.gap = false;
   localStorage.setItem("cb-pl-set", name || ""); $("#pl-set").value = name || "";
   plRenderTl(); plTick(true); if (!quiet && PL.set) toast(PL.set.tracks.length + " tracks");
 }
@@ -346,26 +346,36 @@ function starsOf(t){
 }
 function plRenderTl(){
   const T = PL.set ? PL.set.tracks : [];
-  $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur ? "on" : i < PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><i>${starsOf(t) ? starsOf(t) + "★" : "–"}</i></div>`).join("");
+  $("#pl-tl").innerHTML = T.map((t, i) => `<div class="${i === PL.cur && !PL.gap ? "on" : i <= PL.cur ? "done" : ""}" onclick="plSeek(${i})"><b>${hms(t.t * 1000).replace(/^0:/, "")}</b><span>${esc(t.artist)} – ${esc(t.title)}</span><i>${starsOf(t) ? starsOf(t) + "★" : "–"}</i></div>`).join("");
 }
 function plSeek(i){ const A = $("#pl-audio"), t = PL.set && PL.set.tracks[i]; if (!t) return; A.currentTime = t.t + 1; if (A.paused) A.play().catch(() => {}); plTick(true); }
 function tpBusy(){ return !tpSame() && !!(TP.rating || TP.energy.length || [TP.vibe, TP.elem, TP.role].some(x => Object.keys(x).length) || GP.touched || $("#tp-misc").value); }
+/* the stretches of a set nobody can name, numbered: before your first track, after one is over, Track-ID's "ID" rows */
+const plUnknown = t => t.title === "ID" && t.artist === "ID";
+function plGapNo(i){ const T = PL.set.tracks; let n = T[0].t > 30 ? 1 : 0; for (let k = 0; k <= i; k++) if (plUnknown(T[k]) || T[k].to < (k + 1 < T.length ? T[k + 1].t : Infinity)) n++; return n; }
 function plTick(force){
   const A = $("#pl-audio"), T = PL.set ? PL.set.tracks : [];
   if (!SETS.on || !T.length){ $("#pl-now").style.display = "none"; return; }
   let i = -1; for (let k = 0; k < T.length; k++) if (T[k].t <= A.currentTime + 0.5) i = k;
-  if (i === PL.cur && !force) return;
-  const changed = i !== PL.cur; PL.cur = i; plRenderTl();
-  const t = T[i];
-  $("#pl-now").style.display = t ? "block" : "none";
-  if (t){ const s = starsOf(t); $("#pl-now").classList.toggle("open", !s);
-    $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length} · ${s ? "RATED " + s + "★" : "NOT RATED: TAP TO RATE"}</small>${esc(t.artist)} – ${esc(t.title)}`;
+  // unknown: before your first track, after one is over (a partner's turn?), or a stretch Track-ID could not name
+  const last = T[i], gap = !last || A.currentTime > last.to || plUnknown(last);
+  if (i === PL.cur && gap === PL.gap && !force) return;
+  const changed = i !== PL.cur || gap !== PL.gap; PL.cur = i; PL.gap = gap; plRenderTl();
+  const t = gap ? null : last;
+  $("#pl-now").style.display = "block";
+  if (gap){
+    $("#pl-now").classList.remove("open");
+    $("#pl-now").innerHTML = `<small>${last && !plUnknown(last) ? "TRACK " + (i + 1) + "/" + T.length + " OVER" : "NOT LISTED"} · TAP TO MARK</small>UNKNOWN ${plGapNo(i)} (your partner's?)`;
+    if (changed){ setMedia({ artist: "", title: "Unknown track" }); if (!tpBusy() && !TP.sent && last && $("#tp-title").value === last.title){ $("#tp-title").value = $("#tp-artist").value = ""; tpKnow(); } }
+  }
+  else { const s = starsOf(t); $("#pl-now").classList.toggle("open", !s);
+    $("#pl-now").innerHTML = `<small>NOW · TRACK ${i + 1}/${T.length} · ${t.other ? "NOT FROM YOUR STICKS" : s ? "RATED " + s + "★" : "NOT RATED: TAP TO RATE"}</small>${esc(t.artist)} – ${esc(t.title)}`;
     if (changed && SETS.on) setMedia(t); }
   // fill the rating form with the playing track, unless the owner is in the middle of rating another one
   if (changed && TP.sent && !tpBusy()) tpClear();
   const busy = tpBusy();
   if (t && (changed ? (!busy || !$("#tp-title").value) : !$("#tp-title").value)){ $("#tp-title").value = t.title; $("#tp-artist").value = t.artist; tpKnow(); }
-  const row = $("#pl-tl").children[i]; if (row && changed) row.scrollIntoView({ block: "nearest" });
+  const row = $("#pl-tl").children[i]; if (row && changed && !gap) row.scrollIntoView({ block: "nearest" });
 }
 /* ------------------------------------------------------------ LIST: tracks in the order you named them, rate one by one */
 const LS = { lists: load("cb-notelists") || [], done: load("cb-list-done") || {}, active: load("cb-list-active") };
@@ -607,7 +617,9 @@ $("#pl-file").addEventListener("change", e => {
   e.target.value = ""; setOpen(f); if (!PL.set) toast("No tracklist found by its name. Pick one in MUSIC, SETS.", 5000);
 });
 $("#pl-set").addEventListener("change", e => plPick(e.target.value));
-$("#pl-now").addEventListener("click", () => { tpClear(); plUse(PL.cur); buzz(10); $("#pl").classList.remove("list"); $("#tp-title").parentNode.scrollIntoView({ block: "start" }); });
+// in an unknown stretch a tap marks this minute: stars and SEND keep it, to look the song up later
+function plMark(){ $("#tp-title").value = `Unknown ${plGapNo(PL.cur)} at ${hms($("#pl-audio").currentTime * 1000)}`; $("#tp-artist").value = PL.set.name; tpKnow(); }
+$("#pl-now").addEventListener("click", () => { tpClear(); PL.gap ? plMark() : plUse(PL.cur); buzz(10); $("#pl").classList.remove("list"); $("#tp-title").parentNode.scrollIntoView({ block: "start" }); });
 /* ------------------------------------------------------------ your own sets in the music folder: listen, see what plays, rate it */
 const SETS = { files: [], on: "", saved: 0, pick: "tracks" };
 function setsOpen(files){ SETS.files = files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); setsRender(); }

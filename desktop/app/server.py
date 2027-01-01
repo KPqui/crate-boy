@@ -840,7 +840,8 @@ def record_wishes(text, source, when=None):
 
 
 def my_set_tracklists(most=30):
-    """The owner's own sets (Track-ID 'my sets'): [{name, tracks: [{t, artist, title}]}], newest first. For the phone player."""
+    """The owner's own sets (Track-ID 'my sets'): [{name, tracks: [{t, artist, title, to?, other?}]}], newest first. For the phone player.
+    After "to" the track is over; "other" = not off your sticks (Shazam found it)."""
     out = trackid_out()
     if not out or not (out / "my sets").is_dir():
         return []
@@ -856,7 +857,8 @@ def my_set_tracklists(most=30):
                     h, m, sec = [int(x) for x in (r.get("start") or "0:0:0").split(":")]
                 except ValueError:
                     continue
-                rows.append({"t": h * 3600 + m * 60 + sec, "artist": r.get("artist", ""), "title": r.get("title", "")})
+                rows.append({"t": h * 3600 + m * 60 + sec, "artist": r.get("artist", ""), "title": r.get("title", ""),
+                             "shazam": int(r.get("hits") or 0) > 0 and r.get("providers") not in ("crate boy", "rekordbox")})
         name = d.name[:-8] if d.name.endswith("_trackid") else d.name
         sets.append({"name": name, "mtime": f.stat().st_mtime, "tracks": rows})
     sets.sort(key=lambda x: -x["mtime"])
@@ -866,11 +868,24 @@ def my_set_tracklists(most=30):
     for rec in E.load_json(SETS_IN, {}).values():
         tr = [t for t in rec.get("tracks") or [] if t.get("heard_at") is not None]
         if rec.get("listened") and tr:
-            heard[rec.get("name")] = [{"t": int(t["heard_at"]), "artist": t.get("artist", ""), "title": t.get("title", "")}
-                                      for t in sorted(tr, key=lambda t: t["heard_at"])]
+            rows = []
+            for t in sorted(tr, key=lambda t: t["heard_at"]):
+                row = {"t": int(t["heard_at"]), "artist": t.get("artist", ""), "title": t.get("title", "")}
+                end = t.get("heard_to") or (t["length"] and t["heard_at"] + t["length"] * 1.1 if t.get("length") else None)
+                if end:                                 # 30 s on top: a fade or a filter is not the end
+                    row["to"] = int(end) + 30
+                rows.append(row)
+            heard[rec.get("name")] = rows
     for x in sets:
+        rows = x["tracks"]
+        shazam = [r.pop("shazam") for r in rows]
         if x["name"] in heard:
-            x["tracks"] = heard[x["name"]]
+            mine = heard[x["name"]]
+            have = {E.norm(t["title"]) for t in mine}
+            other = [dict(r, other=1, **({"to": rows[i + 1]["t"]} if i + 1 < len(rows) else {}))       # a partner's track, by Shazam
+                     for i, r in enumerate(rows) if shazam[i] and E.norm(r["title"]) not in have
+                     and not any(t["t"] <= r["t"] < t.get("to", t["t"] + 60) - 30 for t in mine)]
+            x["tracks"] = sorted(mine + other, key=lambda t: t["t"])
     if most:                                    # the ones on the phone need their list there, however old they are
         there = {v["tid"][4:] for v in E.load_json(POOL_FILE, {}).values() if v["tid"].startswith("set:")}
         sets = sets[:most] + [x for x in sets[most:] if x["name"] in there]
@@ -1670,7 +1685,7 @@ def pool_sets(most):
     idx, mine, out = _rated_index(), rated_here()[1], []
     for s in my_set_tracklists(None):
         f = myset_dir() / f"{s['name']}.mp3"
-        stars = [5 if (E.norm(t["title"]), E.norm(t["artist"])) in mine else _stars_of(idx, t["artist"], t["title"]) for t in s["tracks"] if t["title"]]
+        stars = [5 if (E.norm(t["title"]), E.norm(t["artist"])) in mine else _stars_of(idx, t["artist"], t["title"]) for t in s["tracks"] if t["title"] and not t.get("other")]
         known = [x for x in stars if x is not None]     # a track that is not in the collection cannot be rated there
         todo = sum(not x for x in known)
         if len(known) >= 5 and todo and f.is_file():
@@ -4043,7 +4058,7 @@ def play_sets():
         tracks = []
         for t in tl.get(f.stem, []):
             stars = _stars_of(idx, t.get("artist"), t.get("title"))
-            tracks.append(dict(t, stars=stars, rate=not stars))
+            tracks.append(dict(t, stars=stars, rate=not stars and not t.get("other")))
         res.append({"name": f.stem, "audio": str(f),
                     "tracks": tracks, "brought": f.stem in brought, "analysed": f.stem in tl,
                     "to_rate": sum(1 for t in tracks if t["rate"])})
@@ -4222,7 +4237,7 @@ def couch_clock():
     s = play_set(c["set"]) if c.get("set") else None
     g = _couch_lib()["genre"] if s else {}
     return {"state": c["state"], "set": c["set"], "pos_s": c["pos_s"], "at_ms": c["at_ms"], "now_ms": _now_ms(), "seq": c["seq"],
-            "tracks": [dict({k: t.get(k) for k in ("t", "artist", "title", "stars", "rate")},
+            "tracks": [dict({k: t.get(k) for k in ("t", "to", "artist", "title", "stars", "rate")},
                             genre=g.get(E.norm(t.get("title")) + "|" + E.norm(t.get("artist")), ""))
                        for t in (s["tracks"] if s else [])]}
 

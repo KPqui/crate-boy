@@ -933,6 +933,22 @@ class HeardEnds(unittest.TestCase):
             self.assertIn("not up to date", S.run_trackid("x.mp3", {}, no_shazam=False))
 
 
+class SetGaps(unittest.TestCase):
+    def test_a_track_ends_and_the_partners_track_is_not_called_yours(self):
+        d = TMP / "gaps" / "my sets" / "Night_trackid"
+        d.mkdir(parents=True)
+        (d / "tracklist.csv").write_text("start,artist,title,status,hits,providers\n0:01:00,Me,One,list,0,crate boy\n0:02:00,Me,One,ok,3,shazam\n"
+                                         "0:20:00,Them,Theirs,ok,3,shazam\n0:25:00,ID,ID,unknown,0,\n", encoding="utf-8")
+        rec = {"k": {"name": "Night", "listened": True, "tracks": [{"title": "One", "artist": "Me", "heard_at": 60, "heard_to": 300},
+                                                                  {"title": "Two", "artist": "Me", "heard_at": 2000, "length": 200}]}}
+        real = S.E.load_json
+        with unittest.mock.patch.object(S, "trackid_out", lambda: TMP / "gaps"), \
+                unittest.mock.patch.object(S.E, "load_json", lambda p, x: rec if p == S.SETS_IN else real(p, x)):
+            got = S.my_set_tracklists()[0]["tracks"]
+        self.assertEqual([(t["title"], t["t"], t.get("to"), t.get("other")) for t in got],
+                         [("One", 60, 330, None), ("Theirs", 1200, 1500, 1), ("Two", 2000, 2250, None)])
+
+
 class NothingForAnOutsideService(unittest.TestCase):
     def test_no_button_or_call_hands_data_to_claude(self):
         import re
