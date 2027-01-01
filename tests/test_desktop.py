@@ -826,6 +826,10 @@ class LongNights(unittest.TestCase):
             self.assertEqual((row["brought"], row["on"]), (not new, not new and "clocks" in rec))    # ticked for clearing only if it is surely the same
 
     def test_every_way_a_second_part_can_be_named(self):
+        self.wav(self.card / "real", "ZOOM0002", "ZOOM0002_TrLR-0002.WAV", 2.6, self.t0 + 3.4 * self.H)
+        self.wav(self.card / "real", "ZOOM0002", "ZOOM0002_TrLR-0001.WAV", 3.4, self.t0)
+        p = self.plan(self.card / "real")[1]["new"]                   # the names an H6 really gives
+        self.assertEqual([(i["length"], Path(i["take"]).name, [Path(m).name for m in i["more"]]) for i in p], [("6h", "ZOOM0002_TrLR-0001.WAV", ["ZOOM0002_TrLR-0002.WAV"])])
         for k, second in enumerate(("ZOOM0002_LR-0002.WAV", "ZOOM0002_LR(1).WAV", "ZOOM0002_LR_0001.WAV", "ZOOM0002_LR 2.WAV", "New Year 2.wav")):
             card = self.card / str(k)
             self.wav(card, "ZOOM0002", "ZOOM0002_LR.WAV" if "LR" in second else "New Year 1.wav", 2, self.t0)
