@@ -9,7 +9,16 @@ rem ------------------------------------------------------------------
 echo.
 echo   CRATE BOY
 echo   Checking for updates...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $z=Join-Path $env:TEMP 'crateboy_main.zip'; $x=Join-Path $env:TEMP 'crateboy_main'; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/KPqui/crate-boy/archive/refs/heads/main.zip' -OutFile $z -TimeoutSec 60; if (Test-Path $x) { Remove-Item $x -Recurse -Force }; Expand-Archive -Path $z -DestinationPath $x -Force; $src=Join-Path $x 'crate-boy-main\desktop\app'; $new=(Get-Content (Join-Path $src 'VERSION') -Raw).Trim(); $vf=Join-Path (Get-Location) 'app\VERSION'; $old=''; if (Test-Path $vf) { $old=(Get-Content $vf -Raw).Trim() }; if ($new -ne $old) { New-Item -ItemType Directory -Force -Path 'app' | Out-Null; Get-ChildItem -Path $src | Copy-Item -Destination 'app' -Recurse -Force; Copy-Item (Join-Path $x 'crate-boy-main\desktop\CrateBoy.bat') 'CrateBoy.new.bat' -Force; Write-Host ('  Updated to ' + $new) } else { Write-Host ('  Up to date (' + $old + ')') } } catch { Write-Host '  Could not reach GitHub - starting the version you have.' }"
+rem A newer version is only installed after you press Y. The very first install just installs.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $z=Join-Path $env:TEMP 'crateboy_main.zip'; $x=Join-Path $env:TEMP 'crateboy_main'; if (Test-Path $x) { Remove-Item $x -Recurse -Force }; Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/KPqui/crate-boy/archive/refs/heads/main.zip' -OutFile $z -TimeoutSec 60; Expand-Archive -Path $z -DestinationPath $x -Force; $src=Join-Path $x 'crate-boy-main\desktop\app'; $new=(Get-Content (Join-Path $src 'VERSION') -Raw).Trim(); $vf=Join-Path (Get-Location) 'app\VERSION'; $old=''; if (Test-Path $vf) { $old=(Get-Content $vf -Raw).Trim() }; if ($new -eq $old) { Write-Host ('  Up to date (' + $old + ')'); exit 0 }; if ($old) { Write-Host ''; Write-Host ('  NEW VERSION ' + $new + '   (you have ' + $old + ')'); $w=Join-Path $src 'WHATSNEW'; if (Test-Path $w) { Write-Host ('  ' + (Get-Content $w -TotalCount 1)) } }; exit 10 } catch { Write-Host '  Could not reach GitHub - starting the version you have.' }"
+if not errorlevel 10 goto checked
+if not exist "app\server.py" goto install
+echo.
+choice /C YN /N /T 60 /D N /M "  Press Y to update, N to keep what you have (N by itself after 60 s): "
+if errorlevel 2 goto checked
+:install
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $d=Join-Path (Join-Path $env:TEMP 'crateboy_main') 'crate-boy-main\desktop'; New-Item -ItemType Directory -Force -Path 'app' | Out-Null; Get-ChildItem -Path (Join-Path $d 'app') | Copy-Item -Destination 'app' -Recurse -Force; Copy-Item (Join-Path $d 'CrateBoy.bat') 'CrateBoy.new.bat' -Force; Write-Host ('  Updated to ' + (Get-Content (Join-Path $d 'app\VERSION') -Raw).Trim()) } catch { Write-Host ('  The update did not work: ' + $_) }"
+:checked
 if not exist "app\server.py" (
   echo.
   echo   Could not download Crate Boy. Check the internet connection and try again.
