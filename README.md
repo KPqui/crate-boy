@@ -7,7 +7,7 @@ The owner's library rating tool, in two parts.
   RATE plays a music folder or single files from the phone and rates them, also without internet. The music is never uploaded.
   SENT shows what is waiting, what arrived on the PC and what went wrong.
 - **PC app** – put `desktop/CrateBoy.bat` in its own folder and double-click it. It looks for a newer
-  version on every start and installs it only after you press Y, sets itself up the first time, and takes over data from older CrateBoy_v1.x folders.
+  version on every start and installs it only after you say Yes, sets itself up the first time, and takes over data from older CrateBoy_v1.x folders.
 
 Your legend, word list and rules are not in this public repo: they live in the private data repo.
 
