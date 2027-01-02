@@ -57,6 +57,7 @@ body.sz-full .fullexit{display:block}
 /* ---------- tabs = crate dividers ---------- */
 .tabs{display:flex;gap:4px;padding:8px 8px 0;background:var(--g2);border-bottom:3px solid var(--g0);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .tabs>*{flex-shrink:0}
+.howto{max-width:760px;line-height:1.15}.howto .box{margin:8px 0}.howto summary{cursor:pointer;font-family:var(--px);font-size:10px}.howto li{margin:3px 0}.howto ol,.howto ul{padding-left:22px}
 .tab{font-family:var(--px);font-size:11px;padding:9px 14px 7px;background:var(--g3);color:var(--g1);border:3px solid var(--g0);
   border-bottom:none;position:relative;top:3px;clip-path:polygon(0 6px,6px 0,calc(100% - 6px) 0,100% 6px,100% 100%,0 100%)}
 .tab.on{background:var(--g0);color:var(--g3)}
@@ -288,6 +289,7 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <button class="tab" data-v="sets">SETS</button>
         <button class="tab" data-v="albums">NEW MUSIC</button>
         <button class="tab" data-v="gear">SETTINGS</button>
+        <button class="tab" data-v="howto">HOW TO</button>
         <div class="sp"></div>
         <div class="hud" id="hud">LV 1 · CRATE ROOKIE<br>XP 0</div>
       </div>
@@ -502,6 +504,52 @@ mark.hl.st{background:var(--g1);color:var(--g3)}
         <div class="wl" id="w-list" style="margin-top:8px"></div>
         <div style="margin-top:10px"><button class="btn sm" id="w-more" onclick="wLimit+=150;renderWants()">MORE</button></div>
         </div>
+      </div>
+
+      <!-- ===================== HOW TO ===================== -->
+      <div class="view howto" id="v-howto">
+        <h2>HOW IT ALL FITS</h2>
+        <p><b>Want it</b> (DIG LIST) → <b>get it</b> → <b>file it</b> (FILE NEW ALBUMS) → <b>Rekordbox</b> → <b>rate it</b> (phone or here) → <b>back into Rekordbox</b> (HOME).</p>
+        <p><b>What moves by itself</b>, while Crate Boy is running: ratings from the phone to here, your lists and sets from here to the phone, and Rekordbox to here if READ DIRECTLY is on.<br>
+        <b>What you click:</b> the import into Rekordbox, updating the sticks, and filing new albums. Crate Boy never writes into Rekordbox itself.</p>
+        <p class="muted">Start with HOME: WHAT NEEDS YOU lists the next job. Start Crate Boy with CrateBoy.bat, which also updates it.</p>
+        <details class="box"><summary>1 · TRACKS YOU WANT (DIG LIST)</summary>
+          <p>NEW MUSIC → <b>DIG LIST</b>. What Pocket Track-ID recognised in your recordings appears here by itself, most wanted first.</p>
+          <ul><li><b>TO DIG</b>: still to get. BANDCAMP / DISCOGS search for it.</li><li><b>✓</b>: you got it. It is also ticked by itself when the album shows up in your new-music folder.</li>
+          <li><b>MAYBE</b>: heard only once, so not sure.</li><li><b>REFRESH</b>: after a new Track-ID run.</li></ul>
+        </details>
+        <details class="box"><summary>2 · MUSIC YOU BOUGHT (FILE NEW ALBUMS)</summary>
+          <ol><li>Once: open <b>FOLDERS</b>, pick NEW MUSIC, FLAC MASTER and MP3 MIRROR, SAVE FOLDERS.</li>
+          <li>Put new albums into your NEW MUSIC folder. Then NEW MUSIC → <b>FILE NEW ALBUMS</b>.</li>
+          <li>Click an album, pick its genre tags and genre folder. Not now? Mark it LATER.</li>
+          <li><b>FILE SELECTED ▶</b>: copies the FLAC, makes the MP3, checks every file, ticks it off the DIG LIST. The original moves to <i>_done</i>.</li>
+          <li>Below, <b>FILED: NOW INTO REKORDBOX</b>: drag each genre folder onto its playlist in Rekordbox, then <b>FOLDER DONE ✓</b>.</li></ol>
+        </details>
+        <details class="box"><summary>3 · RATING</summary>
+          <ul><li><b>Phone:</b> RATE → MUSIC picks what plays. Tap letters and stars, SEND. No internet? It waits and sends later.</li>
+          <li><b>Here:</b> the RATE tab, the same page.</li>
+          <li><b>By voice:</b> hold to talk on the phone, or the desk mic in CARDS.</li>
+          <li>Clear ratings sort themselves. Only unclear ones wait in <b>CARDS</b> for you.</li></ul>
+        </details>
+        <details class="box"><summary>4 · BACK INTO REKORDBOX AND ONTO THE STICKS</summary>
+          <p>HOME → <b>NEXT IN REKORDBOX</b> shows one step at a time:</p>
+          <ol><li>Rekordbox: File → Export Collection in xml format, into Crate Boy's IN folder.</li><li>Crate Boy makes the import file by itself.</li>
+          <li>Rekordbox: back up the library, then import the Crate Boy playlist (Import To Collection). Then press DONE IN REKORDBOX.</li>
+          <li>Plug in the sticks and click each under Devices in Rekordbox.</li><li>Export once more: Crate Boy checks every star arrived.</li></ol>
+          <p class="muted">The first time, try 2 or 3 tracks and check that cues, grid and key stayed.</p>
+        </details>
+        <details class="box"><summary>5 · A FOLDER OF UNRATED MUSIC FOR THE PHONE</summary>
+          <p>HOME → <b>MUSIC TO RATE ON THE PHONE</b>: tick the playlists, then <b>KEEP THIS FOLDER UP TO DATE</b> (needs READ DIRECTLY). New tracks come in, rated ones leave. Syncthing or USB carries the folder to the phone.</p>
+        </details>
+        <details class="box"><summary>6 · YOUR SETS</summary>
+          <ol><li>Plug in the recorder's card and your stick(s). SETS → <b>GO ▶</b>. Leave them in until it says done.</li>
+          <li><b>PLAY A SET</b>: listen and rate what plays. UNKNOWN = not your track; tap it to mark the spot.</li>
+          <li><b>FULL LIST</b>: every track with times and numbers. After a b2b, paste the other list there.</li></ol>
+        </details>
+        <details class="box"><summary>SOMETHING MISSING?</summary>
+          <ul><li>Phone and PC out of step: SETTINGS → PHONE LINK → SYNC NOW. On the phone, SENT shows what has arrived.</li>
+          <li>An idea or a bug: SETTINGS → IDEAS FOR THE APP. It stays on this PC.</li></ul>
+        </details>
       </div>
 
       <!-- ===================== SETTINGS ===================== -->
